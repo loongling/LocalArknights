@@ -41,7 +41,7 @@ public class prod {
         JSONObject configs = server_network.getJSONObject("configs");
         content.put("configVer", server_network.getString("configVer"));
         content.put("funcVer", server_network.getString("funcVer"));
-        content.put("configs", configs);
+        content.put("configs", com.hypergryph.arknights.core.function.resolveConfig.expandConfigs(configs));
         network.put("content", content.toJSONString());
         return network;
     }
@@ -77,7 +77,12 @@ public class prod {
     public JSONObject BNetworkConfig(HttpServletRequest request) {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] /config/prod/b/network_config");
-        return ArknightsApplication.serverConfig.getJSONObject("network");
+        JSONObject raw = ArknightsApplication.serverConfig.getJSONObject("network");
+        // 返回前把 {server}/{port} 展开；深拷贝，避免污染共享的 serverConfig
+        JSONObject copy = JSONObject.parseObject(raw.toJSONString());
+        copy.put("configs", com.hypergryph.arknights.core.function.resolveConfig
+                .expandConfigs(copy.getJSONObject("configs")));
+        return copy;
     }
 
     @RequestMapping({"/b/Android/version"})

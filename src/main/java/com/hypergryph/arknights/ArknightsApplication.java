@@ -165,6 +165,11 @@ public class ArknightsApplication {
             LOGGER.info("卫戍协议战斗服务数据库不存在，已生成");
         }
 
+        if(userDao.tableExists("community").isEmpty()) {
+            communityDao.insertTable();
+            LOGGER.info("社区服务数据库不存在，已生成");
+        }
+
         getTimestamp();
         LOGGER.info("服务端更新日志:");
         LOGGER.info("启动完成! 如果需要获取帮助,请输入 \"help\"");

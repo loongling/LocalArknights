@@ -1,3 +1,11 @@
+# v0.6.1.5
+
+## 更新
+1. 修复了YJ新增的罗德岛动态频道
+
+# 优化
+1. 以后config.json中支持使用{server}:{port}配置 server -> server.url port -> server.http
+
 # v0.6.1.0 Beta
 
 ## 更新

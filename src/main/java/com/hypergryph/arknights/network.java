@@ -28,13 +28,7 @@ public class network {
         while(var7.hasNext()) {
             Map.Entry entry = (Map.Entry)var7.next();
             JSONObject funcNetwork = configs.getJSONObject(entry.getKey().toString()).getJSONObject("network");
-            Iterator var10 = funcNetwork.entrySet().iterator();
-
-            while(var10.hasNext()) {
-                Map.Entry funcNetworkEntry = (Map.Entry)var10.next();
-                String value = funcNetwork.getString(funcNetworkEntry.getKey().toString());
-                funcNetwork.put(funcNetworkEntry.getKey().toString(), value.replace("{server}", ArknightsApplication.serverConfig.getJSONObject("server").getString("url")));
-            }
+            com.hypergryph.arknights.core.function.resolveConfig.expandNetwork(funcNetwork);
         }
 
         content.put("configs", configs);

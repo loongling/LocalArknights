@@ -40,6 +40,7 @@
 ### 可更改
 ```
 "server"： {
+"url": //服务器BaseURL
 "http": //服务启动端口
 "enableServer": //是否允许玩家进入
 "GMKey": //管理员密钥
@@ -90,8 +91,7 @@
 "grantVehicle":{ //开局给予载具
 "rogue_6": "rogue_6_scrap_M_08" // "肉鸽id": "载具id"
 }
-},
-"network": //设置network配置，如果更改端口这里需要更改URL
+}
 ```
 
 ## 怎么启动/解决中文乱码问题

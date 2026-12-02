@@ -1,6 +1,6 @@
 {
     "server": {
-        "url": "http://127.0.0.1:10029",
+        "url": "http://127.0.0.1",
         "ip": "10.100.193.62",
         "http": 10029,
         "https": 36650,
@@ -94,7 +94,7 @@
         }
     },
     "assets": {
-        "enableRedirect": true,
+        "enableRedirect": false,
         "cdnBase": "https://ak.hycdn.cn/assetbundle/official",
         "redirectUrl": {
             "Android": "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-11-27-15-06-12-14016618",
@@ -156,13 +156,13 @@
                 "override": true,
                 "network": {
                     "devsdk": false,
-                    "gs": "http://127.0.0.1:10029",
-                    "as": "http://127.0.0.1:10029",
-                    "u8": "http://127.0.0.1:10029/u8",
-                    "hu": "http://127.0.0.1:10029/assetbundle/official",
-                    "hv": "http://127.0.0.1:10029/config/prod/official/{0}/version",
-                    "rc": "http://127.0.0.1:10029/config/prod/official/remote_config",
-                    "an": "http://127.0.0.1:10029/config/prod/announce_meta/{0}/announcement.meta.json",
+                    "gs": "{server}:{port}",
+                    "as": "{server}:{port}",
+                    "u8": "{server}:{port}/u8",
+                    "hu": "{server}:{port}/assetbundle/official",
+                    "hv": "{server}:{port}/config/prod/official/{0}/version",
+                    "rc": "{server}:{port}/config/prod/official/remote_config",
+                    "an": "{server}:{port}/config/prod/announce_meta/{0}/announcement.meta.json",
                     "prean": "https://ak-webview.hypergryph.com",
                     "sl": "https://ak.hypergryph.com/protocol/service",
                     "of": "https://ak.hypergryph.com/index.html",
@@ -172,5 +172,32 @@
                 }
             }
         }
+    },
+    "subServerEmojis": {
+        "q9Oz": "{server}:{port}/loongling/localark/emoji/clown.png",
+        "C93H": "{server}:{port}/loongling/localark/emoji/questionMark.png",
+        "eqx7": "{server}:{port}/loongling/localark/emoji/catSigh.png",
+        "JON6": "{server}:{port}/loongling/localark/emoji/Sadness.png",
+        "t75L": "{server}:{port}/loongling/localark/emoji/lovely.png",
+        "h5oD": "{server}:{port}/loongling/localark/emoji/tears.png",
+        "iPQd": "{server}:{port}/loongling/localark/emoji/yeSir.png",
+        "F00S": "{server}:{port}/loongling/localark/emoji/truck.png",
+        "CdTc": "{server}:{port}/loongling/localark/emoji/smasweat.png",
+        "GsO3": "{server}:{port}/loongling/localark/emoji/iloveyou.png",
+        "v8bX": "{server}:{port}/loongling/localark/emoji/qwq.png",
+        "LlGU": "{server}:{port}/loongling/localark/emoji/heart.png",
+        "K6Lq": "{server}:{port}/loongling/localark/emoji/smileCat.png",
+        "GIwD": "{server}:{port}/loongling/localark/emoji/anger.png",
+        "Jgyu": "{server}:{port}/loongling/localark/emoji/angle.png",
+        "k2q4": "{server}:{port}/loongling/localark/emoji/catCrying.png",
+        "Tv9L": "{server}:{port}/loongling/localark/emoji/catQuestion.png",
+        "1xNn": "{server}:{port}/loongling/localark/emoji/Lightning.png",
+        "Pwly": "{server}:{port}/loongling/localark/emoji/lolCover.png",
+        "TDSg": "{server}:{port}/loongling/localark/emoji/rabbitScare.png",
+        "nxsY": "{server}:{port}/loongling/localark/emoji/rabfaceRed.png",
+        "clqF": "{server}:{port}/loongling/localark/emoji/yellowGreen.png",
+        "lopk": "{server}:{port}/loongling/localark/emoji/catAnger.png",
+        "GUBk": "{server}:{port}/loongling/localark/emoji/bars.png",
+        "TS2s": "{server}:{port}/loongling/localark/emoji/good.png"
     }
 }

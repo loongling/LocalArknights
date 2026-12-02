@@ -85,7 +85,10 @@ public class api {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] /remote_config/1/prod/default/{os}/network_config");
         JSONObject server_network = ArknightsApplication.serverConfig.getJSONObject("network");
-        JSONObject hg_network = server_network.getJSONObject("configs").getJSONObject(server_network.getString("funcVer")).getJSONObject("network");
+        JSONObject hgRaw = server_network.getJSONObject("configs").getJSONObject(server_network.getString("funcVer")).getJSONObject("network");
+        // 深拷贝后展开 {server}/{port}，避免污染共享的 serverConfig
+        JSONObject hg_network = JSONObject.parseObject(hgRaw.toJSONString());
+        com.hypergryph.arknights.core.function.resolveConfig.expandNetwork(hg_network);
         JSONObject network = new JSONObject(true);
         network.put("an", hg_network.getString("an"));
         network.put("as", hg_network.getString("as"));

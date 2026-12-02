@@ -1,0 +1,227 @@
+[
+ {
+  "id": "localArknights",
+  "type": "text",
+  "title": "欢迎来到LocalArknights",
+  "content": "巨大好消息:LlGU:！LocalArknights的罗德岛动态频道已经完工！从今天起我会不定期从YJ的罗德岛动态频道搬运东西[c=#5e5e5e]@龙灵[/c] \n 对了？各位完成每日的325大学习了吗？ \n 希望各位玩的开心~",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/RI_klxe_listenRSMusic.png",
+  "coverAspectRatio": 1.455795677799607,
+  "coverParams": {
+   "type": "text",
+   "coordinateText": "Rhodes Island",
+   "backgroundUrl": "{server}:{port}/loongling/localark/bg/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375-h1440.png",
+   "gradientColor": "#23c7c9",
+   "textColor": "#ffffff",
+   "fontSize": 45,
+   "maskRange": 94,
+   "maskOpacity": 100,
+   "backgroundBlur": 0
+  },
+  "assets": [],
+  "author": {
+   "name": "龙灵",
+   "avatar": "{server}:{port}/loongling/localark/avatar/loongling.png"
+  },
+  "displayParams": {
+   "authorNameColor": "#F0CF5E",
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": true,
+  "isNew": false
+ },
+ {
+  "id": "n3frFUgNBFxKxoMAoUeWI",
+  "type": "text",
+  "title": "Rhodes Island",
+  "content": "巨大好消息:LlGU:！动态频道和泰拉知名跨国公司达成史诗级合作！从今天起所有罗德岛干员可以在动态频道通过[c=#5e5e5e]@塞壬唱片bot[/c] 试听塞壬唱片新曲啦:GsO3:\n一位罗德岛的老朋友还慷慨地提供了五张签名专辑，一周内给[c=#5e5e5e]@塞壬唱片bot [/c]点赞即可抽取哦:GsO3:我们一起来感谢不愿透露姓名的大帝先生吧:LlGU:！",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/RI_klxe_listenRSMusic.png",
+  "coverAspectRatio": 1.455795677799607,
+  "coverParams": {
+   "type": "text",
+   "coordinateText": "Rhodes Island",
+   "backgroundUrl": "{server}:{port}/loongling/localark/bg/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375-h1440.png",
+   "gradientColor": "#23c7c9",
+   "textColor": "#ffffff",
+   "fontSize": 45,
+   "maskRange": 94,
+   "maskOpacity": 100,
+   "backgroundBlur": 0
+  },
+  "assets": [],
+  "author": {
+   "name": "可露希尔",
+   "avatar": "{server}:{port}/loongling/localark/avatar/bfb33c0356ee68275593d71d0bdc493023b1323163b527ae57c46f7bc708304d.png"
+  },
+  "displayParams": {
+   "authorNameColor": null,
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": false,
+  "isNew": false
+ },
+ {
+  "id": "IkXJI3LIGXQcJmZYTrg3C",
+  "type": "music",
+  "title": "午夜钟敲十三下",
+  "content": "塞壬唱片-MSR",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/af17749c8e975f82870930be44c9f5bce521e6f38a51f50cf9948359eb4913fe-h1440.jpg",
+  "coverAspectRatio": 1.455795677799607,
+  "coverParams": {
+   "type": "music",
+   "template": "fluid",
+   "fluid": {
+    "scale": 1,
+    "yStretch": 3.2,
+    "warp": 0.25,
+    "edgePos": 0.41,
+    "edgeWidth": 0.2,
+    "speed": 0.062,
+    "windSpeed": 0,
+    "colorOverrides": {
+     "shadowGray": "#d7d7d7",
+     "accentGlow": "#47d5d9"
+    }
+   }
+  },
+  "assets": [
+   {
+    "type": "music",
+    "url": "{server}:{port}/loongling/localark/music/e8bd835436d5c7ea058e9df973bc09567a79f5116b2b14c7b723beb30e7b15b8.mp3",
+    "name": "EP_Morfis_LoudnessMatched.mp3",
+    "coverUrl": "{server}:{port}/loongling/localark/cover/af17749c8e975f82870930be44c9f5bce521e6f38a51f50cf9948359eb4913fe-h1440.jpg"
+   }
+  ],
+  "author": {
+   "name": "塞壬唱片bot",
+   "avatar": "{server}:{port}/loongling/localark/avatar/658c62cd96699ccc2617152ee68f08f59e3ea8d7670fd03607a3533b7d8f0198.png"
+  },
+  "displayParams": {
+   "authorNameColor": "#4a4a4a",
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": false,
+  "isNew": false
+ },
+ {
+  "id": "hjy9vs2vG9Ep9VcHIP375",
+  "type": "pic",
+  "title": null,
+  "content": "哈哈:CdTc:如奶油般化开",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/8fff85c285e74d00e35dd30974dc4fe5d89288fca3632817fbda08c5317e88ad-h1440.png",
+  "coverAspectRatio": 0.75,
+  "coverParams": null,
+  "assets": [
+   {
+    "type": "image",
+    "url": "{server}:{port}/loongling/localark/cover/8fff85c285e74d00e35dd30974dc4fe5d89288fca3632817fbda08c5317e88ad-h1440.png",
+    "width": 2118,
+    "height": 2824
+   }
+  ],
+  "author": {
+   "name": "暗索",
+   "avatar": "{server}:{port}/loongling/localark/avatar/muqnW-WAJ1eZX-lEAHzz8.png"
+  },
+  "displayParams": {
+   "authorNameColor": null,
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": true,
+  "isNew": false
+ },
+ {
+  "id": "bbkRXEAiApK2tV8eBB8u8",
+  "type": "pic",
+  "title": null,
+  "content": ":LlGU::LlGU::LlGU:",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/3a9cfadfcfae9581bcf7d7ee1f048974eaebdbbd89b8e7963fdd0ee550111eea-h1440.png",
+  "coverAspectRatio": 0.707,
+  "coverParams": null,
+  "assets": [
+   {
+    "type": "image",
+    "url": "{server}:{port}/loongling/localark/cover/3a9cfadfcfae9581bcf7d7ee1f048974eaebdbbd89b8e7963fdd0ee550111eea-h1440.png",
+    "width": 2480,
+    "height": 3508
+   }
+  ],
+  "author": {
+   "name": "烈夏",
+   "avatar": "{server}:{port}/loongling/localark/avatar/14acc4311c78558b629646fd77368351f848017a70766a3a3d0b23fc4c93eab5.png"
+  },
+  "displayParams": {
+   "authorNameColor": null,
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": false,
+  "isNew": false
+ },
+ {
+  "id": "qDwALwUgwnftx6YqjUDeE",
+  "type": "pic",
+  "title": null,
+  "content": "出现了，大头贴机器……:1xNn::1xNn::1xNn:",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/a93fadefda5a1bc2eda8b857511547cc5fa27e9694cba7a7dc93c130ecb56a8d-h1440.png",
+  "coverAspectRatio": 0.75,
+  "coverParams": null,
+  "assets": [
+   {
+    "type": "image",
+    "url": "{server}:{port}/loongling/localark/cover/a93fadefda5a1bc2eda8b857511547cc5fa27e9694cba7a7dc93c130ecb56a8d-h1440.png",
+    "width": 2118,
+    "height": 2824
+   }
+  ],
+  "author": {
+   "name": "绮良",
+   "avatar": "{server}:{port}/loongling/localark/avatar/533697e706e3e7ad55d3d9bd01485cfceefdc76adf7a0a5c939d53a37b5a5991.png"
+  },
+  "displayParams": {
+   "authorNameColor": "#4a4a4a",
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": false,
+  "isNew": false
+ },
+ {
+  "id": "_QlnV72rlGdwseAFE_bcb",
+  "type": "pic",
+  "title": null,
+  "content": "罗德岛动态频道正式开放！以后大家可以在这里分享生活动态和日常趣事:GsO3: 注意动态频道属于罗德岛内网，也是实代号制哦:iPQd:\n对了大家今天见过阿米娅了吗没有的话现在你见到了那我们下次aw!:s#欢迎大家以后也'y@r;……… k,,",
+  "coverUrl": "{server}:{port}/loongling/localark/cover/b762c0b30d82b349154def1bb9ef5ffa3f871028105a3a27f2e3d8cab1b6a098-h1440.png",
+  "coverAspectRatio": 0.75,
+  "coverParams": null,
+  "assets": [
+   {
+    "type": "image",
+    "url": "{server}:{port}/loongling/localark/cover/b762c0b30d82b349154def1bb9ef5ffa3f871028105a3a27f2e3d8cab1b6a098-h1440.png",
+    "width": 2118,
+    "height": 2824
+   }
+  ],
+  "author": {
+   "name": "可露希尔",
+   "avatar": "{server}:{port}/loongling/localark/avatar/bfb33c0356ee68275593d71d0bdc493023b1323163b527ae57c46f7bc708304d.png"
+  },
+  "displayParams": {
+   "authorNameColor": null,
+   "detailAuthorNameColor": null
+  },
+  "likedBy": [],
+  "categories": [],
+  "isFavorited": true,
+  "isNew": false
+ }
+]
