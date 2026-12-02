@@ -145,6 +145,80 @@ public class autoChessPerm {
     }
 
     @PostMapping(
+            value = {"/settleGame"},
+            produces = {"application/json;charset=UTF-8"}
+    )
+    public JSONObject settleGame(@RequestHeader(value = "secret", required = false) String secret,
+                                 @RequestBody JSONObject jsonBody, HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] 卫戍结算 /autoChessPerm/settleGame " + jsonBody);
+        // 官服 gameSettleData 字段：modeId/bandId/startTs/endTs/gameFinished/teamWin/
+        //                        isViolation/bossRecord/onStageChars/onStageBond/teamInfo/recordInfos
+        long now = System.currentTimeMillis() / 1000L;
+        JSONObject g = new JSONObject(true);
+        g.put("modeId", "mode_multi_funny");
+        g.put("bandId", "band_amiya");
+        g.put("startTs", now - 1800);
+        g.put("endTs", now);
+        g.put("gameFinished", true);
+        g.put("teamWin", true);
+        g.put("isViolation", false);
+        g.put("bossRecord", new com.alibaba.fastjson.JSONArray());
+        g.put("onStageChars", new com.alibaba.fastjson.JSONArray());
+        g.put("onStageBond", new com.alibaba.fastjson.JSONArray());
+        g.put("teamInfo", new com.alibaba.fastjson.JSONArray());
+        // 官方：{"trophy":3,"farmCoinDelta":250,"farmCoin":845}
+        JSONObject rec = new JSONObject(true);
+        rec.put("trophy", 0);
+        rec.put("farmCoinDelta", 0);
+        rec.put("farmCoin", 0);
+        g.put("recordInfos", rec);
+        JSONObject result = new JSONObject(true);
+        result.put("result", 0);
+        result.put("gameSettleData", g);
+        return result;
+    }
+
+    @PostMapping(
+            value = {"/multiBattleFinish"},
+            produces = {"application/json;charset=UTF-8"}
+    )
+    public JSONObject multiBattleFinish(@RequestHeader(value = "secret", required = false) String secret,
+                                        @RequestBody JSONObject jsonBody, HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        String data = jsonBody == null ? "" : jsonBody.getString("data");
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] 卫戍对局结算 /autoChessPerm/multiBattleFinish sceneId="
+                + (jsonBody == null ? null : jsonBody.getString("sceneId"))
+                + " dataLen=" + (data == null ? 0 : data.length()));
+        // 官服返回：{"result":0,"playerDataDelta":{"modified":{},"deleted":{}}}
+        JSONObject result = new JSONObject(true);
+        result.put("result", 0);
+        JSONObject delta = new JSONObject(true);
+        delta.put("modified", new JSONObject(true));
+        delta.put("deleted", new JSONObject(true));
+        result.put("playerDataDelta", delta);
+        return result;
+    }
+
+    @PostMapping(
+            value = {"/multiBattleStart"},
+            produces = {"application/json;charset=UTF-8"}
+    )
+    public JSONObject multiBattleStart(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody JSONObject jsonBody, HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] 开始卫戍对局 /autoChessPerm/multiBattleStart " + jsonBody);
+        // 官服返回：{"result":0,"playerDataDelta":{"modified":{},"deleted":{}}}
+        JSONObject result = new JSONObject(true);
+        result.put("result", 0);
+        JSONObject delta = new JSONObject(true);
+        delta.put("modified", new JSONObject(true));
+        delta.put("deleted", new JSONObject(true));
+        result.put("playerDataDelta", delta);
+        return result;
+    }
+
+    @PostMapping(
             value = {"/createTeam"},
             produces = {"application/json;charset=UTF-8"}
     )
@@ -289,6 +363,13 @@ public class autoChessPerm {
             com.hypergryph.arknights.core.dao.autochessRoomDao.joinRoom(teamId, uid, secret, false);
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("ACP joinTeam 落库失败", e);
+        }
+
+        // 有新成员加入 → 主动把最新 802 推给房间里所有人（房主才能立刻看到）
+        try {
+            com.hypergryph.arknights.game.autochessRoom.RoomServer.pushToRoom(teamId);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("ACP joinTeam 推送 802 失败", e);
         }
 
         JSONObject server = ArknightsApplication.serverConfig.getJSONObject("server");

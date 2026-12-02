@@ -128,7 +128,7 @@ public class u8 {
         return result;
     }
     @PostMapping(
-            value = "/user/auth/v1/update_agreement",
+            value = {"/user/info/v2/update_agreement", "/user/auth/v1/update_agreement"},
             produces = "application/json;charset=UTF-8"
     )
     public Map<String, Object> UpdateAgreement(@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {

@@ -52,7 +52,7 @@ public class autochessRoomDao {
     public static int createRoom(String teamId, long ownerUid, String ownerToken, String modeId, int ttl) {
         long now = System.currentTimeMillis() / 1000L;
         String room = "INSERT INTO `autochessRoom` (`teamId`,`ownerUid`,`modeId`,`createTs`,`expireTs`,`state`) "
-                + "VALUES (?,?,?,?,?,0) "
+                + "VALUES (?,?,?,?,?,1) "
                 + "ON DUPLICATE KEY UPDATE `ownerUid`=VALUES(`ownerUid`),`modeId`=VALUES(`modeId`),"
                 + "`createTs`=VALUES(`createTs`),`expireTs`=VALUES(`expireTs`),`state`=0";
         ArknightsApplication.jdbcTemplate.update(room, teamId, ownerUid, modeId, now, now + ttl);
@@ -114,6 +114,17 @@ public class autochessRoomDao {
         }
         Object dbToken = p.get("token");
         return dbToken != null && token.equals(dbToken.toString());
+    }
+
+    /** 反查：这个 uid 当前在哪个「已开局(state=8)」的房间里（对战服 AUTH 时用） */
+    public static String findTeamByUid(long uid) {
+        long now = System.currentTimeMillis() / 1000L;
+        String sql = "SELECT p.`teamId` FROM `autochessRoomPlayer` p "
+                + "JOIN `autochessRoom` r ON p.`teamId` = r.`teamId` "
+                + "WHERE p.`uid` = ? AND r.`state` = 8 AND r.`expireTs` >= ? "
+                + "ORDER BY r.`createTs` DESC LIMIT 1";
+        List<String> rows = ArknightsApplication.jdbcTemplate.queryForList(sql, String.class, uid, now);
+        return rows.isEmpty() ? null : rows.get(0);
     }
 
     public static int setReady(String teamId, long uid, boolean ready) {

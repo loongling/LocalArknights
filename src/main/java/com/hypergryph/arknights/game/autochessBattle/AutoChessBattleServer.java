@@ -20,6 +20,11 @@ import org.springframework.beans.factory.DisposableBean;
 import org.springframework.beans.factory.InitializingBean;
 import org.springframework.stereotype.Component;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+
 /** 卫戍协议对局服（config: server.autochess.multiServer，默认 6101） */
 @Component
 public class AutoChessBattleServer implements InitializingBean, DisposableBean {
@@ -80,7 +85,38 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         ctx.writeAndFlush(new Object[]{op, payload});
     }
 
-    /** 最小可用 300：1 名玩家、空编队；字段顺序 = 客户端类声明顺序 */
+    /** 同一局的连接分组：328 这类"广播"要发给房间里所有人，不只发给自己 */
+    static final Map<String, io.netty.channel.group.ChannelGroup> BATTLES =
+            new ConcurrentHashMap<>();
+
+    static void join(String teamId, ChannelHandlerContext ctx) {
+        if (teamId == null) {
+            return;
+        }
+        BATTLES.computeIfAbsent(teamId, k -> new io.netty.channel.group.DefaultChannelGroup(
+                io.netty.util.concurrent.GlobalEventExecutor.INSTANCE)).add(ctx.channel());
+    }
+
+    static void broadcast(String teamId, ChannelHandlerContext fallback, int op, ByteBuf payload) {
+        io.netty.channel.group.ChannelGroup g = teamId == null ? null : BATTLES.get(teamId);
+        if (g == null || g.isEmpty()) {
+            send(fallback, op, payload);
+            return;
+        }
+        byte[] raw = new byte[payload.readableBytes()];
+        payload.getBytes(payload.readerIndex(), raw);
+        payload.release();
+        for (io.netty.channel.Channel ch : g) {
+            if (!ch.isActive()) {
+                continue;
+            }
+            ByteBuf p = Unpooled.buffer(raw.length);
+            p.writeBytes(raw);
+            ch.writeAndFlush(new Object[]{op, p});
+        }
+    }
+
+    /** 最小可用 300：1 名玩家、空编队；回放文件缺失时的兜底 */
     static ByteBuf buildAllState(String uid, String mode, String stage, String boss) {
         ByteBuf p = Unpooled.buffer(256);
         AutoChessProtocol.writeStr(p, mode);
@@ -110,9 +146,135 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         return p;
     }
 
+    /** 录制回放：把抓包里的整局 s2c 帧按节奏重放（[op][len][payload] 连续存放） */
+    static final class Replay {
+        static final class Data {
+            byte[] bytes;
+            List<int[]> frames = new ArrayList<>();   // [op, payloadOffset, payloadLen]
+            byte[] op300;                            // 模板
+            int nPlayers;
+            boolean selfCheckOk;
+        }
+
+        static final Map<String, Data> CACHE = new ConcurrentHashMap<>();
+
+        static final String F4 = "act3autochess_battle_replay_4p.bin";
+        static final String F2 = "act3autochess_battle_replay_2p.bin";
+        static final String FOLD = "act3autochess_battle_replay.bin";
+
+        static synchronized Data load(String name) {
+            Data cached = CACHE.get(name);
+            if (cached != null) {
+                return cached;
+            }
+            try {
+                java.nio.file.Path p = java.nio.file.Paths.get(
+                        System.getProperty("user.dir"), "replay", name);
+                if (!java.nio.file.Files.exists(p)) {
+                    p = java.nio.file.Paths.get("work", "replay", name);
+                }
+                if (!java.nio.file.Files.exists(p)) {
+                    return null;
+                }
+                Data d = new Data();
+                d.bytes = java.nio.file.Files.readAllBytes(p);
+                int i = 0;
+                while (i + 8 <= d.bytes.length) {
+                    int op = ((d.bytes[i] & 0xff) << 24) | ((d.bytes[i + 1] & 0xff) << 16)
+                            | ((d.bytes[i + 2] & 0xff) << 8) | (d.bytes[i + 3] & 0xff);
+                    int len = ((d.bytes[i + 4] & 0xff) << 24) | ((d.bytes[i + 5] & 0xff) << 16)
+                            | ((d.bytes[i + 6] & 0xff) << 8) | (d.bytes[i + 7] & 0xff);
+                    if (len < 0 || i + 8 + len > d.bytes.length) {
+                        break;
+                    }
+                    if (op == AutoChessProtocol.ALL_STATE && d.op300 == null) {
+                        d.op300 = java.util.Arrays.copyOfRange(d.bytes, i + 8, i + 8 + len);
+                        d.nPlayers = Op300.playerCount(d.op300);
+                    }
+                    d.frames.add(new int[]{op, i + 8, len});
+                    i += 8 + len;
+                }
+                CACHE.put(name, d);
+                boolean ok = Op300.selfCheck(d.op300);
+                ArknightsApplication.LOGGER.info("[autochess][battle] 回放已加载: " + p
+                        + " 帧数=" + d.frames.size() + " 大小=" + d.bytes.length
+                        + " 模板人数=" + d.nPlayers
+                        + " op300 语法自检=" + (ok ? "PASS" : "FAIL(改写会错位，已禁用替换)"));
+                d.selfCheckOk = ok;
+                return d;
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autochess][battle] 回放加载失败: " + name, e);
+                return null;
+            }
+        }
+
+        /** 按人数挑回放：2 人局用 2 人局样本，其余用 4 人局样本 */
+        static Data pick(int nPlayers, String self) {
+            String name = (nPlayers == 2) ? F2 : F4;
+            Data d = load(name);
+            if (d == null) {
+                d = load(FOLD);
+                name = FOLD;
+            }
+            if (d == null) {
+                return null;
+            }
+            if (d.nPlayers > 0 && nPlayers > 0 && d.nPlayers != nPlayers) {
+                ArknightsApplication.LOGGER.warn("[autochess][battle] 房间 " + nPlayers
+                        + " 人，但回放样本是 " + d.nPlayers + " 人（" + name + "），先按样本放（self=" + self + "）");
+            }
+            return d;
+        }
+
+        /**
+         * 按 100ms 节奏回放。
+         * 跳过：心跳(2)、服务器时间(6)、以及 320/328 —— 这三类里的 320/328 是「请求应答」，
+         * 改由 handleReply 针对客户端真实请求即时回，避免用录制时的旧坐标覆盖玩家刚做的操作。
+         */
+        static void start(ChannelHandlerContext ctx, Data d, String self, AutoChessBattleContext.Ctx bc) {
+            if (d == null) {
+                return;
+            }
+            List<int[]> queue = new ArrayList<>();
+            for (int[] fr : d.frames) {
+                int op = fr[0];
+                if (op == AutoChessProtocol.HB_S2C || op == AutoChessProtocol.SERVER_TIME) {
+                    continue;
+                }
+                if (op == 320 || op == AutoChessProtocol.BROADCAST) {
+                    continue;
+                }
+                queue.add(fr);
+            }
+            byte[] op300 = (!d.selfCheckOk || bc == null) ? d.op300 : Op300.rebuild(d.op300, bc, self);
+            ArknightsApplication.LOGGER.info("[autochess][battle] 开始回放 " + queue.size()
+                    + " 帧（去掉心跳/320/328），op300 " + (d.op300 == null ? 0 : d.op300.length)
+                    + "B → " + (op300 == null ? 0 : op300.length) + "B");
+            for (int i = 0; i < queue.size(); i++) {
+                int[] fr = queue.get(i);
+                long delay = (long) i * 100L;
+                ctx.executor().schedule(() -> {
+                    if (!ctx.channel().isActive()) {
+                        return;
+                    }
+                    if (fr[0] == AutoChessProtocol.ALL_STATE && op300 != null) {
+                        ByteBuf p = Unpooled.buffer(op300.length);
+                        p.writeBytes(op300);
+                        send(ctx, AutoChessProtocol.ALL_STATE, p);
+                        return;
+                    }
+                    ByteBuf p = Unpooled.buffer(fr[2]);
+                    p.writeBytes(d.bytes, fr[1], fr[2]);
+                    send(ctx, fr[0], p);
+                }, delay, java.util.concurrent.TimeUnit.MILLISECONDS);
+            }
+        }
+    }
+
     class Handler extends SimpleChannelInboundHandler<ByteBuf> {
 
         private String uid;
+        private String teamId;
 
         @Override
         protected void channelRead0(ChannelHandlerContext ctx, ByteBuf in) {
@@ -130,17 +292,59 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                     }
                     case AutoChessProtocol.AUTH -> {
                         uid = AutoChessProtocol.readStr(body);
-                        ArknightsApplication.LOGGER.info("[autochess][battle] auth uid=" + uid);
-                        send(ctx, AutoChessProtocol.ALL_STATE,
-                                buildAllState(uid, "mode_multi_funny", "act3autochess_m01", "boss_1"));
+                        AutoChessBattleContext.Ctx bc = null;
+                        try {
+                            bc = AutoChessBattleContext.resolve(Long.parseLong(uid));
+                        } catch (Exception ignore) {
+                        }
+                        int want = bc == null ? 0 : bc.players.size();
+                        teamId = bc == null ? null : bc.teamId;
+                        join(teamId, ctx);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] auth uid=" + uid
+                                + " bodyLen=" + body.readableBytes()
+                                + " 上下文=" + (bc == null ? "无" : ("team=" + bc.teamId
+                                + " mode=" + bc.modeId + " 人数=" + want)));
+                        Replay.Data d = Replay.pick(want, uid);
+                        if (d != null) {
+                            Replay.start(ctx, d, uid, bc);
+                        } else {
+                            send(ctx, AutoChessProtocol.ALL_STATE, buildAllState(uid,
+                                    bc == null ? "mode_multi_funny" : bc.modeId,
+                                    bc == null ? "act3autochess_m01" : bc.stageId,
+                                    bc == null ? "boss_1" : bc.bossId));
+                        }
                     }
-                    case AutoChessProtocol.CHANGE_POS, AutoChessProtocol.UNIT_ACTION,
-                         AutoChessProtocol.KILL_ENEMY, AutoChessProtocol.ROUND_NEXT -> {
-                        ByteBuf p = Unpooled.buffer(body.readableBytes());
+                    // 唯一的三对「请求→应答」：327→328 走位、319→320 确认、378→379 结算
+                    case AutoChessProtocol.CHANGE_POS -> {          // 327 → 328
+                        // 327 = [u16 type][u8 n][n×10B 实体条目]；328 = [u16 0x0001][u8 n][同样的条目]
+                        if (body.readableBytes() < 3) {
+                            ArknightsApplication.LOGGER.warn("[autochess][battle] 327 太短 len="
+                                    + body.readableBytes());
+                            return;
+                        }
+                        body.readUnsignedShort();                    // 327 的 type，丢弃
+                        int n = body.readUnsignedByte();
+                        int entries = body.readableBytes();
+                        ByteBuf p = Unpooled.buffer(3 + entries);
+                        p.writeShort(1);                             // 328 头部固定 0x0001
+                        p.writeByte(n);
                         p.writeBytes(body);
-                        send(ctx, AutoChessProtocol.BROADCAST, p);
+                        broadcast(teamId, ctx, AutoChessProtocol.BROADCAST, p);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 327→328 n=" + n
+                                + " 条目字节=" + entries + " uid=" + uid + " team=" + teamId);
                     }
-                    default -> ArknightsApplication.LOGGER.info("[autochess][battle] unhandled op=" + op + " len=" + body.readableBytes());
+                    case 319 -> {                                   // 319 → 320
+                        ByteBuf p = Unpooled.buffer(body.readableBytes() + 1);
+                        p.writeByte(1);                             // 320 头部固定 0x01
+                        p.writeBytes(body);
+                        send(ctx, 320, p);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 319→320 len="
+                                + body.readableBytes() + " uid=" + uid);
+                    }
+                    case 378 ->                                     // 378：结算请求，379 由回放给出
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 378 结算请求 uid=" + uid);
+                    default -> ArknightsApplication.LOGGER.info("[autochess][battle] 单向 op=" + op
+                            + " len=" + body.readableBytes());
                 }
             } catch (Exception e) {
                 ArknightsApplication.LOGGER.error("[autochess][battle] op=" + op + " error: " + e);

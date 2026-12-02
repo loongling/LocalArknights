@@ -1,7 +1,7 @@
 {
     "server": {
         "url": "http://127.0.0.1:10029",
-        "ip": "127.0.0.1",
+        "ip": "10.100.193.62",
         "http": 10029,
         "https": 36650,
         "captcha": false,
@@ -69,16 +69,16 @@
     },
     "version": {
         "Android": {
-            "resVersion": "26-11-13-06-37-23-89286612",
-            "clientVersion": "2.7.91"
+            "resVersion": "26-11-27-15-06-12-14016618",
+            "clientVersion": "2.8.01"
         },
         "ios": {
-            "resVersion": "26-11-13-06-27-20-18086890",
-            "clientVersion": "2.7.91"
+            "resVersion": "26-11-27-14-59-44-36295503",
+            "clientVersion": "2.8.01"
         },
         "Windows": {
-            "resVersion": "26-11-13-06-34-18-84612175",
-            "clientVersion": "2.7.91"
+            "resVersion": "26-11-27-15-08-30-14016618",
+            "clientVersion": "2.8.01"
         },
         "global_Android": {
             "resVersion": "26-10-26-10-03-17_824ce7",
@@ -97,9 +97,9 @@
         "enableRedirect": true,
         "cdnBase": "https://ak.hycdn.cn/assetbundle/official",
         "redirectUrl": {
-            "Android": "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-11-13-06-37-23-89286612",
+            "Android": "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-11-27-15-06-12-14016618",
             "Windows": "https://ak.hycdn.cn/assetbundle/official/Windows/assets/26-11-13-06-34-18-84612175",
-            "ios": "https://ak.hycdn.cn/assetbundle/official/IOS/assets/26-11-13-06-27-20-18086890",
+            "ios": "https://ak.hycdn.cn/assetbundle/official/IOS/assets/26-11-27-14-59-44-36295503",
             "global_And": "https://ark-us-static-online.yo-star.com/assetbundle/official/Android/assets/26-10-26-10-03-17_824ce7",
             "global_Win": "",
             "global_IOS": ""
@@ -121,7 +121,7 @@
         "fapv2": 1
     },
     "YoStar_common": {},
-    "clientFuncVer": "79.0.0",
+    "clientFuncVer": "80.0.0",
     "file_path": "https://ak.hycdn.cn/GzD1CpaWgmSq1wew/77.0/update/1/1/Windows/77.0.0_o2Ri5AN2Z7XXjdtF/files",
     "global_net": {
         "sign": "Rq9cFaYoHvWwdbr6ROQfLu70+F+2BF3+vEmnDLdPmacTFHXTyNC0SEeaHfl9W1/D86iJrxLRhs9puNaoK2ArOu6xNyeNf8IL45KxCjhseuGKDNwG65HdOYpGKIRvi8EitL9S3AoRtlsSeEV44D2Q7Y8c5gcfdMXkFXxBkYEa5wk=",
@@ -150,9 +150,9 @@
     },
     "network": {
         "configVer": "5",
-        "funcVer": "V079",
+        "funcVer": "V080",
         "configs": {
-            "V079": {
+            "V080": {
                 "override": true,
                 "network": {
                     "devsdk": false,
