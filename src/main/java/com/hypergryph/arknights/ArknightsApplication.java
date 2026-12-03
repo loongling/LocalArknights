@@ -58,6 +58,8 @@ public class ArknightsApplication {
     public static JSONObject mainStage;
     /** 活动关卡解锁链（data/battle/stage.json 的 Activity 段 + 由 stage_table.unlockCondition 自动补全） */
     public static JSONObject activityStage;
+    /** 别传（retro）关卡解锁链：由 retro_table.stageList 的 unlockCondition 反查得到 */
+    public static JSONObject retroStage;
     public static JSONObject campaignStages;   // data/battle/campaignStages.json → CampaignStage（非永久剿灭关）
     public static JSONObject normalGachaData;
     public static JSONObject uniequipTable;
@@ -425,6 +427,117 @@ public class ArknightsApplication {
         return out;
     }
 
+    public static JSONObject buildRetroStage() {
+        JSONObject out = new JSONObject(true);
+        JSONObject stageList;
+        try {
+            JSONObject raw = readJsonLenient(System.getProperty("user.dir") + "/data/excel/retro_table.json");
+            stageList = raw == null ? null : raw.getJSONObject("stageList");
+        } catch (Exception e) {
+            LOGGER.warn("[retroStage] 读 retro_table.stageList 失败: {}", e.toString());
+            return out;
+        }
+        if (stageList == null) {
+            LOGGER.warn("[retroStage] retro_table 里没有 stageList");
+            return out;
+        }
+        int auto = 0;
+        for (String cur : stageList.keySet()) {
+            JSONObject cfg = stageList.getJSONObject(cur);
+            JSONArray cond = cfg == null ? null : cfg.getJSONArray("unlockCondition");
+            if (cond == null || cond.isEmpty()) {
+                continue;
+            }
+            for (int i = 0; i < cond.size(); i++) {
+                JSONObject c = cond.getJSONObject(i);
+                String prev = c == null ? null : c.getString("stageId");
+                if (prev == null || !"PASS".equals(c.getString("completeState"))) {
+                    continue;
+                }
+                if (!stageList.containsKey(prev)) {
+                    continue;   // 前置在主线/活动里，别传内部不串
+                }
+                JSONObject node = out.getJSONObject(prev);
+                if (node == null) {
+                    node = new JSONObject(true);
+                    node.put("next", (Object) null);
+                    node.put("star", (Object) null);
+                    node.put("sub", (Object) null);
+                    node.put("hard", (Object) null);
+                    out.put(prev, node);
+                }
+                if (node.getString("next") == null) {
+                    node.put("next", cur);
+                    auto++;
+                }
+            }
+        }
+        // 让所有 retro 关卡都有节点（终端关也需要一条记录，便于查询）
+        for (String sid : stageList.keySet()) {
+            if (!out.containsKey(sid)) {
+                JSONObject node = new JSONObject(true);
+                JSONObject cfg = stageList.getJSONObject(sid);
+                String hard = cfg == null ? null : cfg.getString("hardStagedId");
+                node.put("next", (Object) null);
+                node.put("star", (Object) null);
+                node.put("sub", (Object) null);
+                node.put("hard", hard);
+                out.put(sid, node);
+            }
+        }
+        LOGGER.info("[retroStage] 别传解锁链 {} 条（自动补全 next {} 条）", out.size(), auto);
+        return out;
+    }
+
+    public static JSONObject resolveStageChain(String stageId, boolean isRetro) {
+        if (stageId == null) {
+            return null;
+        }
+        JSONObject node;
+        if (isRetro && retroStage != null) {
+            node = retroStage.getJSONObject(stageId);
+            if (node != null) {
+                return node;
+            }
+        }
+        if (stageId.startsWith("act") && activityStage != null) {
+            node = activityStage.getJSONObject(stageId);
+            if (node != null) {
+                return node;
+            }
+        }
+        if (mainStage != null) {
+            node = mainStage.getJSONObject(stageId);
+            if (node != null) {
+                return node;
+            }
+        }
+        // 兜底：活动链里找一次（例如 act 关没进 activityStage 但进了别的分支）
+        if (activityStage != null) {
+            node = activityStage.getJSONObject(stageId);
+            if (node != null) {
+                return node;
+            }
+        }
+        if (retroStage != null) {
+            return retroStage.getJSONObject(stageId);
+        }
+        return null;
+    }
+
+    /** 新建一条空的关卡记录（关卡不在用户数据里时用） */
+    public static JSONObject newStageRecord(String stageId) {
+        JSONObject rec = new JSONObject(true);
+        rec.put("stageId", stageId);
+        rec.put("completeTimes", 0);
+        rec.put("startTimes", 0);
+        rec.put("practiceTimes", 0);
+        rec.put("state", 0);
+        rec.put("hasBattleReplay", 0);
+        rec.put("noCostCnt", 0);
+        return rec;
+    }
+
     public static JSONObject readJsonLenient(String path) {
         try {
             return IOTools.ReadJsonFile(path);
@@ -475,6 +588,7 @@ public class ArknightsApplication {
         itemTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/item_table.json").getJSONObject("items");
         mainStage = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/battle/stage.json").getJSONObject("MainStage");
         activityStage = buildActivityStage();
+        retroStage = buildRetroStage();
         CAMPAIGN_TABLE = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/campaign_table.json");
         try {
             JSONObject campaignRaw = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/battle/campaignStages.json");

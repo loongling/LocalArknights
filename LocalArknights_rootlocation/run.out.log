@@ -1,79 +1,1729 @@
-2026-12-03 18:36:12 [main] INFO  CommandManager - [command] 已注册控制台指令: /mail, addD, createAC, help, mail, reload
-2026-12-03 18:36:13 [main] INFO  com.hypergryph.arknights.ArknightsApplication - Starting ArknightsApplication using Java 21.0.11 on LoongLing with PID 48584 (C:\javacode\LocalArknights\LocalArknights_rootlocation\hypergryph-v 0.5.3.0 Beta.jar started by lingj in C:\javacode\LocalArknights\LocalArknights_rootlocation)
-2026-12-03 18:36:13 [main] INFO  com.hypergryph.arknights.ArknightsApplication - The following 1 profile is active: "default"
-2026-12-03 18:36:14 [main] INFO  org.springframework.boot.web.embedded.tomcat.TomcatWebServer - Tomcat initialized with port(s): 36650 (http) 10029 (http)
-2026-12-03 18:36:14 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Initializing ProtocolHandler ["http-nio-36650"]
-2026-12-03 18:36:14 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Initializing ProtocolHandler ["http-nio-10029"]
-2026-12-03 18:36:14 [main] INFO  org.apache.catalina.core.StandardService - Starting service [Tomcat]
-2026-12-03 18:36:14 [main] INFO  org.apache.catalina.core.StandardEngine - Starting Servlet engine: [Apache Tomcat/9.0.83]
-2026-12-03 18:36:14 [main] INFO  org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/] - Initializing Spring embedded WebApplicationContext
-2026-12-03 18:36:14 [main] INFO  org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext - Root WebApplicationContext: initialization completed in 939 ms
-2026-12-03 18:36:14 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [autochess] battle server listening on 6101
-2026-12-03 18:36:14 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [autochess] room server listening on 6001
-2026-12-03 18:36:14 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Starting ProtocolHandler ["http-nio-36650"]
-2026-12-03 18:36:14 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Starting ProtocolHandler ["http-nio-10029"]
-2026-12-03 18:36:14 [main] INFO  org.springframework.boot.web.embedded.tomcat.TomcatWebServer - Tomcat started on port(s): 36650 (http) 10029 (http) with context path ''
-2026-12-03 18:36:14 [main] INFO  com.hypergryph.arknights.ArknightsApplication - Started ArknightsApplication in 1.798 seconds (JVM running for 2.618)
-2026-12-03 18:36:14 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 载入服务器配置...
-2026-12-03 18:36:14 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 载入游戏数据...
-2026-12-03 18:36:16 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [activityStage] 活动解锁链 1413 条（自动补全 next 1373 条）
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 载入完成，耗时：2929ms（config + 全部 JSON 表 + 商店数据 + 券池）
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 检测数据库版本中...
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 数据库版本 8.0.46-0ubuntu0.24.04.4
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 服务端版本 v0.5.1.5 Beta
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 客户端版本1: CN Android 2.7.81
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 客户端版本2: CN Windows 2.7.81:
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 客户端版本3: Global Android 37.7.41
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 构建时间 2026年10月19日 12:00:00
-2026-12-03 18:36:17 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 管理员密钥 JG!@~%/M!Db#!%!!b$!80R$Ak/~/#0~1075nQA863iSZ3kH1%T#7#NR472~@/!14
-2026-12-03 18:36:18 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 服务端更新日志:
-2026-12-03 18:36:18 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 启动完成! 如果需要获取帮助,请输入 "help"
-2026-12-03 18:37:12 [http-nio-10029-exec-1] INFO  org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/] - Initializing Spring DispatcherServlet 'dispatcherServlet'
-2026-12-03 18:37:12 [http-nio-10029-exec-1] INFO  org.springframework.web.servlet.DispatcherServlet - Initializing Servlet 'dispatcherServlet'
-2026-12-03 18:37:12 [http-nio-10029-exec-1] INFO  org.springframework.web.servlet.DispatcherServlet - Completed initialization in 0 ms
-2026-12-03 18:37:12 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
-URL: /shop/getFurniGoodList
+2026-12-03 22:23:58 [main] INFO  CommandManager - [command] 已注册控制台指令: /mail, addD, createAC, help, mail, reload
+2026-12-03 22:23:59 [main] INFO  com.hypergryph.arknights.ArknightsApplication - Starting ArknightsApplication using Java 21.0.11 on LoongLing with PID 43480 (C:\javacode\LocalArknights\LocalArknights_rootlocation\hypergryph-v 0.5.3.0 Beta.jar started by lingj in C:\javacode\LocalArknights\LocalArknights_rootlocation)
+2026-12-03 22:23:59 [main] INFO  com.hypergryph.arknights.ArknightsApplication - The following 1 profile is active: "default"
+2026-12-03 22:24:00 [main] INFO  org.springframework.boot.web.embedded.tomcat.TomcatWebServer - Tomcat initialized with port(s): 36650 (http) 10029 (http)
+2026-12-03 22:24:00 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Initializing ProtocolHandler ["http-nio-36650"]
+2026-12-03 22:24:00 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Initializing ProtocolHandler ["http-nio-10029"]
+2026-12-03 22:24:00 [main] INFO  org.apache.catalina.core.StandardService - Starting service [Tomcat]
+2026-12-03 22:24:00 [main] INFO  org.apache.catalina.core.StandardEngine - Starting Servlet engine: [Apache Tomcat/9.0.83]
+2026-12-03 22:24:00 [main] INFO  org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/] - Initializing Spring embedded WebApplicationContext
+2026-12-03 22:24:00 [main] INFO  org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext - Root WebApplicationContext: initialization completed in 848 ms
+2026-12-03 22:24:00 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [autochess] battle server listening on 6101
+2026-12-03 22:24:00 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [autochess] room server listening on 6001
+2026-12-03 22:24:00 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Starting ProtocolHandler ["http-nio-36650"]
+2026-12-03 22:24:00 [main] INFO  org.apache.coyote.http11.Http11NioProtocol - Starting ProtocolHandler ["http-nio-10029"]
+2026-12-03 22:24:00 [main] INFO  org.springframework.boot.web.embedded.tomcat.TomcatWebServer - Tomcat started on port(s): 36650 (http) 10029 (http) with context path ''
+2026-12-03 22:24:00 [main] INFO  com.hypergryph.arknights.ArknightsApplication - Started ArknightsApplication in 1.724 seconds (JVM running for 2.474)
+2026-12-03 22:24:00 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 载入服务器配置...
+2026-12-03 22:24:00 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 载入游戏数据...
+2026-12-03 22:24:02 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [activityStage] 活动解锁链 1413 条（自动补全 next 1373 条）
+2026-12-03 22:24:02 [main] INFO  com.hypergryph.arknights.ArknightsApplication - [retroStage] 别传解锁链 1535 条（自动补全 next 949 条）
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 载入完成，耗时：2723ms（config + 全部 JSON 表 + 商店数据 + 券池）
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 检测数据库版本中...
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 数据库版本 8.0.46-0ubuntu0.24.04.4
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 服务端版本 v0.5.1.5 Beta
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 客户端版本1: CN Android 2.7.81
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 客户端版本2: CN Windows 2.7.81:
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 客户端版本3: Global Android 37.7.41
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 构建时间 2026年10月19日 12:00:00
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 管理员密钥 JG!@~%/M!Db#!%!!b$!80R$Ak/~/#0~1075nQA863iSZ3kH1%T#7#NR472~@/!14
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 服务端更新日志:
+2026-12-03 22:24:03 [main] INFO  com.hypergryph.arknights.ArknightsApplication - 启动完成! 如果需要获取帮助,请输入 "help"
+2026-12-03 22:24:04 [http-nio-10029-exec-1] INFO  org.apache.catalina.core.ContainerBase.[Tomcat].[localhost].[/] - Initializing Spring DispatcherServlet 'dispatcherServlet'
+2026-12-03 22:24:04 [http-nio-10029-exec-1] INFO  org.springframework.web.servlet.DispatcherServlet - Initializing Servlet 'dispatcherServlet'
+2026-12-03 22:24:04 [http-nio-10029-exec-1] INFO  org.springframework.web.servlet.DispatcherServlet - Completed initialization in 1 ms
+2026-12-03 22:24:04 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:24:12 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:24:28 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:24:34 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:24:42 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:24:42 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:24:43 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:24:43 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:24:43 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}},"modules":11871}
+2026-12-03 22:24:43 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 383
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 87
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11871,"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}}}
+------------------------
+2026-12-03 22:24:44 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:24:44 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:24:44 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /pay/pollUnconfirmedOrders
+2026-12-03 22:24:44 [http-nio-10029-exec-5] WARN  com.hypergryph.arknights.GlobalExceptionHandler - [/10.100.193.62] 未实现的游戏接口(返回空增量): POST /pay/pollUnconfirmedOrders
+2026-12-03 22:24:58 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:24:58 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /quest/finishStoryStage
+2026-12-03 22:24:59 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /quest/finishStoryStage
 Method: POST
 Status: 200
 Headers:
   accept-encoding: identity
   connection: close
+  content-length: 43
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+Body:
+{"stageId": "act56side_st02", "isRetro": 0}
+------------------------
+2026-12-03 22:24:59 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /quest/finishStoryStage
+2026-12-03 22:25:00 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /quest/finishStoryStage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 43
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+Body:
+{"stageId": "act56side_st02", "isRetro": 0}
+------------------------
+2026-12-03 22:25:00 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /quest/finishStoryStage
+2026-12-03 22:25:00 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /quest/finishStoryStage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 39
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+Body:
+{"stageId": "spst_08-01", "isRetro": 0}
+------------------------
+2026-12-03 22:25:04 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:25:06 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:25:07 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:25:07 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [MissionHelper] SUB 组共 79 个
+2026-12-03 22:25:07 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:25:07 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:25:07 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 15
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+------------------------
+2026-12-03 22:25:07 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /quest/finishStoryStage
+2026-12-03 22:25:08 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [finishStoryStage] act56side_st03 不在用户数据里，已补建一条空记录
+2026-12-03 22:25:08 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /quest/finishStoryStage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 43
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+Body:
+{"stageId": "act56side_st03", "isRetro": 0}
+------------------------
+2026-12-03 22:25:08 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:25:08 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:25:08 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:25:09 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:25:09 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 15
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+------------------------
+2026-12-03 22:25:13 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:25:28 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:25:34 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:25:43 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:25:44 [http-nio-10029-exec-7] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:25:44 [http-nio-10029-exec-7] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
   content-length: 2
   content-type: application/json
   host: 127.0.0.1:10029
   secret: 892168ab55d013814f20eb3ac53e8b03
-  user-agent: Python-urllib/3.12
+  seqnum: 89
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
 ------------------------
-2026-12-03 18:37:12 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - [10.100.193.62] /templateShop/getGoodList shopId=shop_act46side
-2026-12-03 18:37:12 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - [templateShop] 载入 templateShop.json（28 个商店）
-2026-12-03 18:37:12 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
-URL: /templateShop/getGoodList
+2026-12-03 22:25:58 [http-nio-10029-exec-9] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:26:04 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:26:13 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:26:28 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:26:35 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:26:43 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:26:44 [http-nio-10029-exec-7] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:26:44 [http-nio-10029-exec-7] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 90
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:26:59 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:27:05 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:27:14 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:27:29 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:27:35 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:27:44 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:27:44 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:27:44 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 91
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:27:59 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:28:12 [http-nio-10029-exec-9] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:28:14 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:28:29 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:28:43 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:28:44 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:28:44 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:28:47 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 92
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:29:13 [http-nio-10029-exec-6] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:29:15 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:29:30 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:29:45 [http-nio-10029-exec-9] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:29:47 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:29:47 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 93
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:30:00 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:30:13 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:30:15 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:30:30 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:30:43 [http-nio-10029-exec-6] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:30:46 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:30:47 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:30:47 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 94
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:31:01 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:31:05 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:05 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:07 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/online/v1/loginout
+2026-12-03 22:31:07 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/online/v1/loginout
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 0
+}
+
+------------------------
+2026-12-03 22:31:08 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求网关信息 /api/gate/meta/Windows
+2026-12-03 22:31:08 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /api/gate/meta/Windows
+Method: GET
+Status: 200
+Params: sign=1796308268%20216458449%20352996
+Headers:
+  accept: */*
+  accept-encoding: deflate, gzip
+  host: 127.0.0.1:10029
+  proxy-connection: Keep-Alive
+  user-agent: UnityPlayer/2021.3.39f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)
+  x-unity-version: 2021.3.39f1
+------------------------
+2026-12-03 22:31:09 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /app/v1/config
+2026-12-03 22:31:09 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /app/v1/config
+Method: GET
+Status: 200
+Params: appCode=7318def77669979d&platform=2
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+------------------------
+2026-12-03 22:31:09 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - 请求用户信息: /user/info/v1/basic?token=892168ab55d013814f20eb3ac53e8b03
+2026-12-03 22:31:09 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/info/v1/basic
+Method: GET
+Status: 200
+Params: token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+------------------------
+2026-12-03 22:31:09 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - 请求 OAuth 授权: /oauth2/v2/grant
+2026-12-03 22:31:09 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - token: 892168ab55d013814f20eb3ac53e8b03
+2026-12-03 22:31:09 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - response: {status=0, msg=OK, data={code=892168ab55d013814f20eb3ac53e8b03, uid=10000000}, type=A}
+2026-12-03 22:31:09 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/oauth2/v2/grant
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 0
+}
+
+------------------------
+2026-12-03 22:31:10 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/v1/getToken
+2026-12-03 22:31:10 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - Received JSON: {"deviceId2":"","extension":"{\"code\":\"892168ab55d013814f20eb3ac53e8b03\",\"type\":1,\"isSuc\":true}","deviceId3":"","worldId":"1","subChannel":"1","sign":"4aca700eee5bcc106a0982da138f8df02c1b5cd0","appCode":"9aa9768a549ddaa186b7","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","channelId":"1","platform":2}
+2026-12-03 22:31:10 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/user/v1/getToken
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 316
+  content-type: application/json
+  host: 127.0.0.1:10029
+  te: identity
+  user-agent: BestHTTP
+Body:
+{"appCode":"9aa9768a549ddaa186b7","channelId":"1","extension":"{\"code\":\"892168ab55d013814f20eb3ac53e8b03\",\"type\":1,\"isSuc\":true}","worldId":"1","platform":2,"subChannel":"1","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","deviceId2":"","deviceId3":"","sign":"4aca700eee5bcc106a0982da138f8df02c1b5cd0"}
+------------------------
+2026-12-03 22:31:10 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/pay/getAllProductList
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 75
+  content-type: application/json
+  host: 127.0.0.1:10029
+  te: identity
+  user-agent: BestHTTP
+------------------------
+2026-12-03 22:31:10 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/login
+2026-12-03 22:31:10 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.game.account - Received JSON: {"uid":"10000000","deviceId2":"","udtVersion":"80.0.0","deviceId3":"","networkVersion":"5","assetsVersion":"26-11-27-15-08-30-14016618","clientVersion":"2.8.01","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","platform":2,"token":"892168ab55d013814f20eb3ac53e8b03"}
+2026-12-03 22:31:10 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.game.account - [login] host=127.0.0.1:10029 isGlobal=false platform=2 clientVersion=2.8.01 resVersion=26-11-27-15-08-30-14016618
+2026-12-03 22:31:11 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/login
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 271
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 95
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"uid":"10000000","token":"892168ab55d013814f20eb3ac53e8b03","assetsVersion":"26-11-27-15-08-30-14016618","clientVersion":"2.8.01","platform":2,"deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","deviceId2":"","deviceId3":"","networkVersion":"5","udtVersion":"80.0.0"}
+------------------------
+2026-12-03 22:31:11 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:31:11 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:31:11 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:31:11 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:31:11 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 14
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 96
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+------------------------
+2026-12-03 22:31:12 [http-nio-10029-exec-7] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求用户协议 /u8/user/info/v2/agreement_version
+2026-12-03 22:31:12 [http-nio-10029-exec-7] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/user/info/v2/agreement_version
+Method: GET
+Status: 200
+Params: token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-deviceid: 0d3dbd5dc9080de166858aa047c37ecc
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+------------------------
+2026-12-03 22:31:12 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/online/v1/loginout
+2026-12-03 22:31:12 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/online/v1/loginout
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 1
+}
+
+------------------------
+2026-12-03 22:31:13 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:31:14 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:14 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:14 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:31:14 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}},"modules":11999}
+2026-12-03 22:31:14 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 383
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 97
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11999,"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}}}
+------------------------
+2026-12-03 22:31:15 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:15 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:15 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /pay/pollUnconfirmedOrders
+2026-12-03 22:31:15 [http-nio-10029-exec-7] WARN  com.hypergryph.arknights.GlobalExceptionHandler - [/10.100.193.62] 未实现的游戏接口(返回空增量): POST /pay/pollUnconfirmedOrders
+2026-12-03 22:31:16 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:31:25 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /quest/finishStoryStage
+2026-12-03 22:31:26 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /quest/finishStoryStage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 40
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 99
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"stageId":"act56side_st01","isRetro":0}
+------------------------
+2026-12-03 22:31:31 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:31:31 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:31 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:39 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:39 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:39 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:31:39 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{},"modules":11911}
+2026-12-03 22:31:40 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 29
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 100
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11911,"params":{}}
+------------------------
+2026-12-03 22:31:40 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:40 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:44 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:31:44 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:44 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:44 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:31:44 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{},"modules":11911}
+2026-12-03 22:31:45 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 29
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 101
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11911,"params":{}}
+------------------------
+2026-12-03 22:31:45 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:31:45 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:31:46 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:32:01 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:32:14 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:32:16 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:32:31 [http-nio-10029-exec-6] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:32:45 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:32:45 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 102
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:32:46 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:33:01 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:33:10 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:33:11 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:33:11 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:33:11 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:33:11 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
 Method: POST
 Status: 200
 Headers:
   accept-encoding: identity
   connection: close
-  content-length: 28
+  content-length: 15
   content-type: application/json
   host: 127.0.0.1:10029
   secret: 892168ab55d013814f20eb3ac53e8b03
   user-agent: Python-urllib/3.12
-Body:
-{"shopId": "shop_act46side"}
 ------------------------
-2026-12-03 18:37:12 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [10.100.193.62] /templateShop/getGoodList shopId=shop_act56side
-2026-12-03 18:37:12 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
-URL: /templateShop/getGoodList
+2026-12-03 22:33:14 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:33:16 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:33:16 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:33:16 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:33:17 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:33:17 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:33:17 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
 Method: POST
 Status: 200
 Headers:
   accept-encoding: identity
   connection: close
-  content-length: 28
+  content-length: 15
   content-type: application/json
   host: 127.0.0.1:10029
   secret: 892168ab55d013814f20eb3ac53e8b03
   user-agent: Python-urllib/3.12
-Body:
-{"shopId": "shop_act56side"}
 ------------------------
+2026-12-03 22:33:24 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:33:25 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:33:25 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:33:25 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:33:25 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 15
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+------------------------
+2026-12-03 22:33:32 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:33:44 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:33:45 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:33:46 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 103
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:33:47 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:33:47 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:33:47 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:33:47 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:33:47 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:33:48 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: identity
+  connection: close
+  content-length: 15
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  user-agent: Python-urllib/3.12
+------------------------
+2026-12-03 22:34:02 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:34:14 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:34:24 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:34:39 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:34:45 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:34:46 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:34:48 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 104
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:34:55 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:35:02 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:35:02 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:35:02 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:35:02 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{},"modules":11911}
+2026-12-03 22:35:10 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 29
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 105
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11911,"params":{}}
+------------------------
+2026-12-03 22:35:10 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:35:10 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:35:10 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:35:14 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/online/v1/loginout
+2026-12-03 22:35:14 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/online/v1/loginout
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 0
+}
+
+------------------------
+2026-12-03 22:35:15 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求网关信息 /api/gate/meta/Windows
+2026-12-03 22:35:15 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /api/gate/meta/Windows
+Method: GET
+Status: 200
+Params: sign=1796308513%20216458449%20193521
+Headers:
+  accept: */*
+  accept-encoding: deflate, gzip
+  host: 127.0.0.1:10029
+  proxy-connection: Keep-Alive
+  user-agent: UnityPlayer/2021.3.39f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)
+  x-unity-version: 2021.3.39f1
+------------------------
+2026-12-03 22:35:15 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:35:17 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - 请求用户信息: /user/info/v1/basic?token=892168ab55d013814f20eb3ac53e8b03
+2026-12-03 22:35:22 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/info/v1/basic
+Method: GET
+Status: 200
+Params: token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+------------------------
+2026-12-03 22:35:22 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - 请求 OAuth 授权: /oauth2/v2/grant
+2026-12-03 22:35:22 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - token: 892168ab55d013814f20eb3ac53e8b03
+2026-12-03 22:35:22 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - response: {status=0, msg=OK, data={code=892168ab55d013814f20eb3ac53e8b03, uid=10000000}, type=A}
+2026-12-03 22:35:22 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/oauth2/v2/grant
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 0
+}
+
+------------------------
+2026-12-03 22:35:23 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/v1/getToken
+2026-12-03 22:35:23 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - Received JSON: {"deviceId2":"","extension":"{\"code\":\"892168ab55d013814f20eb3ac53e8b03\",\"type\":1,\"isSuc\":true}","deviceId3":"","worldId":"1","subChannel":"1","sign":"4aca700eee5bcc106a0982da138f8df02c1b5cd0","appCode":"9aa9768a549ddaa186b7","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","channelId":"1","platform":2}
+2026-12-03 22:35:24 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/user/v1/getToken
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 316
+  content-type: application/json
+  host: 127.0.0.1:10029
+  te: identity
+  user-agent: BestHTTP
+Body:
+{"appCode":"9aa9768a549ddaa186b7","channelId":"1","extension":"{\"code\":\"892168ab55d013814f20eb3ac53e8b03\",\"type\":1,\"isSuc\":true}","worldId":"1","platform":2,"subChannel":"1","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","deviceId2":"","deviceId3":"","sign":"4aca700eee5bcc106a0982da138f8df02c1b5cd0"}
+------------------------
+2026-12-03 22:35:24 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/pay/getAllProductList
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 75
+  content-type: application/json
+  host: 127.0.0.1:10029
+  te: identity
+  user-agent: BestHTTP
+------------------------
+2026-12-03 22:35:24 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/login
+2026-12-03 22:35:24 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - Received JSON: {"uid":"10000000","deviceId2":"","udtVersion":"80.0.0","deviceId3":"","networkVersion":"5","assetsVersion":"26-11-27-15-08-30-14016618","clientVersion":"2.8.01","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","platform":2,"token":"892168ab55d013814f20eb3ac53e8b03"}
+2026-12-03 22:35:24 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [login] host=127.0.0.1:10029 isGlobal=false platform=2 clientVersion=2.8.01 resVersion=26-11-27-15-08-30-14016618
+2026-12-03 22:35:25 [http-nio-10029-exec-6] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:35:30 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/login
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 271
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 106
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"uid":"10000000","token":"892168ab55d013814f20eb3ac53e8b03","assetsVersion":"26-11-27-15-08-30-14016618","clientVersion":"2.8.01","platform":2,"deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","deviceId2":"","deviceId3":"","networkVersion":"5","udtVersion":"80.0.0"}
+------------------------
+2026-12-03 22:35:30 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:35:32 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:35:34 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:35:36 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:35:36 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 14
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 107
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+------------------------
+2026-12-03 22:35:37 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求用户协议 /u8/user/info/v2/agreement_version
+2026-12-03 22:35:37 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/user/info/v2/agreement_version
+Method: GET
+Status: 200
+Params: token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-deviceid: 0d3dbd5dc9080de166858aa047c37ecc
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+------------------------
+2026-12-03 22:35:37 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/online/v1/loginout
+2026-12-03 22:35:37 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/online/v1/loginout
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 1
+}
+
+------------------------
+2026-12-03 22:35:38 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:35:38 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:35:38 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:35:38 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}},"modules":11999}
+2026-12-03 22:35:40 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:35:45 [http-nio-10029-exec-5] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:35:46 [http-nio-10029-exec-3] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 383
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 108
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11999,"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}}}
+------------------------
+2026-12-03 22:35:46 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:35:46 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:35:46 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /pay/pollUnconfirmedOrders
+2026-12-03 22:35:46 [http-nio-10029-exec-2] WARN  com.hypergryph.arknights.GlobalExceptionHandler - [/10.100.193.62] 未实现的游戏接口(返回空增量): POST /pay/pollUnconfirmedOrders
+2026-12-03 22:35:55 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:36:10 [http-nio-10029-exec-1] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:36:15 [http-nio-10029-exec-9] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:36:25 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:36:41 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:36:46 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:36:46 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncPushMessage
+2026-12-03 22:36:46 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncPushMessage
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 2
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 110
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{}
+------------------------
+2026-12-03 22:36:56 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:37:11 [http-nio-10029-exec-8] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:37:16 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:37:26 [http-nio-10029-exec-10] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:37:41 [http-nio-10029-exec-6] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:37:45 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:37:45 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:37:45 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:37:45 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{},"modules":11911}
+2026-12-03 22:37:45 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 29
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 111
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11911,"params":{}}
+------------------------
+2026-12-03 22:37:46 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:37:46 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:37:46 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:37:48 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/online/v1/loginout
+2026-12-03 22:37:48 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/online/v1/loginout
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 0
+}
+
+------------------------
+2026-12-03 22:37:49 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求网关信息 /api/gate/meta/Windows
+2026-12-03 22:37:49 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /api/gate/meta/Windows
+Method: GET
+Status: 200
+Params: sign=1796308669%20216458449%20246347
+Headers:
+  accept: */*
+  accept-encoding: deflate, gzip
+  host: 127.0.0.1:10029
+  proxy-connection: Keep-Alive
+  user-agent: UnityPlayer/2021.3.39f1 (UnityWebRequest/1.0, libcurl/8.5.0-DEV)
+  x-unity-version: 2021.3.39f1
+------------------------
+2026-12-03 22:37:56 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:38:11 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - 请求用户信息: /user/info/v1/basic?token=892168ab55d013814f20eb3ac53e8b03
+2026-12-03 22:38:11 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/info/v1/basic
+Method: GET
+Status: 200
+Params: token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+------------------------
+2026-12-03 22:38:11 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - 请求 OAuth 授权: /oauth2/v2/grant
+2026-12-03 22:38:11 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - token: 892168ab55d013814f20eb3ac53e8b03
+2026-12-03 22:38:11 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - response: {status=0, msg=OK, data={code=892168ab55d013814f20eb3ac53e8b03, uid=10000000}, type=A}
+2026-12-03 22:38:11 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/oauth2/v2/grant
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 0
+}
+
+------------------------
+2026-12-03 22:38:11 [http-nio-10029-exec-2] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:38:12 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/v1/getToken
+2026-12-03 22:38:12 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - Received JSON: {"deviceId2":"","extension":"{\"code\":\"892168ab55d013814f20eb3ac53e8b03\",\"type\":1,\"isSuc\":true}","deviceId3":"","worldId":"1","subChannel":"1","sign":"4aca700eee5bcc106a0982da138f8df02c1b5cd0","appCode":"9aa9768a549ddaa186b7","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","channelId":"1","platform":2}
+2026-12-03 22:38:12 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/user/v1/getToken
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 316
+  content-type: application/json
+  host: 127.0.0.1:10029
+  te: identity
+  user-agent: BestHTTP
+Body:
+{"appCode":"9aa9768a549ddaa186b7","channelId":"1","extension":"{\"code\":\"892168ab55d013814f20eb3ac53e8b03\",\"type\":1,\"isSuc\":true}","worldId":"1","platform":2,"subChannel":"1","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","deviceId2":"","deviceId3":"","sign":"4aca700eee5bcc106a0982da138f8df02c1b5cd0"}
+------------------------
+2026-12-03 22:38:12 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/pay/getAllProductList
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 75
+  content-type: application/json
+  host: 127.0.0.1:10029
+  te: identity
+  user-agent: BestHTTP
+------------------------
+2026-12-03 22:38:12 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/login
+2026-12-03 22:38:12 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - Received JSON: {"uid":"10000000","deviceId2":"","udtVersion":"80.0.0","deviceId3":"","networkVersion":"5","assetsVersion":"26-11-27-15-08-30-14016618","clientVersion":"2.8.01","deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","platform":2,"token":"892168ab55d013814f20eb3ac53e8b03"}
+2026-12-03 22:38:12 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [login] host=127.0.0.1:10029 isGlobal=false platform=2 clientVersion=2.8.01 resVersion=26-11-27-15-08-30-14016618
+2026-12-03 22:38:12 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/login
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 271
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 112
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"uid":"10000000","token":"892168ab55d013814f20eb3ac53e8b03","assetsVersion":"26-11-27-15-08-30-14016618","clientVersion":"2.8.01","platform":2,"deviceId":"c7ee25ec951dd0ce81fc4eb217f480b53bcb6761","deviceId2":"","deviceId3":"","networkVersion":"5","udtVersion":"80.0.0"}
+------------------------
+2026-12-03 22:38:13 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncData
+2026-12-03 22:38:13 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - [V3见习] refresh 被调用
+2026-12-03 22:38:13 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - [MissionHelper] syncData 自愈任务: ["main_35","main_37","main_38"]
+2026-12-03 22:38:13 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.game.account - 用户数据同步成功, UID: 10000000
+2026-12-03 22:38:13 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncData
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 14
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 113
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+------------------------
+2026-12-03 22:38:14 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求用户协议 /u8/user/info/v2/agreement_version
+2026-12-03 22:38:14 [http-nio-10029-exec-10] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /u8/user/info/v2/agreement_version
+Method: GET
+Status: 200
+Params: token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-deviceid: 0d3dbd5dc9080de166858aa047c37ecc
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+------------------------
+2026-12-03 22:38:14 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] /user/online/v1/loginout
+2026-12-03 22:38:14 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /user/online/v1/loginout
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-length: 102
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-appcode: 7318def77669979d
+  x-captcha-version: 4.0
+  x-deviceid: 80405fe145ba732c868f4ed9b119f7bc
+  x-deviceid2: 3e278b94fcc427b13fe062c5ff36be4c
+  x-devicemodel: LOONGLING
+  x-devicetype: 2
+  x-eventdeviceid: 9b17c335-122d-453e-aff2-614cda200d61
+  x-osver: 10.0.26100
+Body:
+{
+    "appCode": "7318def77669979d",
+    "token": "892168ab55d013814f20eb3ac53e8b03",
+    "type": 1
+}
+
+------------------------
+2026-12-03 22:38:16 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:38:16 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:38:16 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:38:16 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}},"modules":11999}
+2026-12-03 22:38:16 [http-nio-10029-exec-4] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /event_report
+2026-12-03 22:38:16 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 383
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 114
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11999,"params":{"16":{"goodIdMap":{"LS":[],"HS":[],"ES":[],"CASH":["mfsRoom_2026"],"GP":["GP_Once_525","GP_Once_524","GP_Once_523","GP_Once_409","GP_Once_410","GP_Once_411","GP_Condition_1","GP_Condition_5","GP_Condition_4","GP_Condition_2","GP_Condition_6","GP_Once_438","GP_NpOne_nc_7_NpOne_nc_7_v1","GP_Once_106","GP_Once_207","GP_mCard_1"],"SOCIAL":[],"CLASSIC":[]}}}}
+------------------------
+2026-12-03 22:38:17 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:38:17 [http-nio-10029-exec-8] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:38:17 [http-nio-10029-exec-6] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /pay/pollUnconfirmedOrders
+2026-12-03 22:38:17 [http-nio-10029-exec-6] WARN  com.hypergryph.arknights.GlobalExceptionHandler - [/10.100.193.62] 未实现的游戏接口(返回空增量): POST /pay/pollUnconfirmedOrders
+2026-12-03 22:38:21 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 同步卫戍协议数据/autoChessPerm/syncInfo
+2026-12-03 22:38:21 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.ArknightsApplication - ACP syncInfo:{"actId":"act3autochess"}
+2026-12-03 22:38:21 [http-nio-10029-exec-1] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /autoChessPerm/syncInfo
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 25
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 116
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"actId":"act3autochess"}
+------------------------
+2026-12-03 22:38:26 [http-nio-10029-exec-3] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h
+2026-12-03 22:38:28 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:38:28 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:38:28 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:38:28 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{},"modules":11911}
+2026-12-03 22:38:29 [http-nio-10029-exec-4] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 29
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 117
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11911,"params":{}}
+------------------------
+2026-12-03 22:38:29 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:38:29 [http-nio-10029-exec-5] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:38:39 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:38:39 [http-nio-10029-exec-6] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:38:39 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.game.account - [/10.100.193.62] /account/syncStatus
+2026-12-03 22:38:39 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.game.account - SyncS{"params":{},"modules":11911}
+2026-12-03 22:38:40 [http-nio-10029-exec-2] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /account/syncStatus
+Method: POST
+Status: 200
+Headers:
+  accept-encoding: gzip
+  connection: Keep-Alive, TE
+  content-length: 29
+  content-type: application/json
+  host: 127.0.0.1:10029
+  secret: 892168ab55d013814f20eb3ac53e8b03
+  seqnum: 118
+  te: identity
+  uid: 10000000
+  user-agent: BestHTTP
+Body:
+{"modules":11911,"params":{}}
+------------------------
+2026-12-03 22:38:40 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.ArknightsApplication - [/10.100.193.62] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice
+2026-12-03 22:38:40 [http-nio-10029-exec-9] INFO  com.hypergryph.arknights.HttpRequestLoggerInterceptor - ----- HTTP Request -----
+URL: /sub-server/communication-channel/api/user-notice
+Method: GET
+Status: 200
+Params: platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+Headers:
+  accept-encoding: gzip, deflate
+  accept-language: zh-CN,en,*
+  connection: Keep-Alive
+  content-type: application/json
+  host: 127.0.0.1:10029
+  user-agent: Mozilla/5.0
+  x-forwarded-host: ak-webview.hypergryph.com
+  x-original-url: https://ak-webview.hypergryph.com/sub-server/communication-channel/api/user-notice?platform=Windows&channel=1&subChannel=1&lang=zh-cn&u8_token=892168ab55d013814f20eb3ac53e8b03
+------------------------
+2026-12-03 22:38:41 [http-nio-10029-exec-7] WARN  org.springframework.web.servlet.PageNotFound - No mapping for POST /api/h

@@ -239,6 +239,15 @@ public class account {
             lastLogin = ts;
             UserSyncData.getJSONObject("status").put("lastOnlineTs", ts);
         }
+            String ACPVer = UserSyncData.getJSONObject("autochessPerm").getJSONObject("seasons").getJSONObject("act3autochess").getString("versionId");
+            if (ACPVer.equals("V3_1")) {
+                try {
+                    UserSyncData.getJSONObject("autochessPerm").getJSONObject("seasons").getJSONObject("act3autochess").put("versionId", "V3_1_1");
+                    UserSyncData.getJSONObject("autochessPerm").put("latestVersion", "V3_1_1");
+                } catch (Exception e) {
+                    LOGGER.warn("[syncData] 卫戍协议版本更新失败: " + e.toString());
+                }
+            }
         boolean canCheck = canCheckIn(lastLogin, ts);
         if (canCheck) {
             JSONObject openServerNode = UserSyncData.getJSONObject("openServer");

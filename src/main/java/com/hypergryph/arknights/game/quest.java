@@ -2292,8 +2292,32 @@ public class quest {
                     return UserSyncData;
                 } else {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                    int stage_state = UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("state");
-                    JSONObject stageClear = ArknightsApplication.mainStage.getJSONObject(stageId);
+                    // isRetro=1 → 别传链；act 开头 → 活动链；其余按原主线（MainStage）路线
+                    boolean isRetro = JsonBody.getIntValue("isRetro") == 1;
+                    JSONObject stageClear = ArknightsApplication.resolveStageChain(stageId, isRetro);
+                    if (stageClear == null) {
+                        // 链里查不到 → 忽略本次请求：不改状态、不发奖励（否则随便编个 stageId 就能刷合成玉）
+                        ArknightsApplication.LOGGER.warn("[finishStoryStage] {}（isRetro={}）在主线/活动/别传链里都找不到，忽略",
+                                stageId, isRetro ? 1 : 0);
+                        JSONObject ignored = new JSONObject(true);
+                        ignored.put("result", 0);
+                        ignored.put("rewards", new JSONArray());
+                        ignored.put("unlockStages", new JSONArray());
+                        ignored.put("alert", new JSONArray());
+                        JSONObject ignoredDelta = new JSONObject(true);
+                        ignoredDelta.put("modified", new JSONObject(true));
+                        ignoredDelta.put("deleted", new JSONObject(true));
+                        ignored.put("playerDataDelta", ignoredDelta);
+                        return ignored;
+                    }
+                    JSONObject dungeonStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
+                    JSONObject stageRec = dungeonStages.getJSONObject(stageId);
+                    if (stageRec == null) {
+                        stageRec = ArknightsApplication.newStageRecord(stageId);
+                        dungeonStages.put(stageId, stageRec);
+                        ArknightsApplication.LOGGER.info("[finishStoryStage] {} 不在用户数据里，已补建一条空记录", stageId);
+                    }
+                    int stage_state = stageRec.getIntValue("state");
                     JSONArray rewards = new JSONArray();
                     JSONArray unlockStages = new JSONArray();
                     JSONArray unlockStagesObject = new JSONArray();
@@ -2302,7 +2326,7 @@ public class quest {
                     JSONObject hard_unlockStage;
                     JSONObject reward;
                     if (stage_state != 3) {
-                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("state", 3);
+                        stageRec.put("state", 3);
                         String hard;
                         if (stageClear.getString("next") != null) {
                             hard = stageClear.getString("next");
@@ -2364,13 +2388,20 @@ public class quest {
                             unlockStagesObject.add(hard_unlockStage);
                         }
 
-                        reward = new JSONObject(true);
-                        reward.put("type", "DIAMOND");
-                        reward.put("id", "4002");
-                        reward.put("count", 1 * DropRate);
-                        rewards.add(reward);
-                        UserSyncData.getJSONObject("status").put("androidDiamond", UserSyncData.getJSONObject("status").getIntValue("androidDiamond") + 1 * DropRate);
-                        UserSyncData.getJSONObject("status").put("iosDiamond", UserSyncData.getJSONObject("status").getIntValue("iosDiamond") + 1 * DropRate);
+                        // 首通奖励：按关卡表的 diamondOnceDrop 发（0 的关不发，例如 spst_* 结局剧情）
+                        JSONObject stageCfg = ArknightsApplication.stageTable == null ? null
+                                : ArknightsApplication.stageTable.getJSONObject(stageId);
+                        int diamondOnce = stageCfg == null ? 0 : stageCfg.getIntValue("diamondOnceDrop");
+                        if (diamondOnce > 0) {
+                            int gain = diamondOnce * DropRate;
+                            reward = new JSONObject(true);
+                            reward.put("type", "DIAMOND");
+                            reward.put("id", "4002");
+                            reward.put("count", gain);
+                            rewards.add(reward);
+                            UserSyncData.getJSONObject("status").put("androidDiamond", UserSyncData.getJSONObject("status").getIntValue("androidDiamond") + gain);
+                            UserSyncData.getJSONObject("status").put("iosDiamond", UserSyncData.getJSONObject("status").getIntValue("iosDiamond") + gain);
+                        }
                     }
 
                     reward = new JSONObject(true);
@@ -2387,7 +2418,7 @@ public class quest {
                         stages.put(unlock_stageId, UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(unlock_stageId));
                     }
 
-                    stages.put(stageId, UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId));
+                    stages.put(stageId, stageRec);
                     dungeon.put("stages", stages);
                     modified.put("status", status);
                     modified.put("dungeon", dungeon);

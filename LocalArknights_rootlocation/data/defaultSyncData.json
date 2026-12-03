@@ -369,6 +369,14 @@
         "practiceTimes": 0,
         "hasBattleReplay": 0
       },
+      "act56side_st01": {
+        "state": 0,
+        "stageId": "act56side_st01",
+        "startTimes": 0,
+        "completeTimes": 0,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
       "main_00-01": {
         "stageId": "main_00-01",
         "completeTimes": 0,
@@ -39584,7 +39592,8 @@
       "act5d1day_11": 0,
       "act5d1day_12": 0,
       "act5d1day_13": 0,
-      "newguide_g_1": 1
+      "newguide_g_1": 1,
+      "act56side": 0
     },
     "pinnedSpecialOperator": "char_4195_radian"
   },
@@ -56358,7 +56367,7 @@
     },
     "seasons": {
       "act3autochess": {
-        "versionId": "V3_1",
+        "versionId": "V3_1_1",
         "chessSquad": {
           "chess_char_1_01_a": {
             "chessId": "chess_char_1_01_a",
@@ -58562,7 +58571,7 @@
       }
     },
     "globalBan": false,
-    "latestVersion": "V3_1"
+    "latestVersion": "V3_1_1"
   },
   "event": {
     "building": 1791619200
@@ -59224,6 +59233,10 @@
             "rc": 0
           }
         ]
+      },
+      "act56side": {
+        "rts": -1,
+        "stories": []
       },
       "act12d0": {
         "rts": -1,
@@ -66669,6 +66682,16 @@
     }
   },
   "tshop": {
+    "shop_act56side": {
+      "coin": 0,
+      "info": [
+        {
+          "id": "act56side_2",
+          "count": 0
+        }
+      ],
+      "progressInfo": {}
+    },
     "shop_act52side": {
       "coin": 0,
       "info": [

@@ -1,3 +1,11 @@
+# v0.6.1.6 Beta
+
+## 修复
+1. 新增卫戍协议版本自动更新机制
+2. 修复finishStoryStage遗留的StageType未分类的问题
+3. 为SyncData更新activity和卫戍协议版本
+4. 注册retro准备开始修复
+
 # v0.6.1.5
 
 ## 更新

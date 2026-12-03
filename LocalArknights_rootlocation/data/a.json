@@ -16200,12 +16200,7 @@
         "curGroupId": "gW_324"
       },
       "monthly": {
-        "info": [
-          {
-            "id": "GP_gM_96_M_1",
-            "count": 1
-          }
-        ],
+        "info": [],
         "curGroupId": "gM_96"
       },
       "oneTime": {
@@ -17422,7 +17417,7 @@
         "rts": -1,
         "val": [
           [
-            16,
+            20,
             360
           ]
         ]
@@ -17433,7 +17428,7 @@
         "rts": -1,
         "val": [
           [
-            16,
+            20,
             1000
           ]
         ]
@@ -17444,7 +17439,7 @@
         "rts": -1,
         "val": [
           [
-            16,
+            20,
             2000
           ]
         ]
@@ -23567,6 +23562,16 @@
     "curSquadCount": 4
   },
   "tshop": {
+    "shop_act56side": {
+      "coin": 0,
+      "info": [
+        {
+          "id": "act56side_2",
+          "count": 0
+        }
+      ],
+      "progressInfo": {}
+    },
     "sandbox_1": {
       "coin": 0,
       "info": [],
@@ -24601,7 +24606,7 @@
         "classicCount": 0
       },
       "char_123_fang": {
-        "count": 27,
+        "count": 31,
         "charInstId": 123,
         "classicCount": 0
       },
@@ -24661,7 +24666,7 @@
         "classicCount": 0
       },
       "char_103_angel": {
-        "count": 3,
+        "count": 4,
         "charInstId": 103,
         "classicCount": 0
       },
@@ -24826,7 +24831,7 @@
         "classicCount": 0
       },
       "char_128_plosis": {
-        "count": 1,
+        "count": 3,
         "charInstId": 128,
         "classicCount": 0
       },
@@ -24846,7 +24851,7 @@
         "classicCount": 0
       },
       "char_141_nights": {
-        "count": 24,
+        "count": 27,
         "charInstId": 141,
         "classicCount": 0
       },
@@ -25299,6 +25304,7 @@
       "Obt/Roguelike/RO1/level_rogue1_entry": 1,
       "Obt/Roguelike/RO5/level_rogue5_entry": 1,
       "Obt/Roguelike/RO6/level_rogue6_entry": 1,
+      "activities/act46side/level_act46side_entry": 1,
       "activities/act55side/level_act55side_entry": 1,
       "activities/autochess/Guide/guide_auto_chess_deploy_home_with_assist": 1
     },
@@ -25310,8 +25316,8 @@
     },
     "resume": "",
     "avatarId": "0",
-    "hggShard": 117,
-    "lggShard": 4050,
+    "hggShard": 137,
+    "lggShard": 4160,
     "nickName": "龙灵",
     "progress": 0,
     "secretary": "char_002_amiya",
@@ -25319,19 +25325,19 @@
     "nickNumber": "0001",
     "registerTs": 1791599176,
     "serverName": "泰拉",
-    "gachaTicket": 3,
+    "gachaTicket": 4,
     "socialPoint": 160,
     "classicShard": 0,
-    "diamondShard": 9826819,
-    "lastOnlineTs": 1795270039,
+    "diamondShard": 9827619,
+    "lastOnlineTs": 1796305400,
     "apLimitUpFlag": 0,
     "lastApAddTime": 1793932411,
-    "lastRefreshTs": 1795270039,
+    "lastRefreshTs": 1796305400,
     "androidDiamond": 471,
     "friendNumLimit": 115,
     "practiceTicket": 999,
     "recruitLicense": 67,
-    "tenGachaTicket": 1,
+    "tenGachaTicket": 0,
     "secretarySkinId": "char_002_amiya#1",
     "buyApRemainTimes": 10,
     "mainStageProgress": "main_04-01",
@@ -25344,7 +25350,7 @@
   },
   "ticket": {},
   "checkIn": {
-    "showCount": 16,
+    "showCount": 20,
     "canCheckIn": 0,
     "newbiePackage": {
       "open": false,
@@ -25353,8 +25359,12 @@
       "stopSale": 1792785599,
       "checkInHistory": []
     },
-    "checkInGroupId": "signin99",
+    "checkInGroupId": "signin100",
     "checkInHistory": [
+      0,
+      0,
+      0,
+      0,
       0,
       0,
       0,
@@ -25377,7 +25387,7 @@
         "stopSale": 1792785599
       }
     },
-    "checkInRewardIndex": 16
+    "checkInRewardIndex": 20
   },
   "deepSea": {
     "logs": {},
@@ -25557,6 +25567,24 @@
   },
   "dungeon": {
     "stages": {
+      "act56side_st01": {
+        "state": 0,
+        "stageId": "act56side_st01",
+        "noCostCnt": 0,
+        "startTimes": 0,
+        "completeTimes": 0,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
+      "act46side_tr01": {
+        "state": 0,
+        "stageId": "act46side_tr01",
+        "noCostCnt": 0,
+        "startTimes": 0,
+        "completeTimes": 0,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
       "tr_01": {
         "state": 3,
         "stageId": "tr_01",
@@ -30614,7 +30642,7 @@
           ]
         },
         "weekly_702": {
-          "state": 2,
+          "state": 1,
           "progress": [
             {
               "value": 0,
@@ -30623,7 +30651,7 @@
           ]
         },
         "weekly_703": {
-          "state": 2,
+          "state": 1,
           "progress": [
             {
               "value": 0,
@@ -30740,16 +30768,16 @@
           ]
         },
         "weekly_716": {
-          "state": 3,
+          "state": 2,
           "progress": [
             {
-              "value": 5,
+              "value": 0,
               "target": 5
             }
           ]
         },
         "weekly_717": {
-          "state": 2,
+          "state": 1,
           "progress": [
             {
               "value": 0,
@@ -30806,7 +30834,7 @@
           "state": 2,
           "progress": [
             {
-              "value": 3,
+              "value": 0,
               "target": 10
             }
           ]
@@ -66100,9 +66128,10 @@
       "openseverTaskGroup2": 0,
       "permanent_main_3_One_Day_More": 0,
       "permanent_main_2_Abnormal_Spectrum": 0,
-      "permanent_main_1_Dissociative_Recombination": 0
+      "permanent_main_1_Dissociative_Recombination": 0,
+      "act56side": 0
     },
-    "lastDailyReset": 1795204800,
+    "lastDailyReset": 1796241600,
     "missionRewards": {
       "rewards": {
         "DAILY": {
@@ -66134,9 +66163,9 @@
         }
       },
       "dailyPoint": 0,
-      "weeklyPoint": 1
+      "weeklyPoint": 0
     },
-    "lastWeeklyReset": 1794772800,
+    "lastWeeklyReset": 1795982400,
     "pinnedSpecialOperator": "char_4195_radian"
   },
   "recruit": {
@@ -66337,6 +66366,15 @@
           "char_4231_clemnt",
           "char_393_toledo",
           "char_4232_hbound"
+        ]
+      },
+      "act56side": {
+        "coin": 0,
+        "news": {},
+        "favorList": [
+          "char_4152_morphs",
+          "char_4240_roland",
+          "char_4241_renatu"
         ]
       }
     },
@@ -66740,7 +66778,8 @@
         "history": [
           0,
           0,
-          0
+          0,
+          1
         ]
       }
     },
@@ -66756,6 +66795,15 @@
       }
     },
     "CHECKIN_VIDEO": {},
+    "TYPE_ACT46SIDE": {
+      "act46sre": {
+        "coin": 0,
+        "game": null,
+        "favorList": [],
+        "outerOpen": false,
+        "monoStages": {}
+      }
+    },
     "TYPE_ACT55SIDE": {
       "act55side": {
         "coin": 0,
@@ -70977,6 +71025,7 @@
     "3003": 147,
     "3105": 1,
     "3112": 22,
+    "3113": 6,
     "3131": 84,
     "3132": 96,
     "3133": 0,
@@ -70986,9 +71035,10 @@
     "3251": 10002,
     "3252": 1000,
     "3301": 208,
-    "3302": 20,
+    "3302": 25,
+    "3303": 8,
     "3401": 1590,
-    "4006": 123,
+    "4006": 148,
     "7001": 5,
     "30011": 0,
     "30012": 0,
@@ -71024,7 +71074,7 @@
     "p_char_010_chen": 1,
     "p_char_118_yuki": 6,
     "p_char_121_lava": 10,
-    "p_char_123_fang": 25,
+    "p_char_123_fang": 29,
     "p_char_197_poca": 0,
     "p_char_225_haak": 2,
     "p_char_236_rope": 4,
@@ -71038,7 +71088,7 @@
     "p_char_002_amiya": 0,
     "p_char_009_12fce": 0,
     "p_char_017_huang": 2,
-    "p_char_103_angel": 2,
+    "p_char_103_angel": 3,
     "p_char_109_fmout": 3,
     "p_char_112_siege": 0,
     "p_char_117_myrrh": 5,
@@ -71071,11 +71121,11 @@
     "p_char_120_hibisc": 8,
     "p_char_122_beagle": 6,
     "p_char_126_shotst": 1,
-    "p_char_128_plosis": 0,
+    "p_char_128_plosis": 2,
     "p_char_130_doberm": 2,
     "p_char_137_brownb": 0,
     "p_char_140_whitew": 0,
-    "p_char_141_nights": 17,
+    "p_char_141_nights": 20,
     "p_char_150_snakek": 1,
     "p_char_151_myrtle": 4,
     "p_char_172_svrash": 0,
@@ -71147,7 +71197,7 @@
     "p_char_4228_closur": 1
   },
   "pushFlags": {
-    "status": 1795270004,
+    "status": 1796305145,
     "hasClues": 0,
     "hasGifts": 0,
     "hasFreeLevelGP": 0,
@@ -71498,7 +71548,7 @@
     "ap_supply_lt_80": {
       "23": {
         "ts": 1796384571,
-        "count": 1
+        "count": 5
       }
     },
     "ap_supply_lt_120": {
@@ -71602,7 +71652,7 @@
     "advanced_material_voucher_perm": {
       "6": {
         "ts": -1,
-        "count": 9
+        "count": 17
       }
     },
     "voucher_skill_speciallevelmax_6": {
@@ -71648,9 +71698,13 @@
         1,
         1,
         1,
+        1,
+        1,
+        1,
+        1,
         1
       ],
-      "nowIndex": 2,
+      "nowIndex": 1,
       "finalReward": 0,
       "isAvailable": true
     }
@@ -72191,7 +72245,7 @@
         ]
       }
     },
-    "lastRefreshTs": 1795227976,
+    "lastRefreshTs": 1795832776,
     "sweepMaxKills": {},
     "campaignTotalFee": 1200,
     "campaignCurrentFee": 0
@@ -77790,6 +77844,11 @@
       "act54side": {
         "rts": -1,
         "stories": []
+      },
+      "act56side": {
+        "rts": -1,
+        "stories": [
+        ]
       }
     }
   },
@@ -77815,6 +77874,9 @@
     "checkIn": {
       "groupId": "new_login_g_1",
       "history": [
+        0,
+        0,
+        0,
         0,
         0,
         0,
@@ -77851,8 +77913,8 @@
     }
   },
   "periodicShop": {
-    "weeklyResetAt": 1794758400,
-    "monthlyResetAt": 202611
+    "weeklyResetAt": 1795968000,
+    "monthlyResetAt": 202612
   },
   "templateTrap": {
     "domains": {
@@ -78618,8 +78680,8 @@
           }
         },
         "team": {
-          "teamId": "loongling10029",
-          "startTs": 1795270022,
+          "teamId": "83fegigdkbl7lm",
+          "startTs": 1796208510,
           "teamType": 2
         },
         "scene": {
@@ -78629,7 +78691,7 @@
         "farmCoin": 0,
         "protectTs": -1,
         "trophyNum": 0,
-        "versionId": "V3_1",
+        "versionId": "V3_1_1",
         "chessSquad": {
           "chess_char_1_01_a": {
             "skin": "char_4207_branch#2",
@@ -80374,7 +80436,7 @@
     },
     "globalBan": false,
     "skinSelect": "ac_n_initial",
-    "latestVersion": "V3_1",
+    "latestVersion": "V3_1_1",
     "trainingModeFin": {
       "mode_training_2": 1
     }
@@ -80489,8 +80551,8 @@
     "trainingModeFin": {}
   },
   "localMonthlySub": {
-    "lastGrantTs": 1795174971,
-    "lastGrantDay": 20261120
+    "lastGrantTs": 1796287310,
+    "lastGrantDay": 20261203
   },
   "collectionReward": {
     "team": {}
