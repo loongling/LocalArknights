@@ -56340,36 +56340,36 @@
             "type": 4,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
+            "skillIndex": 0,
             "currentEquip": "uniequip_002_branch",
             "skin": "char_4207_branch#2"
           },
           "chess_char_1_02_a": {
             "chessId": "chess_char_1_02_a",
-            "type": 0,
             "charId": "char_127_estell",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_estell",
-            "skin": "char_127_estell@epoque#50"
+            "skin": "char_127_estell#2"
           },
           "chess_char_1_03_a": {
             "chessId": "chess_char_1_03_a",
-            "type": 0,
             "charId": "char_143_ghost",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_ghost",
             "skin": "char_143_ghost#2"
           },
           "chess_char_1_04_a": {
             "chessId": "chess_char_1_04_a",
-            "type": 0,
             "charId": "char_496_wildmn",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_wildmn",
             "skin": "char_496_wildmn#2"
@@ -56378,11 +56378,11 @@
             "chessId": "chess_char_1_05_a",
             "type": 0,
             "charId": "char_185_frncat",
-            "potentialRank": 5,
+            "potentialRank": 2,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 0,
             "currentEquip": "uniequip_002_frncat",
-            "skin": "char_185_frncat@marthe#12"
+            "skin": "char_185_frncat#2"
           },
           "chess_char_1_06_a": {
             "chessId": "chess_char_1_06_a",
@@ -56406,49 +56406,49 @@
           },
           "chess_char_1_08_a": {
             "chessId": "chess_char_1_08_a",
-            "type": 0,
             "charId": "char_469_indigo",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_indigo",
             "skin": "char_469_indigo#2"
           },
           "chess_char_1_09_a": {
             "chessId": "chess_char_1_09_a",
-            "type": 0,
             "charId": "char_328_cammou",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_cammou",
             "skin": "char_328_cammou#2"
           },
           "chess_char_1_10_a": {
             "chessId": "chess_char_1_10_a",
-            "type": 0,
             "charId": "char_4166_varkis",
+            "type": 4,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_varkis",
             "skin": "char_4166_varkis#2"
           },
           "chess_char_1_11_a": {
             "chessId": "chess_char_1_11_a",
-            "type": 0,
             "charId": "char_492_quercu",
+            "type": 4,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_quercu",
-            "skin": "char_492_quercu@epoque#17"
+            "skin": "char_492_quercu#2"
           },
           "chess_char_1_12_a": {
             "chessId": "chess_char_1_12_a",
             "type": 0,
             "charId": "char_347_jaksel",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 0,
             "currentEquip": "uniequip_002_jaksel",
@@ -56458,7 +56458,7 @@
             "chessId": "chess_char_1_13_a",
             "type": 0,
             "charId": "char_193_frostl",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 1,
             "currentEquip": "uniequip_002_frostl",
@@ -56466,30 +56466,30 @@
           },
           "chess_char_1_14_a": {
             "chessId": "chess_char_1_14_a",
-            "type": 0,
             "charId": "char_325_bison",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_bison",
             "skin": "char_325_bison#2"
           },
           "chess_char_1_15_a": {
             "chessId": "chess_char_1_15_a",
-            "type": 0,
             "charId": "char_4041_chnut",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_2",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_chnut",
             "skin": "char_4041_chnut#2"
           },
           "chess_char_1_16_a": {
             "chessId": "chess_char_1_16_a",
-            "type": 0,
             "charId": "char_194_leto",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_leto",
             "skin": "char_194_leto#2"
@@ -56500,7 +56500,7 @@
             "type": 4,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
+            "skillIndex": 0,
             "currentEquip": "uniequip_002_meteo",
             "skin": "char_219_meteo#2"
           },
@@ -56518,9 +56518,9 @@
             "chessId": "chess_char_1_19_a",
             "type": 0,
             "charId": "char_183_skgoat",
-            "potentialRank": 5,
+            "potentialRank": 1,
             "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 1,
+            "skillIndex": 0,
             "currentEquip": "uniequip_002_skgoat",
             "skin": "char_183_skgoat#2"
           },
@@ -56540,7 +56540,7 @@
             "type": 4,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
+            "skillIndex": 0,
             "currentEquip": "uniequip_002_bluep",
             "skin": "char_129_bluep#2"
           },
@@ -56548,7 +56548,7 @@
             "chessId": "chess_char_2_03_a",
             "type": 0,
             "charId": "char_381_bubble",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 1,
             "currentEquip": "uniequip_002_bubble",
@@ -56556,20 +56556,20 @@
           },
           "chess_char_2_04_a": {
             "chessId": "chess_char_2_04_a",
-            "type": 0,
             "charId": "char_4139_papyrs",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_papyrs",
             "skin": "char_4139_papyrs#2"
           },
           "chess_char_2_05_a": {
             "chessId": "chess_char_2_05_a",
-            "type": 0,
             "charId": "char_4211_snhunt",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_snhunt",
             "skin": "char_4211_snhunt#2"
@@ -56578,8 +56578,8 @@
             "chessId": "chess_char_2_06_a",
             "type": 0,
             "charId": "char_237_gravel",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_2",
+            "potentialRank": 0,
+            "cultivateEffect": "aceffect_char_1",
             "skillIndex": 0,
             "currentEquip": "uniequip_002_gravel",
             "skin": "char_237_gravel#2"
@@ -56606,30 +56606,30 @@
           },
           "chess_char_2_09_a": {
             "chessId": "chess_char_2_09_a",
-            "type": 0,
             "charId": "char_4198_christ",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_christ",
             "skin": "char_4198_christ#2"
           },
           "chess_char_2_10_a": {
             "chessId": "chess_char_2_10_a",
-            "type": 0,
             "charId": "char_4114_harold",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_harold",
             "skin": "char_4114_harold#2"
           },
           "chess_char_2_11_a": {
             "chessId": "chess_char_2_11_a",
-            "type": 0,
             "charId": "char_4165_ctrail",
+            "type": 4,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": null,
             "skin": "char_4165_ctrail#2"
@@ -56638,7 +56638,7 @@
             "chessId": "chess_char_2_12_a",
             "type": 0,
             "charId": "char_150_snakek",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 1,
             "currentEquip": "uniequip_002_snakek",
@@ -56648,58 +56648,58 @@
             "chessId": "chess_char_2_13_a",
             "type": 0,
             "charId": "char_258_podego",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 1,
             "currentEquip": "uniequip_002_podego",
-            "skin": "char_258_podego@epoque#9"
+            "skin": "char_258_podego#2"
           },
           "chess_char_2_14_a": {
             "chessId": "chess_char_2_14_a",
-            "type": 0,
             "charId": "char_1027_greyy2",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_2",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_greyy2",
-            "skin": "char_1027_greyy2@wild#12"
+            "skin": "char_1027_greyy2#2"
           },
           "chess_char_2_15_a": {
             "chessId": "chess_char_2_15_a",
-            "type": 0,
             "charId": "char_4151_tinman",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_tinman",
             "skin": "char_4151_tinman#2"
           },
           "chess_char_2_16_a": {
             "chessId": "chess_char_2_16_a",
-            "type": 0,
             "charId": "char_337_utage",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_utage",
-            "skin": "char_337_utage@summer#4"
+            "skin": "char_337_utage#2"
           },
           "chess_char_2_17_a": {
             "chessId": "chess_char_2_17_a",
-            "type": 0,
             "charId": "char_4147_mitm",
-            "potentialRank": 4,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_mitm",
             "skin": "char_4147_mitm#2"
           },
           "chess_char_2_18_a": {
             "chessId": "chess_char_2_18_a",
-            "type": 0,
             "charId": "char_4221_ju",
+            "type": 4,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_ju",
             "skin": "char_4221_ju#2"
@@ -56716,10 +56716,10 @@
           },
           "chess_char_2_20_a": {
             "chessId": "chess_char_2_20_a",
-            "type": 0,
             "charId": "char_4163_rosesa",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_2",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_rosesa",
             "skin": "char_4163_rosesa#2"
@@ -56736,20 +56736,20 @@
           },
           "chess_char_2_22_a": {
             "chessId": "chess_char_2_22_a",
-            "type": 0,
             "charId": "char_333_sidero",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_sidero",
             "skin": "char_333_sidero#2"
           },
           "chess_char_2_23_a": {
             "chessId": "chess_char_2_23_a",
-            "type": 0,
             "charId": "char_135_halo",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_halo",
             "skin": "char_135_halo#2"
@@ -56766,56 +56766,51 @@
           },
           "chess_char_3_01_a": {
             "chessId": "chess_char_3_01_a",
-            "type": 0,
             "charId": "char_4047_pianst",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_pianst",
             "skin": "char_4047_pianst#2"
           },
           "chess_char_3_02_a": {
             "chessId": "chess_char_3_02_a",
-            "charId": "char_426_billro",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_612_accast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_billro",
-            "skin": "char_426_billro#2",
-            "assistInfo": {
-              "uid": "135456770",
-              "nickName": "临桉",
-              "nickNumber": "3058"
-            }
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_3_03_a": {
             "chessId": "chess_char_3_03_a",
-            "type": 0,
             "charId": "char_4224_turdus",
+            "type": 4,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_turdus",
             "skin": "char_4224_turdus#2"
           },
           "chess_char_3_04_a": {
             "chessId": "chess_char_3_04_a",
-            "type": 0,
             "charId": "char_4066_highmo",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_2",
-            "skillIndex": 1,
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 0,
             "currentEquip": "uniequip_002_highmo",
             "skin": "char_4066_highmo#2"
           },
           "chess_char_3_05_a": {
             "chessId": "chess_char_3_05_a",
-            "type": 0,
             "charId": "char_4232_hbound",
-            "potentialRank": 4,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_hbound",
             "skin": "char_4232_hbound#2"
@@ -56824,7 +56819,7 @@
             "chessId": "chess_char_3_06_a",
             "type": 0,
             "charId": "char_4222_taraxa",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 1,
             "currentEquip": null,
@@ -56832,20 +56827,20 @@
           },
           "chess_char_3_07_a": {
             "chessId": "chess_char_3_07_a",
-            "type": 0,
             "charId": "char_422_aurora",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_aurora",
             "skin": "char_422_aurora#2"
           },
           "chess_char_3_08_a": {
             "chessId": "chess_char_3_08_a",
-            "type": 0,
             "charId": "char_4013_kjera",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_kjera",
             "skin": "char_4013_kjera#2"
@@ -56862,96 +56857,93 @@
           },
           "chess_char_3_10_a": {
             "chessId": "chess_char_3_10_a",
-            "type": 0,
             "charId": "char_4137_udflow",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_udflow",
             "skin": "char_4137_udflow#2"
           },
           "chess_char_3_11_a": {
             "chessId": "chess_char_3_11_a",
-            "type": 0,
-            "charId": "char_263_skadi",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_4",
+            "charId": "char_609_acguad",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_skadi",
-            "skin": "char_263_skadi#2"
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
           },
           "chess_char_3_12_a": {
             "chessId": "chess_char_3_12_a",
-            "type": 0,
-            "charId": "char_423_blemsh",
+            "charId": "char_602_cdfend",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_blemsh",
-            "skin": "char_423_blemsh@littlePony#1"
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": null,
+            "skin": "char_602_cdfend#1",
+            "assistInfo": null
           },
           "chess_char_3_13_a": {
             "chessId": "chess_char_3_13_a",
-            "type": 0,
-            "charId": "char_4026_vulpis",
-            "potentialRank": 3,
-            "cultivateEffect": "aceffect_char_4",
+            "charId": "char_608_acpion",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_vulpis",
-            "skin": "char_4026_vulpis@epoque#55"
+            "currentEquip": "uniequip_002_acpion",
+            "skin": "char_608_acpion#1",
+            "assistInfo": null
           },
           "chess_char_3_14_a": {
             "chessId": "chess_char_3_14_a",
-            "type": 0,
             "charId": "char_427_vigil",
+            "type": 4,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_vigil",
             "skin": "char_427_vigil#2"
           },
           "chess_char_3_15_a": {
             "chessId": "chess_char_3_15_a",
-            "type": 0,
             "charId": "char_4177_brigid",
-            "potentialRank": 2,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_brigid",
             "skin": "char_4177_brigid#2"
           },
           "chess_char_3_16_a": {
             "chessId": "chess_char_3_16_a",
+            "type": 0,
             "charId": "char_332_archet",
-            "tmplId": null,
-            "type": 2,
             "potentialRank": 0,
-            "cultivateEffect": null,
+            "cultivateEffect": "aceffect_char_1",
             "skillIndex": 2,
             "currentEquip": "uniequip_002_archet",
-            "skin": "char_332_archet@sale#14",
-            "assistInfo": {
-              "uid": "485467276",
-              "nickName": "阿道夫",
-              "nickNumber": "9822"
-            }
+            "skin": "char_332_archet#2"
           },
           "chess_char_3_17_a": {
             "chessId": "chess_char_3_17_a",
-            "type": 0,
             "charId": "char_4203_kichi",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_kichi",
             "skin": "char_4203_kichi#2"
           },
           "chess_char_3_18_a": {
             "chessId": "chess_char_3_18_a",
-            "type": 0,
             "charId": "char_355_ethan",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_4",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_ethan",
             "skin": "char_355_ethan#2"
@@ -56960,7 +56952,7 @@
             "chessId": "chess_char_3_19_a",
             "type": 0,
             "charId": "char_484_robrta",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
             "skillIndex": 1,
             "currentEquip": "uniequip_002_robrta",
@@ -56978,20 +56970,20 @@
           },
           "chess_char_3_21_a": {
             "chessId": "chess_char_3_21_a",
-            "type": 0,
             "charId": "char_1036_fang2",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_2",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_fang2",
             "skin": "char_1036_fang2#2"
           },
           "chess_char_3_22_a": {
             "chessId": "chess_char_3_22_a",
-            "type": 0,
             "charId": "char_4162_cathy",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_cathy",
             "skin": "char_4162_cathy#2"
@@ -57008,10 +57000,10 @@
           },
           "chess_char_3_24_a": {
             "chessId": "chess_char_3_24_a",
-            "type": 0,
             "charId": "char_4016_kazema",
-            "potentialRank": 3,
-            "cultivateEffect": "aceffect_char_2",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_kazema",
             "skin": "char_4016_kazema#2"
@@ -57030,18 +57022,18 @@
             "chessId": "chess_char_3_26_a",
             "type": 0,
             "charId": "char_4245_alga",
-            "potentialRank": 5,
+            "potentialRank": 0,
             "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 0,
+            "skillIndex": 1,
             "currentEquip": "uniequip_002_alga",
             "skin": "char_4245_alga#2"
           },
           "chess_char_3_27_a": {
             "chessId": "chess_char_3_27_a",
-            "type": 0,
             "charId": "char_488_buildr",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_buildr",
             "skin": "char_488_buildr#2"
@@ -57059,37 +57051,32 @@
           },
           "chess_char_4_02_a": {
             "chessId": "chess_char_4_02_a",
-            "charId": "char_180_amgoat",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_604_ccast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_amgoat",
-            "skin": "char_180_amgoat@sanrio#2",
-            "assistInfo": {
-              "uid": "32624522",
-              "nickName": "你的减肥秘方",
-              "nickNumber": "8794",
-              "alias": null
-            }
+            "currentEquip": null,
+            "skin": "char_604_ccast#1",
+            "assistInfo": null
           },
           "chess_char_4_03_a": {
             "chessId": "chess_char_4_03_a",
-            "type": 0,
-            "charId": "char_188_helage",
+            "charId": "char_601_cguard",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_helage",
-            "skin": "char_188_helage#2"
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": null,
+            "skin": "char_601_cguard#1",
+            "assistInfo": null
           },
           "chess_char_4_04_a": {
             "chessId": "chess_char_4_04_a",
-            "type": 0,
             "charId": "char_4226_veen",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_veen",
             "skin": "char_4226_veen#2"
@@ -57107,23 +57094,24 @@
           },
           "chess_char_4_06_a": {
             "chessId": "chess_char_4_06_a",
-            "type": 0,
             "charId": "char_4042_lumen",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_3",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_lumen",
-            "skin": "char_4042_lumen@ambienceSynesthesia#3"
+            "skin": "char_4042_lumen#2"
           },
           "chess_char_4_07_a": {
             "chessId": "chess_char_4_07_a",
-            "type": 0,
-            "charId": "char_2026_yu",
+            "charId": "char_610_acfend",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_3",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_yu",
-            "skin": "char_2026_yu#2"
+            "currentEquip": "uniequip_002_acfend",
+            "skin": "char_610_acfend#1",
+            "assistInfo": null
           },
           "chess_char_4_08_a": {
             "chessId": "chess_char_4_08_a",
@@ -57138,120 +57126,91 @@
           },
           "chess_char_4_09_a": {
             "chessId": "chess_char_4_09_a",
-            "charId": "char_206_gnosis",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_614_acsupo",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_gnosis",
-            "skin": "char_206_gnosis@boc#4",
-            "assistInfo": {
-              "uid": "182447409",
-              "nickName": "南川石",
-              "nickNumber": "6512"
-            }
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
           },
           "chess_char_4_10_a": {
             "chessId": "chess_char_4_10_a",
-            "charId": "char_1023_ghost2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_615_acspec",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_ghost2",
-            "skin": "char_1023_ghost2@boc#6",
-            "assistInfo": {
-              "uid": "928477489",
-              "nickName": "脆脆鲨",
-              "nickNumber": "5166"
-            }
+            "currentEquip": "uniequip_002_acspec",
+            "skin": "char_615_acspec#1",
+            "assistInfo": null
           },
           "chess_char_4_11_a": {
             "chessId": "chess_char_4_11_a",
-            "type": 0,
-            "charId": "char_437_mizuki",
+            "charId": "char_615_acspec",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_3",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_mizuki",
-            "skin": "char_437_mizuki#2"
+            "currentEquip": "uniequip_002_acspec",
+            "skin": "char_615_acspec#1",
+            "assistInfo": null
           },
           "chess_char_4_12_a": {
             "chessId": "chess_char_4_12_a",
-            "charId": "char_430_fartth",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_611_acnipe",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_fartth",
-            "skin": "char_430_fartth@whirlwind#5",
-            "assistInfo": {
-              "uid": "518463071",
-              "nickName": "太阳烤",
-              "nickNumber": "5333"
-            }
+            "currentEquip": "uniequip_002_acnipe",
+            "skin": "char_611_acnipe#1",
+            "assistInfo": null
           },
           "chess_char_4_13_a": {
             "chessId": "chess_char_4_13_a",
-            "charId": "char_4064_mlynar",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_617_sharp2",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_mlynar",
-            "skin": "char_4064_mlynar#2",
-            "assistInfo": {
-              "uid": "44268459",
-              "nickName": "Masamasa",
-              "nickNumber": "3189",
-              "alias": null
-            }
+            "skillIndex": 0,
+            "currentEquip": "uniequip_002_sharp2",
+            "skin": "char_617_sharp2#1",
+            "assistInfo": null
           },
           "chess_char_4_14_a": {
             "chessId": "chess_char_4_14_a",
-            "charId": "char_1034_jesca2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_610_acfend",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_jesca2",
-            "skin": "char_1034_jesca2#2",
-            "assistInfo": {
-              "uid": "653035022",
-              "nickName": "萨卡班游戏甲于",
-              "nickNumber": "1415"
-            }
+            "currentEquip": "uniequip_002_acfend",
+            "skin": "char_610_acfend#1",
+            "assistInfo": null
           },
           "chess_char_4_15_a": {
             "chessId": "chess_char_4_15_a",
-            "charId": "char_4072_ironmn",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_614_acsupo",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_ironmn",
-            "skin": "char_4072_ironmn#2",
-            "assistInfo": {
-              "uid": "177199005",
-              "nickName": "超异兽战士江大抄",
-              "nickNumber": "9110"
-            }
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
           },
           "chess_char_4_16_a": {
             "chessId": "chess_char_4_16_a",
-            "type": 0,
-            "charId": "char_4065_judge",
+            "charId": "char_610_acfend",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_2",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_judge",
-            "skin": "char_4065_judge#2"
+            "currentEquip": "uniequip_002_acfend",
+            "skin": "char_610_acfend#1",
+            "assistInfo": null
           },
           "chess_char_4_17_a": {
             "chessId": "chess_char_4_17_a",
@@ -57266,19 +57225,14 @@
           },
           "chess_char_4_18_a": {
             "chessId": "chess_char_4_18_a",
-            "charId": "char_4027_heyak",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_612_accast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_heyak",
-            "skin": "char_4027_heyak#2",
-            "assistInfo": {
-              "uid": "013393741",
-              "nickName": "香香软软小男娘",
-              "nickNumber": "8603"
-            }
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_4_19_a": {
             "chessId": "chess_char_4_19_a",
@@ -57293,10 +57247,10 @@
           },
           "chess_char_4_20_a": {
             "chessId": "chess_char_4_20_a",
-            "type": 0,
             "charId": "char_1031_slent2",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_slent2",
             "skin": "char_1031_slent2#2"
@@ -57314,226 +57268,198 @@
           },
           "chess_char_4_22_a": {
             "chessId": "chess_char_4_22_a",
-            "type": 0,
-            "charId": "char_179_cgbird",
+            "charId": "char_613_acmedc",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_2",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_cgbird",
-            "skin": "char_179_cgbird#2"
+            "currentEquip": "uniequip_002_acmedc",
+            "skin": "char_613_acmedc#1",
+            "assistInfo": null
           },
           "chess_char_4_23_a": {
             "chessId": "chess_char_4_23_a",
-            "charId": "char_4082_qiubai",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_609_acguad",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_qiubai",
-            "skin": "char_4082_qiubai@epoque#31",
-            "assistInfo": {
-              "uid": "298336732",
-              "nickName": "为啥还鸽",
-              "nickNumber": "2448"
-            }
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
           },
           "chess_char_4_24_a": {
             "chessId": "chess_char_4_24_a",
-            "charId": "char_472_pasngr",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_612_accast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_pasngr",
-            "skin": "char_472_pasngr@epoque#17",
-            "assistInfo": {
-              "uid": "454389151",
-              "nickName": "客",
-              "nickNumber": "0186"
-            }
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_4_25_a": {
             "chessId": "chess_char_4_25_a",
-            "charId": "char_291_aglina",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_614_acsupo",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_aglina",
-            "skin": "char_291_aglina@summer#5",
-            "assistInfo": {
-              "uid": "394531615",
-              "nickName": "Desyky",
-              "nickNumber": "2445"
-            }
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
           },
           "chess_char_4_26_a": {
             "chessId": "chess_char_4_26_a",
-            "type": 0,
             "charId": "char_171_bldsk",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_2",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 0,
             "currentEquip": "uniequip_002_bldsk",
-            "skin": "char_171_bldsk@summer#7"
+            "skin": "char_171_bldsk#2"
           },
           "chess_char_4_27_a": {
             "chessId": "chess_char_4_27_a",
-            "type": 0,
             "charId": "char_341_sntlla",
-            "potentialRank": 3,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 1,
             "currentEquip": "uniequip_002_sntlla",
             "skin": "char_341_sntlla#2"
           },
           "chess_char_5_01_a": {
             "chessId": "chess_char_5_01_a",
-            "type": 0,
-            "charId": "char_1016_agoat2",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_2",
+            "charId": "char_613_acmedc",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_agoat2",
-            "skin": "char_1016_agoat2@epoque#57"
+            "currentEquip": "uniequip_002_acmedc",
+            "skin": "char_613_acmedc#1",
+            "assistInfo": null
           },
           "chess_char_5_02_a": {
             "chessId": "chess_char_5_02_a",
-            "charId": "char_1051_headb2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_617_sharp2",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_headb2",
-            "skin": "char_1051_headb2#2",
-            "assistInfo": {
-              "uid": "92205289",
-              "nickName": "决胜",
-              "nickNumber": "275"
-            }
+            "skillIndex": 0,
+            "currentEquip": "uniequip_002_sharp2",
+            "skin": "char_617_sharp2#1",
+            "assistInfo": null
           },
           "chess_char_5_03_a": {
             "chessId": "chess_char_5_03_a",
-            "charId": "char_4009_irene",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_601_cguard",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_irene",
-            "skin": "char_4009_irene@ambienceSynesthesia#3",
-            "assistInfo": {
-              "uid": "142376336",
-              "nickName": "三千院凪",
-              "nickNumber": "7906"
-            }
+            "currentEquip": null,
+            "skin": "char_601_cguard#1",
+            "assistInfo": null
           },
           "chess_char_5_04_a": {
             "chessId": "chess_char_5_04_a",
-            "type": 0,
-            "charId": "char_293_thorns",
+            "charId": "char_617_sharp2",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_thorns",
-            "skin": "char_293_thorns#2"
+            "cultivateEffect": null,
+            "skillIndex": 0,
+            "currentEquip": "uniequip_002_sharp2",
+            "skin": "char_617_sharp2#1",
+            "assistInfo": null
           },
           "chess_char_5_05_a": {
             "chessId": "chess_char_5_05_a",
-            "type": 0,
-            "charId": "char_2025_shu",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_shu",
-            "skin": "char_2025_shu@nlc#1"
-          },
-          "chess_char_5_06_a": {
-            "chessId": "chess_char_5_06_a",
-            "type": 0,
-            "charId": "char_4058_pepe",
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_3",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_pepe",
-            "skin": "char_4058_pepe@sightseer#2"
-          },
-          "chess_char_5_07_a": {
-            "chessId": "chess_char_5_07_a",
-            "charId": "char_1046_sbell2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_610_acfend",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_sbell2",
-            "skin": "char_1046_sbell2#2",
-            "assistInfo": {
-              "uid": "729113588",
-              "nickName": "暮",
-              "nickNumber": "4058",
-              "alias": null
-            }
+            "currentEquip": "uniequip_002_acfend",
+            "skin": "char_610_acfend#1",
+            "assistInfo": null
+          },
+          "chess_char_5_06_a": {
+            "chessId": "chess_char_5_06_a",
+            "charId": "char_609_acguad",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
+          },
+          "chess_char_5_07_a": {
+            "chessId": "chess_char_5_07_a",
+            "charId": "char_612_accast",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_5_08_a": {
             "chessId": "chess_char_5_08_a",
-            "type": 0,
-            "charId": "char_1045_svash2",
+            "charId": "char_608_acpion",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_svash2",
-            "skin": "char_1045_svash2@sale#20"
+            "currentEquip": "uniequip_002_acpion",
+            "skin": "char_608_acpion#1",
+            "assistInfo": null
           },
           "chess_char_5_09_a": {
             "chessId": "chess_char_5_09_a",
-            "type": 0,
             "charId": "char_474_glady",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_3",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_glady",
             "skin": "char_474_glady#2"
           },
           "chess_char_5_10_a": {
             "chessId": "chess_char_5_10_a",
-            "type": 0,
-            "charId": "char_4145_ulpia",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_ulpia",
-            "skin": "char_4145_ulpia@epoque#48"
-          },
-          "chess_char_5_11_a": {
-            "chessId": "chess_char_5_11_a",
-            "charId": "char_4098_vvana",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_601_cguard",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_vvana",
-            "skin": "char_4098_vvana@epoque#59",
-            "assistInfo": {
-              "uid": "839251591",
-              "nickName": "栀",
-              "nickNumber": "9131"
-            }
+            "currentEquip": null,
+            "skin": "char_601_cguard#1",
+            "assistInfo": null
+          },
+          "chess_char_5_11_a": {
+            "chessId": "chess_char_5_11_a",
+            "charId": "char_608_acpion",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acpion",
+            "skin": "char_608_acpion#1",
+            "assistInfo": null
           },
           "chess_char_5_12_a": {
             "chessId": "chess_char_5_12_a",
-            "type": 0,
-            "charId": "char_358_lisa",
+            "charId": "char_614_acsupo",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_lisa",
-            "skin": "char_358_lisa@epoque#22"
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
           },
           "chess_char_5_13_a": {
             "chessId": "chess_char_5_13_a",
@@ -57548,89 +57474,90 @@
           },
           "chess_char_5_14_a": {
             "chessId": "chess_char_5_14_a",
-            "type": 0,
-            "charId": "char_1019_siege2",
+            "charId": "char_617_sharp2",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_3",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_siege2",
-            "skin": "char_1019_siege2#2"
+            "cultivateEffect": null,
+            "skillIndex": 0,
+            "currentEquip": "uniequip_002_sharp2",
+            "skin": "char_617_sharp2#1",
+            "assistInfo": null
           },
           "chess_char_5_15_a": {
             "chessId": "chess_char_5_15_a",
-            "type": 0,
-            "charId": "char_391_rosmon",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_rosmon",
-            "skin": "char_391_rosmon@sale#16"
-          },
-          "chess_char_5_16_a": {
-            "chessId": "chess_char_5_16_a",
-            "charId": "char_4010_etlchi",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_611_acnipe",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_etlchi",
-            "skin": "char_4010_etlchi@winter#5",
-            "assistInfo": {
-              "uid": "606752249",
-              "nickName": "博士",
-              "nickNumber": "3658"
-            }
+            "currentEquip": "uniequip_002_acnipe",
+            "skin": "char_611_acnipe#1",
+            "assistInfo": null
+          },
+          "chess_char_5_16_a": {
+            "chessId": "chess_char_5_16_a",
+            "charId": "char_609_acguad",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
           },
           "chess_char_5_17_a": {
             "chessId": "chess_char_5_17_a",
-            "type": 0,
-            "charId": "char_202_demkni",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_3",
-            "skillIndex": 0,
-            "currentEquip": "uniequip_002_demkni",
-            "skin": "char_202_demkni#2"
+            "charId": "char_610_acfend",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acfend",
+            "skin": "char_610_acfend#1",
+            "assistInfo": null
           },
           "chess_char_5_18_a": {
             "chessId": "chess_char_5_18_a",
-            "type": 0,
             "charId": "char_1047_halo2",
-            "potentialRank": 2,
-            "cultivateEffect": "aceffect_char_1",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_halo2",
             "skin": "char_1047_halo2#2"
           },
           "chess_char_5_19_a": {
             "chessId": "chess_char_5_19_a",
-            "type": 0,
-            "charId": "char_322_lmlee",
+            "charId": "char_615_acspec",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_2",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_lmlee",
-            "skin": "char_322_lmlee#2"
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acspec",
+            "skin": "char_615_acspec#1",
+            "assistInfo": null
           },
           "chess_char_5_20_a": {
             "chessId": "chess_char_5_20_a",
-            "type": 0,
-            "charId": "char_4179_monstr",
+            "charId": "char_613_acmedc",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_3",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_monstr",
-            "skin": "char_4179_monstr@boc#11"
+            "currentEquip": "uniequip_002_acmedc",
+            "skin": "char_613_acmedc#1",
+            "assistInfo": null
           },
           "chess_char_5_21_a": {
             "chessId": "chess_char_5_21_a",
-            "type": 0,
-            "charId": "char_4228_closur",
-            "potentialRank": 3,
-            "cultivateEffect": "aceffect_char_4",
+            "charId": "char_608_acpion",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_closur",
-            "skin": "char_4228_closur#2"
+            "currentEquip": "uniequip_002_acpion",
+            "skin": "char_608_acpion#1",
+            "assistInfo": null
           },
           "chess_char_5_22_a": {
             "chessId": "chess_char_5_22_a",
@@ -57644,429 +57571,265 @@
           },
           "chess_char_5_23_a": {
             "chessId": "chess_char_5_23_a",
-            "charId": "char_4055_bgsnow",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_611_acnipe",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_003_bgsnow",
-            "skin": "char_4055_bgsnow@yun#7",
-            "assistInfo": {
-              "uid": "756969847",
-              "nickName": "听香水榭",
-              "nickNumber": "4755",
-              "alias": null
-            }
+            "currentEquip": "uniequip_002_acnipe",
+            "skin": "char_611_acnipe#1",
+            "assistInfo": null
           },
           "chess_char_5_24_a": {
             "chessId": "chess_char_5_24_a",
-            "charId": "char_420_flamtl",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_600_cpione",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_flamtl",
-            "skin": "char_420_flamtl#2",
-            "assistInfo": {
-              "uid": "53865483",
-              "nickName": "aNay",
-              "nickNumber": "2158"
-            }
+            "currentEquip": null,
+            "skin": "char_600_cpione#1",
+            "assistInfo": null
           },
           "chess_char_5_25_a": {
             "chessId": "chess_char_5_25_a",
-            "type": 0,
-            "charId": "char_4244_tocka",
+            "charId": "char_611_acnipe",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_3",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": null,
-            "skin": "char_4244_tocka#2"
+            "currentEquip": "uniequip_002_acnipe",
+            "skin": "char_611_acnipe#1",
+            "assistInfo": null
           },
           "chess_char_5_26_a": {
             "chessId": "chess_char_5_26_a",
             "type": 0,
             "charId": "char_002_amiya",
-            "potentialRank": 5,
+            "potentialRank": 2,
             "cultivateEffect": "aceffect_char_4",
             "skillIndex": 1,
             "currentEquip": "uniequip_002_amiya3",
-            "skin": "char_1037_amiya3@sale#13",
+            "skin": "char_1037_amiya3#2",
             "tmplId": "char_1037_amiya3"
           },
           "chess_char_6_01_a": {
             "chessId": "chess_char_6_01_a",
-            "charId": "char_1039_thorn2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_615_acspec",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_thorn2",
-            "skin": "char_1039_thorn2#2",
-            "assistInfo": {
-              "uid": "341085557",
-              "nickName": "泠珞",
-              "nickNumber": "1810"
-            }
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acspec",
+            "skin": "char_615_acspec#1",
+            "assistInfo": null
           },
           "chess_char_6_02_a": {
             "chessId": "chess_char_6_02_a",
-            "type": 0,
-            "charId": "char_1040_blaze2",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_3",
+            "charId": "char_604_ccast",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_blaze2",
-            "skin": "char_1040_blaze2#2"
+            "currentEquip": null,
+            "skin": "char_604_ccast#1",
+            "assistInfo": null
           },
           "chess_char_6_03_a": {
             "chessId": "chess_char_6_03_a",
-            "charId": "char_1012_skadi2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_614_acsupo",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_skadi2",
-            "skin": "char_1012_skadi2@iteration#2",
-            "assistInfo": {
-              "uid": "476506632",
-              "nickName": "阿鱼",
-              "nickNumber": "0481"
-            }
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
           },
           "chess_char_6_04_a": {
             "chessId": "chess_char_6_04_a",
-            "charId": "char_4231_clemnt",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_617_sharp2",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
-            "currentEquip": null,
-            "skin": "char_4231_clemnt#2",
-            "assistInfo": {
-              "uid": "60946627",
-              "nickName": "寒霜",
-              "nickNumber": "6242"
-            }
+            "skillIndex": 0,
+            "currentEquip": "uniequip_002_sharp2",
+            "skin": "char_617_sharp2#1",
+            "assistInfo": null
           },
           "chess_char_6_05_a": {
             "chessId": "chess_char_6_05_a",
-            "charId": "char_1014_nearl2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_601_cguard",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_nearl2",
-            "skin": "char_1014_nearl2@epoque#17",
-            "assistInfo": {
-              "uid": "455365126",
-              "nickName": "屑狐狸",
-              "nickNumber": "1076"
-            }
+            "currentEquip": null,
+            "skin": "char_601_cguard#1",
+            "assistInfo": null
           },
           "chess_char_6_06_a": {
             "chessId": "chess_char_6_06_a",
-            "charId": "char_1038_whitw2",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_612_accast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_whitw2",
-            "skin": "char_1038_whitw2#2",
-            "assistInfo": {
-              "uid": "44268459",
-              "nickName": "Masamasa",
-              "nickNumber": "3189",
-              "alias": null
-            }
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_6_07_a": {
             "chessId": "chess_char_6_07_a",
-            "type": 0,
-            "charId": "char_1042_phatm2",
+            "charId": "char_614_acsupo",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_phatm2",
-            "skin": "char_1042_phatm2#2"
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
           },
           "chess_char_6_08_a": {
             "chessId": "chess_char_6_08_a",
-            "type": 0,
-            "charId": "char_4133_logos",
+            "charId": "char_612_accast",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_003_logos",
-            "skin": "char_4133_logos@ambienceSynesthesia#6"
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_6_09_a": {
             "chessId": "chess_char_6_09_a",
-            "charId": "char_4204_mantra",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_604_ccast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_mantra",
-            "skin": "char_4204_mantra@sightseer#4",
-            "assistInfo": {
-              "uid": "008727444",
-              "nickName": "微尘如星",
-              "nickNumber": "6262",
-              "alias": null
-            }
+            "currentEquip": null,
+            "skin": "char_604_ccast#1",
+            "assistInfo": null
           },
           "chess_char_6_10_a": {
             "chessId": "chess_char_6_10_a",
-            "type": 0,
-            "charId": "char_4146_nymph",
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_nymph",
-            "skin": "char_4146_nymph#2"
-          },
-          "chess_char_6_11_a": {
-            "chessId": "chess_char_6_11_a",
-            "type": 0,
-            "charId": "char_4202_haruka",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_haruka",
-            "skin": "char_4202_haruka@iteration#6"
-          },
-          "chess_char_6_12_a": {
-            "chessId": "chess_char_6_12_a",
-            "type": 0,
-            "charId": "char_4134_cetsyr",
-            "potentialRank": 2,
-            "cultivateEffect": "aceffect_char_2",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_cetsyr",
-            "skin": "char_4134_cetsyr@epoque#50"
-          },
-          "chess_char_6_13_a": {
-            "chessId": "chess_char_6_13_a",
-            "charId": "char_350_surtr",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_604_ccast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_003_surtr",
-            "skin": "char_350_surtr@summer#9",
-            "assistInfo": {
-              "uid": "45047975",
-              "nickName": "杠精柏",
-              "nickNumber": "1454"
-            }
+            "currentEquip": null,
+            "skin": "char_604_ccast#1",
+            "assistInfo": null
+          },
+          "chess_char_6_11_a": {
+            "chessId": "chess_char_6_11_a",
+            "charId": "char_614_acsupo",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acsupo",
+            "skin": "char_614_acsupo#1",
+            "assistInfo": null
+          },
+          "chess_char_6_12_a": {
+            "chessId": "chess_char_6_12_a",
+            "charId": "char_4134_cetsyr",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_cetsyr",
+            "skin": "char_4134_cetsyr#2"
+          },
+          "chess_char_6_13_a": {
+            "chessId": "chess_char_6_13_a",
+            "charId": "char_609_acguad",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
           },
           "chess_char_6_14_a": {
             "chessId": "chess_char_6_14_a",
-            "type": 0,
-            "charId": "char_4116_blkkgt",
+            "charId": "char_609_acguad",
+            "type": 1,
             "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_blkkgt",
-            "skin": "char_4116_blkkgt@witch#5"
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
           },
           "chess_char_6_15_a": {
             "chessId": "chess_char_6_15_a",
-            "type": 0,
             "charId": "char_4230_mcnist",
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_4",
+            "type": 4,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
             "currentEquip": "uniequip_002_mcnist",
             "skin": "char_4230_mcnist#2"
           },
           "chess_char_6_16_a": {
             "chessId": "chess_char_6_16_a",
-            "type": 0,
-            "charId": "char_4247_oxi",
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_4",
+            "charId": "char_609_acguad",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": null,
-            "skin": "char_4247_oxi#2"
+            "currentEquip": "uniequip_002_acguad",
+            "skin": "char_609_acguad#1",
+            "assistInfo": null
           },
           "chess_char_6_17_a": {
             "chessId": "chess_char_6_17_a",
-            "charId": "char_2015_dusk",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_612_accast",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
-            "skillIndex": 1,
-            "currentEquip": "uniequip_002_dusk",
-            "skin": "char_2015_dusk@nian#7",
-            "assistInfo": {
-              "uid": "438187925",
-              "nickName": "澄雾辰",
-              "nickNumber": "7173"
-            }
+            "skillIndex": 2,
+            "currentEquip": "uniequip_002_accast",
+            "skin": "char_612_accast#1",
+            "assistInfo": null
           },
           "chess_char_6_18_a": {
             "chessId": "chess_char_6_18_a",
-            "type": 0,
-            "charId": "char_4193_lemuen",
-            "potentialRank": 2,
-            "cultivateEffect": "aceffect_char_4",
+            "charId": "char_611_acnipe",
+            "type": 1,
+            "potentialRank": 0,
+            "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_lemuen",
-            "skin": "char_4193_lemuen@ambienceSynesthesia#7"
+            "currentEquip": "uniequip_002_acnipe",
+            "skin": "char_611_acnipe#1",
+            "assistInfo": null
           },
           "chess_char_6_19_a": {
             "chessId": "chess_char_6_19_a",
-            "charId": "char_249_mlyss",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_608_acpion",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_mlyss",
-            "skin": "char_249_mlyss#2",
-            "assistInfo": {
-              "uid": "744394232",
-              "nickName": "Oliveun",
-              "nickNumber": "9105"
-            }
+            "currentEquip": "uniequip_002_acpion",
+            "skin": "char_608_acpion#1",
+            "assistInfo": null
           },
           "chess_char_6_20_a": {
             "chessId": "chess_char_6_20_a",
-            "charId": "char_485_pallas",
-            "tmplId": null,
-            "type": 2,
+            "charId": "char_610_acfend",
+            "type": 1,
             "potentialRank": 0,
             "cultivateEffect": null,
             "skillIndex": 2,
-            "currentEquip": "uniequip_002_pallas",
-            "skin": "char_485_pallas#2",
-            "assistInfo": {
-              "uid": "553098716",
-              "nickName": "哈基鸽",
-              "nickNumber": "0704"
-            }
-          },
-          "chess_char_5_diy1_a": {
-            "chessId": "chess_char_5_diy1_a",
-            "charId": "char_1028_texas2",
-            "type": 3,
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_2",
-            "skillIndex": 0,
-            "currentEquip": "uniequip_001_texas2",
-            "skin": "char_1028_texas2#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_5_diy2_a": {
-            "chessId": "chess_char_5_diy2_a",
-            "charId": "char_1050_chen3",
-            "type": 3,
-            "potentialRank": 3,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_chen3",
-            "skin": "char_1050_chen3#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_5_diy3_a": {
-            "chessId": "chess_char_5_diy3_a",
-            "charId": "char_1026_gvial2",
-            "type": 3,
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_001_gvial2",
-            "skin": "char_1026_gvial2#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_5_diy4_a": {
-            "chessId": "chess_char_5_diy4_a",
-            "charId": "char_1043_leizi2",
-            "type": 3,
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 0,
-            "currentEquip": "uniequip_002_leizi2",
-            "skin": "char_1043_leizi2@game#8",
-            "diyBackupChessId": null
-          },
-          "chess_char_5_diy6_a": {
-            "chessId": "chess_char_5_diy6_a",
-            "charId": "char_4246_dminon",
-            "type": 3,
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_001_dminon",
-            "skin": "char_4246_dminon#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_6_diy2_a": {
-            "chessId": "chess_char_6_diy2_a",
-            "charId": "char_4039_horn",
-            "type": 3,
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_004_horn",
-            "skin": "char_4039_horn#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_6_diy3_a": {
-            "chessId": "chess_char_6_diy3_a",
-            "charId": "char_197_poca",
-            "type": 3,
-            "potentialRank": 1,
-            "cultivateEffect": "aceffect_char_1",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_001_poca",
-            "skin": "char_197_poca#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_6_diy5_a": {
-            "chessId": "chess_char_6_diy5_a",
-            "charId": "char_1044_hsgma2",
-            "type": 3,
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 0,
-            "currentEquip": "uniequip_002_hsgma2",
-            "skin": "char_1044_hsgma2@whirlwind#11",
-            "diyBackupChessId": null
-          },
-          "chess_char_6_diy6_a": {
-            "chessId": "chess_char_6_diy6_a",
-            "charId": "char_4195_radian",
-            "type": 3,
-            "potentialRank": 5,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 1,
-            "currentEquip": "uniequip_001_radian",
-            "skin": "char_4195_radian#2",
-            "diyBackupChessId": null
-          },
-          "chess_char_5_diy5_a": {
-            "chessId": "chess_char_5_diy5_a",
-            "charId": "char_172_svrash",
-            "type": 3,
-            "potentialRank": 0,
-            "cultivateEffect": "aceffect_char_4",
-            "skillIndex": 2,
-            "currentEquip": "uniequip_002_svrash",
-            "skin": "char_172_svrash@ambienceSynesthesia#4",
-            "diyBackupChessId": null
+            "currentEquip": "uniequip_002_acfend",
+            "skin": "char_610_acfend#1",
+            "assistInfo": null
           }
         },
         "mode": {

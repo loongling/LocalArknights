@@ -281,10 +281,10 @@ public class ArknightsApplication {
         }
         return System.currentTimeMillis() / 1000L;
     }
+    // 绑定 IP -> secret
+    /*
         public static final ConcurrentHashMap<String, String> IP_SECRET_MAP = new ConcurrentHashMap<>();
 
-        // 绑定 IP -> secret
-    /*
         public static void addSecretForIP (String ip, String secret){
             IP_SECRET_MAP.put(ip, secret);
         }

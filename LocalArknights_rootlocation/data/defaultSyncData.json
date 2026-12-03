@@ -361,6 +361,14 @@
         "practiceTimes": 0,
         "hasBattleReplay": 0
       },
+      "act46side_tr01": {
+        "state": 0,
+        "stageId": "act46side_tr01",
+        "startTimes": 0,
+        "completeTimes": 0,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
       "main_00-01": {
         "stageId": "main_00-01",
         "completeTimes": 0,
@@ -2598,6 +2606,15 @@
           "char_4232_hbound"
         ],
         "news": {}
+      },
+      "act56side": {
+        "coin": 0,
+        "favorList": [
+          "char_4152_morphs",
+          "char_4240_roland",
+          "char_4241_renatu"
+        ],
+        "news": {}
       }
     },
     "VEC_BREAK_V2": {
@@ -2789,6 +2806,15 @@
     "ARK_HUB": {},
     "AUTOCHESS": {
       "act3autochess": {}
+    },
+    "TYPE_ACT46SIDE": {
+      "act46sre": {
+        "coin": 0,
+        "favorList": [],
+        "game": null,
+        "outerOpen": false,
+        "monoStages": {}
+      }
     }
   },
   "status": {

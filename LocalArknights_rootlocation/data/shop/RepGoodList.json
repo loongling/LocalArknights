@@ -11,7 +11,7 @@
       },
       "price": 20,
       "sortId": 1,
-      "availCount": 860
+      "availCount": 880
     },
     {
       "goodId": "good_REP_11",
@@ -50,7 +50,7 @@
       },
       "price": 15,
       "sortId": 101,
-      "availCount": 645
+      "availCount": 660
     },
     {
       "goodId": "good_REP_102",
@@ -63,7 +63,7 @@
       },
       "price": 15,
       "sortId": 102,
-      "availCount": 860
+      "availCount": 880
     },
     {
       "goodId": "good_REP_103",
@@ -76,7 +76,7 @@
       },
       "price": 20,
       "sortId": 103,
-      "availCount": 860
+      "availCount": 880
     },
     {
       "goodId": "good_REP_13",
@@ -232,7 +232,7 @@
       },
       "price": 55,
       "sortId": 24,
-      "availCount": 16
+      "availCount": 20
     },
     {
       "goodId": "good_REP_25",
@@ -258,7 +258,7 @@
       },
       "price": 55,
       "sortId": 26,
-      "availCount": 16
+      "availCount": 20
     },
     {
       "goodId": "good_REP_27",

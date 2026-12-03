@@ -163,9 +163,9 @@
                     "hv": "{server}:{port}/config/prod/official/{0}/version",
                     "rc": "{server}:{port}/config/prod/official/remote_config",
                     "an": "{server}:{port}/config/prod/announce_meta/{0}/announcement.meta.json",
-                    "prean": "https://ak-webview.hypergryph.com",
-                    "sl": "https://ak.hypergryph.com/protocol/service",
-                    "of": "https://ak.hypergryph.com/index.html",
+                    "prean": "{server}:{port}",
+                    "sl": "{server}:{port}/protocol/service",
+                    "of": "{server}:{port}/index.html",
                     "pkgAd": "https://ak.hypergryph.com/download",
                     "pkgIOS": "https://apps.apple.com/cn/app/id1454663939",
                     "secure": false

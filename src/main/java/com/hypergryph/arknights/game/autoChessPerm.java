@@ -271,7 +271,7 @@ public class autoChessPerm {
         }
         team.put("serverAddress", server);
         team.put("serverToken", secret);
-        team.put("teamId", teamId); //TODO 待随机生成
+        team.put("teamId", teamId);
         JSONObject modified = new JSONObject(true);
         JSONObject playerDataDelta = new JSONObject(true);
         JSONObject nameCardStyle = userSyncData.getJSONObject("nameCardStyle");

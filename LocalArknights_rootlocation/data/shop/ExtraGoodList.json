@@ -273,12 +273,12 @@
       "shopType": 1
     },
     {
-      "goodId": "ES_xShdShopMonth62_1",
+      "goodId": "ES_xShdShopMonth63_1",
       "displayName": "模组数据块",
       "originPrice": 120,
       "price": 120,
       "discount": 0,
-      "slotId": 62,
+      "slotId": 63,
       "availCount": 4,
       "item": {
         "id": "mod_unlock_token",
@@ -286,7 +286,7 @@
         "type": "MATERIAL"
       },
       "newFlagTimeStamp": -1,
-      "goodEndTime": 1796068799,
+      "goodEndTime": 1798747199,
       "shopType": 2
     },
     {
@@ -427,7 +427,7 @@
     }
   ],
   "newFlag": [],
-  "lastClick": 1794034315,
+  "lastClick": 1796289959,
   "playerDataDelta": {
     "modified": {
       "shop": {
