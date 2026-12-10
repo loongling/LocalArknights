@@ -9644,6 +9644,14 @@ public class rlv2 {
         // 官服 rogue_6 结算带 spOperatorInfo（特殊/助战干员的经验变化），无则空数组
         outerSummary.put("spOperatorInfo", new JSONArray());
 
+        // 集成战略结算任务：soWeekTask_3（指定主题）与 soWeekTask_3_rogue6（任意主题）
+        try {
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .addProgressFiltered(userData, "Rlv2SettleGame", "0", null, 1);
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .addProgressFiltered(userData, "Rlv2SettleGameTimes", "0", null, 1);
+        } catch (Exception ignored) {
+        }
         userDao.setUserData(account.getUid(), userData);
 
         // ── 补齐官服 gameSettle 里我们之前没给的字段（B服 009_01 对比得出）──

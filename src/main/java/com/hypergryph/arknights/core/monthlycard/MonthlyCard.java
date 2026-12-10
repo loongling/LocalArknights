@@ -313,11 +313,19 @@ public final class MonthlyCard {
         return "mCard_1";
     }
 
-    /** 本地日期 yyyyMMdd，用于"每天一次"去重 */
+    /**
+     * 本地日期 yyyyMMdd，用于「每天一次」去重。
+     * <p>
+     * 必须按官服口径：Asia/Shanghai + 每日 04:00 切日。
+     * 原来用 {@code Calendar.getInstance()}（JVM 默认时区、00:00 切日）：
+     * 服务器跑在 UTC 时会在北京 08:00 才翻页，且 00:00~04:00 领奖会被算成「新的一天」。
+     */
     private static int dayIndex(long ts) {
-        Calendar c = Calendar.getInstance();
-        c.setTimeInMillis(ts * 1000L);
-        return c.get(Calendar.YEAR) * 10000 + (c.get(Calendar.MONTH) + 1) * 100 + c.get(Calendar.DAY_OF_MONTH);
+        java.time.LocalDate d = java.time.Instant.ofEpochSecond(ts)
+                .atZone(java.time.ZoneId.of("Asia/Shanghai"))
+                .minusHours(4)
+                .toLocalDate();
+        return d.getYear() * 10000 + d.getMonthValue() * 100 + d.getDayOfMonth();
     }
 
     /**

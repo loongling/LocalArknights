@@ -281,7 +281,19 @@ public class campaignV2 {
         return changed;
     }
 
+    /**
+     * 结算用的歼灭数：扫荡（sweep）没有实战数据，取「上报值」与「历史最高」的较大者，
+     * 避免代理扫荡永远按 0 击杀只拿最低档。
+     */
+    static int effectiveSweepKills(int reportedKills, int maxKills, boolean sweep) {
+        int reported = Math.max(0, reportedKills);
+        int best = Math.max(0, maxKills);
+        return sweep ? Math.max(reported, best) : reported;
+    }
+
     private static JSONObject settle(JSONObject userData, String stageId, int kills, boolean sweep) {
+        // 任务快照：结算末尾统一重算并比对，决定是否下发任务增量
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         syncRotationAndWeekly(userData);
         JSONObject camp = stateOf(userData);
         if (camp == null) {
@@ -298,9 +310,13 @@ public class campaignV2 {
             camp.put("campaignTotalFee", total);
         }
         JSONObject inst = instanceOf(userData, stageId);
-        if (kills > inst.getIntValue("maxKills")) {
-            inst.put("maxKills", kills);
+        // 扫荡没有实际战斗数据（kills=0），必须按历史最高歼灭数结算，
+        // 否则奖励档位恒定最低档、EnemyKillInAnyStage 也 +0
+        int effKills = effectiveSweepKills(kills, inst.getIntValue("maxKills"), sweep);
+        if (effKills > inst.getIntValue("maxKills")) {
+            inst.put("maxKills", effKills);
         }
+        kills = effKills;
 
         // 每局奖励表来自 data/battle/campaignRewards.json：
         //   tiers             歼灭数档位门槛（全局）
@@ -427,6 +443,8 @@ public class campaignV2 {
                     unlocked);
         }
 
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         JSONObject delta = new JSONObject(true);
         delta.put("modified", modified);
         delta.put("deleted", new JSONObject(true));
@@ -471,7 +489,16 @@ public class campaignV2 {
         }
         int cost = apCostOf(stageId);
         JSONObject status = userData.getJSONObject("status");
+        // 先结算自然恢复（保留不足 6 分钟余数），再判断理智是否足够
+        quest.settleNaturalAp(status, ArknightsApplication.getTimestamp());
         int ap = status.getIntValue("ap");
+        if (ap < cost) {
+            JSONObject err = new JSONObject(true);
+            err.put("result", 1);
+            err.put("error", "理智不足");
+            err.put("playerDataDelta", emptyDelta());
+            return err;
+        }
         int newAp = Math.max(0, ap - cost);
         status.put("ap", newAp);
 
@@ -544,6 +571,12 @@ public class campaignV2 {
             return err;
         }
         JSONObject result = settle(userData, stageId, kills, false);
+        // 剿灭任务埋点：单次最高歼灭数（不累加）+ 三星期满通关
+        com.hypergryph.arknights.core.function.MissionHelper.setMaxProgress(
+                userData, "BattleWithEnemyKill", stageId, kills);
+        if (completeState == 3) {
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteCampaign", 1);
+        }
         userDao.setUserData(account.getUid(), userData);
         return result;
     }
@@ -566,6 +599,8 @@ public class campaignV2 {
         int instId = body == null ? -1 : body.getIntValue("instId");
         ArknightsApplication.LOGGER.info("[campaignV2] battleSweep uid={} stage={} item={} inst={}",
                 account.getUid(), stageId, itemId, instId);
+        // 扫荡前先结算自然恢复，避免结算时用陈旧理智值
+        quest.settleNaturalAp(userData.getJSONObject("status"), ArknightsApplication.getTimestamp());
         if (stageId == null || !stageUnlocked(userData, stageId)) {
             JSONObject err = new JSONObject(true);
             err.put("result", 1);
@@ -692,6 +727,7 @@ public class campaignV2 {
         result.put("result", 0);
         result.put("items", items);
         result.put("playerDataDelta", delta);
+        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteBreakReward", 1);
         userDao.setUserData(account.getUid(), userData);
         return result;
     }

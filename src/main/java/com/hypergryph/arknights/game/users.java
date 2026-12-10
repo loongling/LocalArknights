@@ -26,6 +26,13 @@ import static com.hypergryph.arknights.core.work.checkAccount.createError;
 @RestController
 @RequestMapping({"/user"})
 public class users {
+
+    /** 官服 gamedata_const.json：1 颗至纯源石固定恢复 135 理智（自五周年扩容起不再随 maxAp 浮动） */
+    private static final int ONE_DIAMOND_AP = 135;
+
+    /** 官服 gamedata_const.json：理智达到该值后禁止碎石 */
+    private static final int AP_BUY_THRESHOLD = 999;
+
     private static final Logger LOGGER = LogManager.getLogger();
 
     public users() {
@@ -140,14 +147,19 @@ public class users {
             Long uid = ((Account) Accounts.get(0)).getUid();
             JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
             JSONObject result;
-            if (UserSyncData.getJSONObject("status").getIntValue("androidDiamond") < count) {
+            if (count <= 0) {
+                result = new JSONObject(true);
+                result.put("result", 1);
+                result.put("errMsg", "兑换数量非法");
+                return result;
+            }
+            // 双端源石必须同步检查与扣减（任一边不足即拒绝，避免单边变负）
+            if (!com.hypergryph.arknights.game.shop.spendDiamond(UserSyncData.getJSONObject("status"), count)) {
                 result = new JSONObject(true);
                 result.put("result", 1);
                 result.put("errMsg", "剩余源石无法兑换合成玉");
                 return result;
             } else {
-                UserSyncData.getJSONObject("status").put("androidDiamond", UserSyncData.getJSONObject("status").getIntValue("androidDiamond") - count);
-                UserSyncData.getJSONObject("status").put("iosDiamond", UserSyncData.getJSONObject("status").getIntValue("iosDiamond") - count);
                 UserSyncData.getJSONObject("status").put("diamondShard", UserSyncData.getJSONObject("status").getIntValue("diamondShard") + count * 180);
                 userDao.setUserData(uid, UserSyncData);
                 result = new JSONObject(true);
@@ -248,22 +260,34 @@ public class users {
             JSONObject UserSyncData;
             UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
             int nowTime = (int) ((new Date()).getTime() / 1000L);
-            int addAp = (nowTime - UserSyncData.getJSONObject("status").getIntValue("lastApAddTime")) / 360;
-            if (UserSyncData.getJSONObject("status").getIntValue("ap") < UserSyncData.getJSONObject("status").getIntValue("maxAp")) {
-                if (UserSyncData.getJSONObject("status").getIntValue("ap") + addAp >= UserSyncData.getJSONObject("status").getIntValue("maxAp")) {
-                    UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("maxAp"));
-                    UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-                } else if (addAp != 0) {
-                    UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") + addAp);
-                    UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-                }
+            // 先结算自然恢复（保留不足 6 分钟的余数），再石回满
+            quest.settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
+            // 碎石换理智：次数上限 + 源石余额都必须校验（原先两者都没检查，
+            // buyApRemainTimes 只是原值写回，等于无限碎石且源石可扣成负数）
+            JSONObject apStatus = UserSyncData.getJSONObject("status");
+            if (apStatus.getIntValue("buyApRemainTimes") <= 0) {
+                JSONObject deny = new JSONObject(true);
+                deny.put("result", 1);
+                deny.put("error", "碎石次数已用完");
+                return deny;
             }
-
-            UserSyncData.getJSONObject("status").put("androidDiamond", UserSyncData.getJSONObject("status").getIntValue("androidDiamond") - 1);
-            UserSyncData.getJSONObject("status").put("iosDiamond", UserSyncData.getJSONObject("status").getIntValue("iosDiamond") - 1);
-            UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") + UserSyncData.getJSONObject("status").getIntValue("maxAp"));
-            UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-            UserSyncData.getJSONObject("status").put("buyApRemainTimes", UserSyncData.getJSONObject("status").getIntValue("buyApRemainTimes"));
+            int curAp = apStatus.getIntValue("ap");
+            if (curAp + ONE_DIAMOND_AP > AP_BUY_THRESHOLD) {
+                JSONObject deny = new JSONObject(true);
+                deny.put("result", 1);
+                deny.put("error", "理智已达 " + curAp + "，超过 " + AP_BUY_THRESHOLD + " 后不能碎石恢复");
+                return deny;
+            }
+            if (!com.hypergryph.arknights.game.shop.spendDiamond(apStatus, 1)) {
+                JSONObject deny = new JSONObject(true);
+                deny.put("result", 1);
+                deny.put("error", "源石不足");
+                return deny;
+            }
+            // 官服固定 +135（不是 + maxAp）
+            apStatus.put("ap", curAp + ONE_DIAMOND_AP);
+            apStatus.put("lastApAddTime", nowTime);
+            apStatus.put("buyApRemainTimes", apStatus.getIntValue("buyApRemainTimes") - 1);
             userDao.setUserData(uid, UserSyncData);
             JSONObject result = new JSONObject(true);
             JSONObject playerDataDelta = new JSONObject(true);
@@ -278,6 +302,7 @@ public class users {
             modified.put("status", status);
             playerDataDelta.put("modified", modified);
             result.put("playerDataDelta", playerDataDelta);
+            result.put("result", 0);
             return result;
         } else {
             createError(secret, response);
@@ -316,6 +341,29 @@ public class users {
             createError(secret, response);
         }
         return null;
+    }
+
+    /**
+     * 把签到得到的蚀刻章原地合并进 user.medal.medals，保留玩家其它所有章。
+     * （原实现用只含 3 个签到章的对象整体覆盖，等于每次签到清空全部蚀刻章）
+     */
+    static void mergeCheckInMedals(JSONObject userData, JSONObject medalCJ) {
+        if (userData == null || medalCJ == null || medalCJ.isEmpty()) {
+            return;
+        }
+        JSONObject medal = userData.getJSONObject("medal");
+        if (medal == null) {
+            medal = new JSONObject(true);
+            userData.put("medal", medal);
+        }
+        JSONObject medals = medal.getJSONObject("medals");
+        if (medals == null) {
+            medals = new JSONObject(true);
+            medal.put("medals", medals);
+        }
+        for (String key : medalCJ.keySet()) {
+            medals.put(key, medalCJ.get(key));
+        }
     }
 
     @PostMapping(
@@ -489,15 +537,14 @@ public class users {
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 } else {
-                    JSONObject medals = new JSONObject();
-                    JSONObject medalM = new JSONObject();
-                    medals.put("medals", medalCJ);
-                    medalM.put("medal", medals);
-                    modified.put("medal", medalM);
+                    // 只把本次变化的签到章合并进原有 medals，不能整体覆盖
+                    mergeCheckInMedals(userData, medalCJ);
+                    JSONObject medalDelta = new JSONObject();
+                    medalDelta.put("medals", medalCJ);      // 增量只带变化的章，单层结构
+                    modified.put("medal", medalDelta);
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
-                    medal.put("medals", medalCJ);
-                    userData.put("medal", medal);
+                    // mergeCheckInMedals 已写回 userData，这里不再覆盖
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 }
@@ -521,15 +568,12 @@ public class users {
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 } else {
-                    JSONObject medals = new JSONObject();
-                    JSONObject medalM = new JSONObject();
-                    medals.put("medals", medalCJ);
-                    medalM.put("medal", medals);
-                    modified.put("medal", medalM);
+                    mergeCheckInMedals(userData, medalCJ);
+                    JSONObject medalDelta = new JSONObject();
+                    medalDelta.put("medals", medalCJ);
+                    modified.put("medal", medalDelta);
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
-                    medal.put("medals", medalCJ);
-                    userData.put("medal", medal);
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 }
@@ -561,15 +605,12 @@ public class users {
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 } else {
-                    JSONObject medals = new JSONObject();
-                    JSONObject medalM = new JSONObject();
-                    medals.put("medals", medalCJ);
-                    medalM.put("medal", medals);
-                    modified.put("medal", medalM);
+                    mergeCheckInMedals(userData, medalCJ);
+                    JSONObject medalDelta = new JSONObject();
+                    medalDelta.put("medals", medalCJ);
+                    modified.put("medal", medalDelta);
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
-                    medal.put("medals", medalCJ);
-                    userData.put("medal", medal);
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 }
@@ -596,15 +637,12 @@ public class users {
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 } else {
-                    JSONObject medals = new JSONObject();
-                    JSONObject medalM = new JSONObject();
-                    medals.put("medals", medalCJ);
-                    medalM.put("medal", medals);
-                    modified.put("medal", medalM);
+                    mergeCheckInMedals(userData, medalCJ);
+                    JSONObject medalDelta = new JSONObject();
+                    medalDelta.put("medals", medalCJ);
+                    modified.put("medal", medalDelta);
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
-                    medal.put("medals", medalCJ);
-                    userData.put("medal", medal);
                     userDao.setUserData(account.getUid(), userData);
                     return result;
                 }

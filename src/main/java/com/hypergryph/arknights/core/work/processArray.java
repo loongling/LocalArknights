@@ -641,6 +641,38 @@ public class processArray {
             mergeNode(modified, "status", changedStatus);
             return modified;
         }
+        else if (T == 4) {
+            // 资质凭证 / 高级资质凭证 / 中坚信物
+            String upper = type.trim().toUpperCase(Locale.ROOT);
+            String field = "CLASSIC_SHD".equals(upper) ? "classicShard"
+                    : (upper.startsWith("HGG") ? "hggShard" : "lggShard");
+            changedStatus.put(field, status.getIntValue(field) + count);
+            mergeNode(modified, "status", changedStatus);
+            return modified;
+        }
+        else if (T == 11) {
+            JSONObject fd = new JSONObject(true);
+            fd.put(id, count);
+            JSONObject bd = new JSONObject(true);
+            bd.put("furniture", fd);
+            mergeNode(modified, "building", bd);
+            return modified;
+        }
+        else if (T == 12) {
+            JSONObject sk = new JSONObject(true);
+            sk.put(id, 1);
+            JSONObject skins = new JSONObject(true);
+            skins.put("characterSkins", sk);
+            mergeNode(modified, "skin", skins);
+            return modified;
+        }
+        else if (T == 13 || T == 14) {
+            // 表情 / 名片皮肤：暂无独立存档字段，落 inventory 兜底不丢物品
+            JSONObject inv = new JSONObject(true);
+            inv.put(id, inventory.getIntValue(id) + count);
+            mergeNode(modified, "inventory", inv);
+            return modified;
+        }
         return modified;
     }
 
@@ -830,6 +862,52 @@ public class processArray {
         else if(T == 10){
             int o_shd = status.getInteger("diamondShard");
             user.getJSONObject("status").put("diamondShard", o_shd + count);
+            return user;
+        }
+        else if (T == 4) {
+            // 资质凭证 / 高级资质凭证 / 中坚信物
+            String upper = type.trim().toUpperCase(Locale.ROOT);
+            String field = "CLASSIC_SHD".equals(upper) ? "classicShard"
+                    : (upper.startsWith("HGG") ? "hggShard" : "lggShard");
+            user.getJSONObject("status").put(field,
+                    user.getJSONObject("status").getIntValue(field) + count);
+            return user;
+        }
+        else if (T == 11) {
+            JSONObject building = user.getJSONObject("building");
+            if (building == null) {
+                building = new JSONObject(true);
+                user.put("building", building);
+            }
+            JSONObject furniture = building.getJSONObject("furniture");
+            if (furniture == null) {
+                furniture = new JSONObject(true);
+                building.put("furniture", furniture);
+            }
+            furniture.put(id, Math.max(furniture.getIntValue(id), count));
+            return user;
+        }
+        else if (T == 12) {
+            JSONObject skin = user.getJSONObject("skin");
+            if (skin == null) {
+                skin = new JSONObject(true);
+                user.put("skin", skin);
+            }
+            JSONObject owned = skin.getJSONObject("characterSkins");
+            if (owned == null) {
+                owned = new JSONObject(true);
+                skin.put("characterSkins", owned);
+            }
+            owned.put(id, 1);
+            return user;
+        }
+        else if (T == 13 || T == 14) {
+            JSONObject inv = user.getJSONObject("inventory");
+            if (inv == null) {
+                inv = new JSONObject(true);
+                user.put("inventory", inv);
+            }
+            inv.put(id, inv.getIntValue(id) + count);
             return user;
         }
         return user;

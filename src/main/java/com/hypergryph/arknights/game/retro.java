@@ -1,9 +1,427 @@
 package com.hypergryph.arknights.game;
 
+import com.alibaba.fastjson.JSONArray;
+import com.alibaba.fastjson.JSONObject;
+import com.hypergryph.arknights.ArknightsApplication;
+import com.hypergryph.arknights.core.dao.userDao;
+import com.hypergryph.arknights.core.pojo.Account;
+import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
+import java.util.List;
+import javax.servlet.http.HttpServletRequest;
+import javax.servlet.http.HttpServletResponse;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+/**
+ * 复刻（retro）模块。
+ * <p>
+ * 契约来自官服抓包 captures/2612101842：
+ * <pre>
+ * POST /retro/unlockRetroBlock   {"retroId":"permanent_sub_7_Ending_A_Grand_Overture"}
+ *   → {"playerDataDelta":{"modified":{"retro":{"coin":1,
+ *        "block":{"permanent_sub_7_…":{"locked":0,"open":1}}}},"deleted":{}}}
+ * </pre>
+ * 每次解锁消耗 {@code retro_table.retroUnlockCost}（=1）个 retro coin；
+ * 存档节点结构（官服 syncData 实测）：{@code {coin, supplement, block, trail, lst, nst, rewardPerm}}。
+ */
 @RestController
 @RequestMapping("/retro")
 public class retro {
+
+    /** 读 retro_table 的解锁消耗（缺省 1） */
+    private static int unlockCost() {
+        try {
+            JSONObject table = ArknightsApplication.retroTable;
+            if (table != null) {
+                return Math.max(1, table.getIntValue("retroUnlockCost"));
+            }
+        } catch (Exception ignored) {
+        }
+        return 1;
+    }
+
+    /** 读 retro_table 的初始 coin（缺省 2） */
+    private static int initCoin() {
+        try {
+            JSONObject table = ArknightsApplication.retroTable;
+            if (table != null && table.containsKey("initRetroCoin")) {
+                return Math.max(0, table.getIntValue("initRetroCoin"));
+            }
+        } catch (Exception ignored) {
+        }
+        return 2;
+    }
+
+    /** 官服城时区：所有周期切换都按北京时间 04:00 */
+    private static final ZoneId CN = ZoneId.of("Asia/Shanghai");
+
+    /**
+     * 该博士等级下的 retro coin 上限。
+     * retro_table.retroCoinMaxOfLevels = {"0": 2, "60": 3} —— 取「不高于当前等级的最大门槛」。
+     */
+    public static int maxCoinForLevel(int level) {
+        int max = initCoin();
+        try {
+            JSONObject table = ArknightsApplication.retroTable;
+            JSONObject conf = table == null ? null : table.getJSONObject("retroCoinMaxOfLevels");
+            if (conf != null) {
+                for (String key : conf.keySet()) {
+                    int gate;
+                    try {
+                        gate = Integer.parseInt(key.trim());
+                    } catch (NumberFormatException e) {
+                        continue;
+                    }
+                    if (level >= gate) {
+                        max = Math.max(max, conf.getIntValue(key));
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return Math.max(1, max);
+    }
+
+    /**
+     * 每次补充机会实际发放的结晶数量。
+     * 官服：Lv.&lt;60 每次 2 个、Lv.≥60 每次 3 个；数据里 {@code retroCoinPerWeek = 3}
+     * 是「≥60 级的发放量」，低等级时被持有上限压到 2。
+     * 因此实际发放 = min(retroCoinPerWeek, 该等级持有上限)。
+     */
+    public static int coinGrantPerWeek(int level) {
+        int max = maxCoinForLevel(level);
+        int perWeek = max;
+        try {
+            JSONObject table = ArknightsApplication.retroTable;
+            if (table != null && table.containsKey("retroCoinPerWeek")) {
+                perWeek = Math.max(1, table.getIntValue("retroCoinPerWeek"));
+            }
+        } catch (Exception ignored) {
+        }
+        return Math.min(perWeek, max);
+    }
+
+    /** 本周起点：本周一 04:00（北京时间）的秒级时间戳 */
+    public static long weekStartTs(long now) {
+        ZonedDateTime shifted = Instant.ofEpochSecond(now).atZone(CN).minusHours(4);
+        LocalDate monday = shifted.toLocalDate().with(DayOfWeek.MONDAY);
+        return monday.atTime(4, 0).atZone(CN).toEpochSecond();
+    }
+
+    /**
+     * 每周补给同步 + 登录自动领取。
+     * <ul>
+     *   <li>跨周（{@code supplementWeek} 与本周起点不同）→ supplement 重置为 1</li>
+     *   <li>coin 超过当前等级上限 → 压回上限</li>
+     *   <li>supplement &gt; 0 且 coin &lt; 上限 → 自动补满，supplement 归零</li>
+     * </ul>
+     * @return 是否改动了存档
+     */
+    public static boolean syncRetroWeekly(JSONObject userData) {
+        if (userData == null) {
+            return false;
+        }
+        JSONObject status = userData.getJSONObject("status");
+        int level = status == null ? 1 : status.getIntValue("level");
+        int max = maxCoinForLevel(level);
+        JSONObject retro = retroNodeOf(userData);
+        long now = ArknightsApplication.getTimestamp();
+        long weekStart = weekStartTs(now);
+        boolean changed = false;
+
+        // ① 跨周 → 补给刷新为 1
+        if (retro.getLongValue("supplementWeek") != weekStart) {
+            retro.put("supplementWeek", weekStart);
+            retro.put("supplement", 1);
+            changed = true;
+        }
+
+        // ② 上限压制（等级未到 60 却拿了 3 个、或改过等级）
+        int coin = retro.getIntValue("coin");
+        if (coin > max) {
+            retro.put("coin", max);
+            coin = max;
+            changed = true;
+        }
+
+        // ③ 有缺口且本周补给未领 → 自动领取「本次发放量」，再夹到持有上限
+        //    官方：每周 1 次补充机会，Lv.<60 每次 2 个、Lv.≥60 每次 3 个，超上限部分不保留
+        if (retro.getIntValue("supplement") > 0 && coin < max) {
+            int grant = coinGrantPerWeek(level);
+            int newCoin = Math.min(max, coin + grant);
+            retro.put("coin", newCoin);
+            retro.put("supplement", 0);
+            changed = true;
+            ArknightsApplication.LOGGER.info(
+                    "[retro] 周补给自动领取：Lv.{} 发放 {} 个（上限 {}），coin {} → {}，supplement 归零",
+                    level, grant, max, coin, newCoin);
+        }
+        return changed;
+    }
+
+    /** 取 retro 节点（不存在则按官服结构初始化） */
+    private static JSONObject retroNodeOf(JSONObject userData) {
+        JSONObject retro = userData.getJSONObject("retro");
+        if (retro == null) {
+            retro = new JSONObject(true);
+            JSONObject st = userData.getJSONObject("status");
+            retro.put("coin", maxCoinForLevel(st == null ? 1 : st.getIntValue("level")));
+            retro.put("supplement", 1);
+            retro.put("block", new JSONObject(true));
+            retro.put("trail", new JSONObject(true));
+            retro.put("lst", new JSONObject(true));
+            retro.put("nst", new JSONObject(true));
+            retro.put("rewardPerm", 0);
+            userData.put("retro", retro);
+        }
+        if (retro.getJSONObject("block") == null) {
+            retro.put("block", new JSONObject(true));
+        }
+        return retro;
+    }
+
+    @PostMapping(value = {"/unlockRetroBlock"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject unlockRetroBlock(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody(required = false) JSONObject jsonBody,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        String retroId = jsonBody == null ? null : jsonBody.getString("retroId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /retro/unlockRetroBlock retroId=" + retroId);
+
+        JSONObject result = new JSONObject(true);
+        if (retroId == null || retroId.isEmpty()) {
+            result.put("result", 1);
+            result.put("error", "retroId 不能为空");
+            return result;
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            result.put("result", 2);
+            result.put("error", "无法查询到此账户");
+            return result;
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(500);
+            JSONObject banned = new JSONObject(true);
+            banned.put("statusCode", 403);
+            banned.put("error", "Bad Request");
+            banned.put("message", "error");
+            return banned;
+        }
+
+        JSONObject userData = JSONObject.parseObject(account.getUser());
+        // 先结算周补给（跨周刷新 + 有缺口自动补满），再判断够不够解锁
+        syncRetroWeekly(userData);
+        JSONObject retroNode = retroNodeOf(userData);
+        JSONObject block = retroNode.getJSONObject("block");
+        JSONObject item = block.getJSONObject(retroId);
+        if (item != null && item.getIntValue("locked") == 0) {
+            result.put("result", 1);
+            result.put("error", "该复刻区块已解锁");
+            return result;
+        }
+        int cost = unlockCost();
+        int coin = retroNode.getIntValue("coin");
+        if (coin < cost) {
+            result.put("result", 1);
+            result.put("error", "情报凭证不足: 需要 " + cost + " 现有 " + coin);
+            return result;
+        }
+        retroNode.put("coin", coin - cost);
+        if (item == null) {
+            item = new JSONObject(true);
+            block.put(retroId, item);
+        }
+        item.put("locked", 0);
+        item.put("open", 1);
+        userDao.setUserData(account.getUid(), userData);
+
+        // 响应与官服一致：只带 coin 与该 block
+        JSONObject retroDelta = new JSONObject(true);
+        retroDelta.put("coin", retroNode.getIntValue("coin"));
+        JSONObject blockDelta = new JSONObject(true);
+        JSONObject one = new JSONObject(true);
+        one.put("locked", item.getIntValue("locked"));
+        one.put("open", item.getIntValue("open"));
+        blockDelta.put(retroId, one);
+        retroDelta.put("block", blockDelta);
+
+        JSONObject modified = new JSONObject(true);
+        modified.put("retro", retroDelta);
+        JSONObject playerDataDelta = new JSONObject(true);
+        playerDataDelta.put("modified", modified);
+        playerDataDelta.put("deleted", new JSONObject(true));
+        result.put("playerDataDelta", playerDataDelta);
+        ArknightsApplication.LOGGER.info("[retro] 解锁 {}，消耗 {} 情报凭证，剩余 {}",
+                retroId, cost, retroNode.getIntValue("coin"));
+        return result;
+    }
+
+    /**
+     * 领取复刻「足迹」奖励（B 服抓包 captures/2612101941）：
+     * <pre>
+     * 请求 {"retroId":"permanent_sub_2_A_Walk_In_The_Dust","rewardId":"trailReward_sub_2_1"}
+     * 响应 {"items":[{"type":"CHAR","id":"char_304_zebra","count":1,"charGet":{…}}],
+     *       "playerDataDelta":{"modified":{"retro":{"trail":{retroId:{rewardId:1}}},
+     *                                     "troop":{…},"status":{…}}}}
+     * </pre>
+     * 奖励定义在 {@code retro_table.retroTrailList[retroId].trailRewardList}
+     * （{trailRewardId, starCount, rewardItem:{id,count,type}}）。
+     */
+    @PostMapping(value = {"/getRetroTrailReward"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject getRetroTrailReward(@RequestHeader(value = "secret", required = false) String secret,
+                                          @RequestBody(required = false) JSONObject jsonBody,
+                                          HttpServletRequest request, HttpServletResponse response) {
+        String retroId = jsonBody == null ? null : jsonBody.getString("retroId");
+        String rewardId = jsonBody == null ? null : jsonBody.getString("rewardId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /retro/getRetroTrailReward retroId=" + retroId + " rewardId=" + rewardId);
+
+        JSONObject result = new JSONObject(true);
+        if (retroId == null || rewardId == null) {
+            result.put("result", 1);
+            result.put("error", "retroId / rewardId 不能为空");
+            return result;
+        }
+        JSONObject table = ArknightsApplication.retroTable;
+        JSONObject trailList = table == null ? null : table.getJSONObject("retroTrailList");
+        JSONObject trailDef = trailList == null ? null : trailList.getJSONObject(retroId);
+        JSONArray rewardDefs = trailDef == null ? null : trailDef.getJSONArray("trailRewardList");
+        JSONObject rewardDef = null;
+        if (rewardDefs != null) {
+            for (int i = 0; i < rewardDefs.size(); i++) {
+                JSONObject d = rewardDefs.getJSONObject(i);
+                if (d != null && rewardId.equals(d.getString("trailRewardId"))) {
+                    rewardDef = d;
+                    break;
+                }
+            }
+        }
+        if (rewardDef == null) {
+            result.put("result", 1);
+            result.put("error", "未知的足迹奖励: " + retroId + " / " + rewardId);
+            return result;
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            result.put("result", 2);
+            result.put("error", "无法查询到此账户");
+            return result;
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(500);
+            JSONObject banned = new JSONObject(true);
+            banned.put("statusCode", 403);
+            banned.put("error", "Bad Request");
+            banned.put("message", "error");
+            return banned;
+        }
+        JSONObject userData = JSONObject.parseObject(account.getUser());
+        JSONObject retroNode = retroNodeOf(userData);
+        JSONObject trail = retroNode.getJSONObject("trail");
+        if (trail == null) {
+            trail = new JSONObject(true);
+            retroNode.put("trail", trail);
+        }
+        JSONObject got = trail.getJSONObject(retroId);
+        if (got == null) {
+            got = new JSONObject(true);
+            trail.put(retroId, got);
+        }
+        if (got.getIntValue(rewardId) == 1) {
+            result.put("result", 1);
+            result.put("error", "该足迹奖励已领取");
+            return result;
+        }
+
+        // 发奖
+        JSONObject rewardItem = rewardDef.getJSONObject("rewardItem");
+        JSONArray items = new JSONArray();
+        JSONObject troopDelta = null;
+        if (rewardItem != null) {
+            String type = rewardItem.getString("type");
+            String id = rewardItem.getString("id");
+            int count = Math.max(1, rewardItem.getIntValue("count"));
+            if ("CHAR".equals(type)) {
+                JSONArray charGets = com.hypergryph.arknights.core.work.processArray
+                        .grantChar(userData, id, count);
+                JSONObject item = new JSONObject(true);
+                item.put("type", "CHAR");
+                item.put("id", id);
+                item.put("count", count);
+                if (charGets != null && !charGets.isEmpty()) {
+                    item.put("charGet", charGets.getJSONObject(0));
+                }
+                items.add(item);
+                // 把新增干员带进增量
+                troopDelta = new JSONObject(true);
+                JSONObject charsDelta = new JSONObject(true);
+                JSONObject troop = userData.getJSONObject("troop");
+                if (charGets != null) {
+                    for (int i = 0; i < charGets.size(); i++) {
+                        JSONObject cg = charGets.getJSONObject(i);
+                        String instId = cg.getString("charInstId");
+                        if (instId != null && troop.getJSONObject("chars").getJSONObject(instId) != null) {
+                            charsDelta.put(instId, troop.getJSONObject("chars").getJSONObject(instId));
+                        }
+                    }
+                }
+                troopDelta.put("chars", charsDelta);
+            } else {
+                com.hypergryph.arknights.core.work.processArray
+                        .handleUserDataChange(rewardItem, userData, account.getUid(), 0);
+                JSONObject item = new JSONObject(true);
+                item.put("type", type);
+                item.put("id", id);
+                item.put("count", count);
+                items.add(item);
+            }
+        }
+        got.put(rewardId, 1);
+        userDao.setUserData(account.getUid(), userData);
+
+        // 响应
+        JSONObject oneTrail = new JSONObject(true);
+        JSONObject trailDelta = new JSONObject(true);
+        trailDelta.put(retroId, new JSONObject(true));
+        // 把该 retro 下所有 reward 的领取状态一起带上（与抓包一致：全部 5 个字段）
+        JSONObject all = new JSONObject(true);
+        if (rewardDefs != null) {
+            for (int i = 0; i < rewardDefs.size(); i++) {
+                String rid = rewardDefs.getJSONObject(i).getString("trailRewardId");
+                all.put(rid, rid.equals(rewardId) ? 1 : got.getIntValue(rid));
+            }
+        }
+        trailDelta.put(retroId, all);
+        oneTrail.put("trail", trailDelta);
+
+        JSONObject modified = new JSONObject(true);
+        modified.put("retro", oneTrail);
+        if (troopDelta != null && !troopDelta.isEmpty()) {
+            modified.put("troop", troopDelta);
+        }
+        JSONObject statusDelta = new JSONObject(true);
+        JSONObject status = userData.getJSONObject("status");
+        statusDelta.put("hggShard", status.getIntValue("hggShard"));
+        statusDelta.put("lggShard", status.getIntValue("lggShard"));
+        modified.put("status", statusDelta);
+
+        JSONObject playerDataDelta = new JSONObject(true);
+        playerDataDelta.put("modified", modified);
+        playerDataDelta.put("deleted", new JSONObject(true));
+        result.put("items", items);
+        result.put("playerDataDelta", playerDataDelta);
+        ArknightsApplication.LOGGER.info("[retro] 领取足迹奖励 {} / {} → {}", retroId, rewardId,
+                items.toJSONString());
+        return result;
+    }
 }

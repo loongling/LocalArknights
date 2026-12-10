@@ -69,12 +69,22 @@ public class social {
             return sendFriendResult(2);
         }
 
-        appendRequest(myFriend, targetUid, 0);
-        userDao.setFriendData(myUid, myFriend);
+        // 去重：已有同方向记录就不再追加
+        if (requestDirectionOf(myFriend, targetUid) != 0) {
+            appendRequest(myFriend, targetUid, 0);
+            userDao.setFriendData(myUid, myFriend);
+        } else if (!hasRequestFrom(myFriend, targetUid, 0)) {
+            appendRequest(myFriend, targetUid, 0);
+            userDao.setFriendData(myUid, myFriend);
+        }
 
         JSONObject targetFriend = loadFriend(targetUid);
-        appendRequest(targetFriend, myUid, 1);
-        userDao.setFriendData(targetUid, targetFriend);
+        if (!hasRequestFrom(targetFriend, myUid, 1)) {
+            appendRequest(targetFriend, myUid, 1);
+            userDao.setFriendData(targetUid, targetFriend);
+        }
+        // 接收方红点实时置位（原来要等对方重登才亮）
+        syncFriendRequestFlag(targetUid);
 
         ArknightsApplication.LOGGER.info("[social] {} -> {} 好友申请已写入双方 request", myUid, targetUid);
 
@@ -108,6 +118,25 @@ public class social {
         item.put("direction", direction);
         item.put("ts", ArknightsApplication.getTimestamp());
         requests.add(item);
+    }
+
+
+    /** 该方向是否已存在申请记录（用于去重） */
+    private static boolean hasRequestFrom(JSONObject friend, long uid, int direction) {
+        JSONArray requests = friend.getJSONArray("request");
+        if (requests == null) {
+            return false;
+        }
+        for (int i = 0; i < requests.size(); i++) {
+            Object entry = requests.get(i);
+            if (entry instanceof JSONObject) {
+                JSONObject o = (JSONObject) entry;
+                if (friendUidOf(entry) == uid && o.getIntValue("direction") == direction) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static int requestDirectionOf(JSONObject friend, long uid) {
@@ -203,11 +232,104 @@ public class social {
         return REL_NONE;
     }
 
+    /**
+     * Torappu.FriendStatus：NONE=-1, NORMAL=0, ALREADY_SEND=1, ALREADY_ADD=2。
+     * 原实现只返回 2/0，导致「已发出申请」在客户端仍显示可加好友。
+     */
     private static int wireFriendStatus(JSONObject friend, long uid) {
-        return relationOf(friend, uid) == REL_FRIEND ? 2 : 0;
+        switch (relationOf(friend, uid)) {
+            case REL_FRIEND:
+                return 2;                 // ALREADY_ADD
+            case REL_SENT:
+                return 1;                 // ALREADY_SEND
+            default:
+                return 0;                 // NORMAL（含对方申请我，客户端另走请求列表）
+        }
+    }
+
+    /**
+     * 是否存在「收到的」好友申请（direction == 1）。
+     * 发送方自己在 request 里写的是 direction=0，不能算红点，否则发出申请的人自己会亮红点。
+     */
+    public static boolean hasIncomingFriendRequest(JSONObject friendJson) {
+        if (friendJson == null) {
+            return false;
+        }
+        JSONArray requests = friendJson.getJSONArray("request");
+        if (requests == null || requests.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < requests.size(); i++) {
+            Object entry = requests.get(i);
+            if (!(entry instanceof JSONObject)) {
+                continue;
+            }
+            if (((JSONObject) entry).getIntValue("direction") == 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 按 uid 查库判断是否有收到的好友申请（friend 存在 account.friend 列，不在 user 里） */
+    public static boolean hasIncomingFriendRequestOf(long uid) {
+        try {
+            List<UserInfo> infos = userDao.queryUserInfo(uid);
+            if (infos.isEmpty()) {
+                return false;
+            }
+            String raw = infos.get(0).getFriend();
+            if (raw == null || raw.trim().isEmpty()) {
+                return false;
+            }
+            return hasIncomingFriendRequest(JSONObject.parseObject(raw));
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[social] 查询好友申请失败 uid={}: {}", uid, e.toString());
+            return false;
+        }
+    }
+
+    /** 把 pushFlags.hasFriendRequest 同步到指定玩家（收到申请时置 1，处理完后置 0） */
+    public static void syncFriendRequestFlag(long uid) {
+        try {
+            List<Account> accs = userDao.queryAccountByUid(uid);
+            if (accs.isEmpty()) {
+                return;
+            }
+            Account acc = accs.get(0);
+            JSONObject userData = JSONObject.parseObject(acc.getUser());
+            if (userData == null) {
+                return;
+            }
+            int want = hasIncomingFriendRequestOf(uid) ? 1 : 0;
+            JSONObject flags = userData.getJSONObject("pushFlags");
+            if (flags == null) {
+                flags = new JSONObject(true);
+                userData.put("pushFlags", flags);
+            }
+            if (flags.getIntValue("hasFriendRequest") != want) {
+                flags.put("hasFriendRequest", want);
+                userDao.setUserData(uid, userData);
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[social] 同步好友申请红点失败 uid={}: {}", uid, e.toString());
+        }
     }
 
     private JSONObject buildPlayerProfile(long uid) {
+        // 完整档案（助战干员详情 / board / teamV2 / 名片皮肤 / 合法生日 / 蚀刻章）统一由
+        // NameCardBuilder 组装，避免这里退回残缺版本导致客户端名片解析异常。
+        try {
+            JSONObject full = com.hypergryph.arknights.core.card.NameCardBuilder
+                    .buildFriendDetail(uid, false);
+            if (full != null) {
+                return full;
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[social] NameCardBuilder 组装失败 uid={}: {}",
+                    uid, e.toString());
+        }
+        // 回落：极少数账号 status 解析失败时仍给出结构完整的占位档案
         List<UserInfo> infos = userDao.queryUserInfo(uid);
         if (infos.isEmpty()) {
             return null;
@@ -248,8 +370,9 @@ public class social {
         medalBoard.put("template", null);
 
         JSONObject birthday = new JSONObject(true);
-        birthday.put("month", 0);
-        birthday.put("day", 0);
+        // month=0 是非法日期，客户端会卡住；给一个合法占位（1 月 1 日）
+        birthday.put("month", 1);
+        birthday.put("day", 1);
 
         JSONObject equipStatus = new JSONObject(true);
         equipStatus.put("unlockCnt", 0);
@@ -319,7 +442,10 @@ public class social {
                     response.setStatus(400);
                     return createErrorResponse(222, "validation", "param.nickName is required");
                 }
-                List<SearchUidList> hits = userDao.searchPlayer("%" + nickName.trim() + "%", "%");
+                    // 支持数字 UID / 昵称#编号 / 单独编号 / 双输入框（原来只按昵称模糊匹配，
+                    // 输入 10000001 或 夢#0919 必然 0 命中）
+                    String nickNumber = param.getString("nickNumber");
+                    List<SearchUidList> hits = userDao.searchPlayersSmart(nickName, nickNumber);
                 ArknightsApplication.LOGGER.info("[social] 搜索 {} 命中 {} 个账号", nickName, hits.size());
                 for (SearchUidList hit : hits) {
                     if (hit.getUid() == myUid) {
@@ -477,6 +603,8 @@ public class social {
         }
         JSONObject userData = holder.getJSONObject("user");
 
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONArray incoming = jsonBody.getJSONArray("assistCharList");
         if (incoming == null) {
             response.setStatus(400);
@@ -532,6 +660,7 @@ public class social {
             userData.put("social", social);
         }
         social.put("assistCharList", stored);
+        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SetAssistCharList", 1);
         userDao.setUserData(account.getUid(), userData);
 
         // 同步到 account.assistCharList 列（按职业分组），quest/getAssistList
@@ -580,6 +709,8 @@ public class social {
         modified.put("social", socialDelta);
 
         JSONObject playerDataDelta = new JSONObject(true);
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
 
@@ -1177,7 +1308,10 @@ public class social {
         item.put("count", gain);
         rewardList.add(item);
 
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "ReceiveSocialPoint", 1);
+        // 领取信用：p0="1" 是「领取信用次数」+1；p0="0" 是「累计获得信用点」+gain
+        com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "ReceiveSocialPoint", "1", null, 1);
+        com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "ReceiveSocialPoint", "0", null, gain);
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         userDao.setUserData(account.getUid(), userData);
 
         JSONObject statusDelta = new JSONObject(true);
@@ -1193,6 +1327,8 @@ public class social {
         modified.put("social", socialDelta);
 
         JSONObject playerDataDelta = new JSONObject(true);
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
 
@@ -1208,4 +1344,113 @@ public class social {
         delta.put("deleted", new JSONObject(true));
         return delta;
     }
+
+    /**
+     * 取指定玩家的名片 + 好友状态（2.8.01 客户端名片页/搜索卡片会调）。
+     * 请求体宽容解析：{@code uid} / {@code targetUid} / {@code friendUid} 均可。
+     */
+    @PostMapping("/getNameCardWithStatus")
+    public JSONObject getNameCardWithStatus(@RequestHeader(value = "secret", required = false) String secret,
+                                            @RequestBody(required = false) JSONObject jsonBody,
+                                            HttpServletRequest request, HttpServletResponse response) {
+        long targetUid = 0L;
+        if (jsonBody != null) {
+            targetUid = jsonBody.getLongValue("uid");
+            if (targetUid <= 0) {
+                targetUid = jsonBody.getLongValue("targetUid");
+            }
+            if (targetUid <= 0) {
+                targetUid = jsonBody.getLongValue("friendUid");
+            }
+        }
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /social/getNameCardWithStatus uid=" + targetUid);
+        JSONObject out = new JSONObject(true);
+        if (targetUid <= 0) {
+            out.put("result", 1);
+            out.put("error", "uid 不能为空");
+            return out;
+        }
+        List<Account> mine = userDao.queryAccountBySecret(secret);
+        if (mine.isEmpty()) {
+            out.put("result", 2);
+            out.put("error", "无法查询到此账户");
+            return out;
+        }
+        long myUid = mine.get(0).getUid();
+        JSONObject profile = com.hypergryph.arknights.core.card.NameCardBuilder
+                .buildFriendDetail(targetUid, true);
+        if (profile == null) {
+            out.put("result", 1);
+            out.put("error", "目标玩家不存在: " + targetUid);
+            return out;
+        }
+        JSONObject friend = loadFriend(myUid);
+        out.put("player", profile);
+        out.put("friendStatus", wireFriendStatus(friend, targetUid));
+        out.put("result", 0);
+        JSONObject playerDataDelta = new JSONObject(true);
+        playerDataDelta.put("modified", new JSONObject(true));
+        playerDataDelta.put("deleted", new JSONObject(true));
+        out.put("playerDataDelta", playerDataDelta);
+        return out;
+    }
+
+    /**
+     * 设置要展示的蚀刻章（自定义布局 / 模板组）。
+     * 请求体宽容解析：{@code type}（CUSTOM/TEMPLATE/EMPTY）+ {@code custom} / {@code template}。
+     */
+    @PostMapping("/setCardShowMedal")
+    public JSONObject setCardShowMedal(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody(required = false) JSONObject jsonBody,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        String type = jsonBody == null ? "EMPTY" : jsonBody.getString("type");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /social/setCardShowMedal type=" + type);
+        JSONObject out = new JSONObject(true);
+        List<Account> mine = userDao.queryAccountBySecret(secret);
+        if (mine.isEmpty()) {
+            out.put("result", 2);
+            out.put("error", "无法查询到此账户");
+            return out;
+        }
+        Account acc = mine.get(0);
+        JSONObject userData = JSONObject.parseObject(acc.getUser());
+        JSONObject social = userData.getJSONObject("social");
+        if (social == null) {
+            social = new JSONObject(true);
+            userData.put("social", social);
+        }
+        JSONObject board = social.getJSONObject("medalBoard");
+        if (board == null) {
+            board = new JSONObject(true);
+            social.put("medalBoard", board);
+        }
+        if (type == null) {
+            type = "EMPTY";
+        }
+        board.put("type", type);
+        if ("CUSTOM".equals(type)) {
+            board.put("custom", jsonBody.get("custom"));
+            board.put("template", null);
+        } else if ("TEMPLATE".equals(type)) {
+            board.put("template", jsonBody.get("template"));
+            board.put("custom", null);
+        } else {
+            board.put("custom", null);
+            board.put("template", null);
+        }
+        userDao.setUserData(acc.getUid(), userData);
+        out.put("result", 0);
+        JSONObject modified = new JSONObject(true);
+        JSONObject socialDelta = new JSONObject(true);
+        socialDelta.put("medalBoard", board);
+        modified.put("social", socialDelta);
+        JSONObject playerDataDelta = new JSONObject(true);
+        playerDataDelta.put("modified", modified);
+        playerDataDelta.put("deleted", new JSONObject(true));
+        out.put("playerDataDelta", playerDataDelta);
+        return out;
+    }
+
 }

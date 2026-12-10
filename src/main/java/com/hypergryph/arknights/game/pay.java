@@ -35,7 +35,16 @@ public class pay {
         ArknightsApplication.LOGGER.info("Received JSON: " + JsonBody.toJSONString());
         String check_orderId = orderIdDao.queryOrderIdBtSecret(secret);
         if (check_orderId != null) {
-            orderIdDao.DelTable(check_orderId);
+            // 只能清理「未支付」的废弃挂单：已支付待确认的订单必须保留，
+            // 否则玩家上一笔已扣款但尚未发货的订单会被这里静默删掉（吞单）。
+            int times = orderIdDao.checkTimes(check_orderId);
+            if (times < 1) {
+                ArknightsApplication.LOGGER.info("[pay] createOrder 清理未支付挂单 {}", check_orderId);
+                orderIdDao.DelTable(check_orderId);
+            } else {
+                ArknightsApplication.LOGGER.warn("[pay] createOrder 保留已支付待确认订单 {}（times={}），不删除",
+                        check_orderId, times);
+            }
         }
         String phone = userDao.queryPhoneBySecret(secret);
         String GoodId = JsonBody.getString("goodId");
@@ -243,7 +252,9 @@ public class pay {
             if (orderIdDao.queryOrderIdBtSecret(secret) != null) {
                 String orderId = orderIdDao.queryOrderIdBtSecret(secret);
                 orderIdArray.add(orderId);
-                orderIdDao.DelTable(orderId);
+                // 注意：这里绝不能删表。客户端紧接着会请求 /pay/confirmOrder，
+                // 轮询阶段提前 DelTable 会让 confirmOrder 查不到订单直接 500 吞单。
+                // 订单统一由 confirmOrder 发货成功后核销。
             }
             result.put("orderIdList", orderIdArray);
 
@@ -300,4 +311,29 @@ public class pay {
         delta.put("deleted", new JSONObject());
         return delta;
     }
+
+    /**
+     * 未确认订单轮询（官服 / B 服客户端每几十秒调一次，抓包里出现 30 次）。
+     * <pre>POST /pay/pollUnconfirmedOrders {} → {"orderList":[]}</pre>
+     * 只返回「已创建但未确认」的订单号，不下发任何存档增量。
+     */
+    @PostMapping(value = {"/pollUnconfirmedOrders"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject pollUnconfirmedOrders(@RequestHeader(value = "secret", required = false) String secret,
+                                            HttpServletRequest request, HttpServletResponse response) {
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /pay/pollUnconfirmedOrders");
+        JSONArray orderList = new JSONArray();
+        try {
+            String orderId = orderIdDao.queryOrderIdBtSecret(secret);
+            if (orderId != null && !orderId.isEmpty() && orderIdDao.checkTimes(orderId) < 1) {
+                orderList.add(orderId);
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[pay] pollUnconfirmedOrders 查询失败: {}", e.toString());
+        }
+        JSONObject result = new JSONObject(true);
+        result.put("orderList", orderList);
+        return result;
+    }
+
 }

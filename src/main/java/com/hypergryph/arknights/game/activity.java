@@ -1040,4 +1040,186 @@ public class activity {
             }
         }
     }
+
+    // ══════════════════════════════════════════════════════════════════
+    // 活动任务领奖（SideStory / 支线故事集）
+    // 客户端在活动任务页会调 /activity/confirmActivityMission（单条）、
+    // /activity/confirmActivityMissionList（全部领取）、/activity/confirmActivityMissionGroup（阶段组奖励）。
+    // 任务定义在 data/excel/activity_table.json 的 missionData（3777 条）/ missionGroup（133 组），
+    // 存档桶是 mission.missions.ACTIVITY。
+    // ══════════════════════════════════════════════════════════════════
+
+    private static final String MH = "com.hypergryph.arknights.core.function.MissionHelper";
+
+    /** 组装活动任务领奖的统一响应 */
+    private JSONObject activityMissionResult(JSONObject userData, JSONArray items) {
+        JSONObject modified = new JSONObject(true);
+        modified.put("mission", userData.getJSONObject("mission"));
+        modified.put("inventory", userData.getJSONObject("inventory"));
+        modified.put("status", userData.getJSONObject("status"));
+        if (userData.getJSONObject("activity") != null) {
+            modified.put("activity", userData.getJSONObject("activity"));
+        }
+        if (userData.getJSONObject("skin") != null) {
+            modified.put("skin", userData.getJSONObject("skin"));
+        }
+        if (userData.getJSONObject("building") != null) {
+            modified.put("building", userData.getJSONObject("building"));
+        }
+        JSONObject playerDataDelta = new JSONObject(true);
+        playerDataDelta.put("modified", modified);
+        playerDataDelta.put("deleted", new JSONObject(true));
+        JSONObject result = new JSONObject(true);
+        result.put("items", items);
+        result.put("playerDataDelta", playerDataDelta);
+        return result;
+    }
+
+    /** 该活动任务是否可领（state==2 且所有 progress 都满） */
+    private static boolean activityMissionClaimable(JSONObject node) {
+        if (node == null || node.getIntValue("state") != 2) {
+            return false;
+        }
+        JSONArray progress = node.getJSONArray("progress");
+        if (progress == null || progress.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < progress.size(); i++) {
+            JSONObject p = progress.getJSONObject(i);
+            if (p.getIntValue("value") < p.getIntValue("target")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @PostMapping(value = {"/confirmActivityMission"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmActivityMission(@RequestHeader(value = "secret", required = false) String secret,
+                                             @RequestBody(required = false) JSONObject jsonBody,
+                                             HttpServletRequest request, HttpServletResponse response) {
+        String missionId = jsonBody == null ? null : jsonBody.getString("missionId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /activity/confirmActivityMission " + missionId);
+        JSONObject bad = new JSONObject(true);
+        if (missionId == null) {
+            bad.put("result", 1);
+            bad.put("error", "missionId 不能为空");
+            return bad;
+        }
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        Account account = accounts.get(0);
+        JSONObject userData = JSONObject.parseObject(account.getUser());
+        JSONObject bucket = userData.getJSONObject("mission").getJSONObject("missions")
+                .getJSONObject("ACTIVITY");
+        JSONObject node = bucket == null ? null : bucket.getJSONObject(missionId);
+        if (node == null) {
+            bad.put("result", 1);
+            bad.put("error", "没有这个活动任务: " + missionId);
+            return bad;
+        }
+        if (!activityMissionClaimable(node)) {
+            bad.put("result", 1);
+            bad.put("error", "任务未达成或已领取: " + missionId);
+            return bad;
+        }
+        JSONArray items = com.hypergryph.arknights.core.function.MissionHelper
+                .grantRewards(userData, missionId);
+        com.hypergryph.arknights.core.function.MissionHelper.setClaimed(userData, missionId);
+        com.hypergryph.arknights.core.function.MissionHelper
+                .advanceAfterClaim(userData, missionId);
+        com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
+        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+        userDao.setUserData(account.getUid(), userData);
+        ArknightsApplication.LOGGER.info("[activity] 活动任务领取 {} → {}", missionId, items.toJSONString());
+        return activityMissionResult(userData, items);
+    }
+
+    @PostMapping(value = {"/confirmActivityMissionList"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmActivityMissionList(@RequestHeader(value = "secret", required = false) String secret,
+                                                 @RequestBody(required = false) JSONObject jsonBody,
+                                                 HttpServletRequest request, HttpServletResponse response) {
+        String actId = jsonBody == null ? null : jsonBody.getString("actId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /activity/confirmActivityMissionList actId=" + actId);
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        Account account = accounts.get(0);
+        JSONObject userData = JSONObject.parseObject(account.getUser());
+        JSONObject bucket = userData.getJSONObject("mission").getJSONObject("missions")
+                .getJSONObject("ACTIVITY");
+        JSONArray allItems = new JSONArray();
+        if (bucket != null) {
+            List<String> claimable = new java.util.ArrayList<>();
+            for (String id : bucket.keySet()) {
+                if (activityMissionClaimable(bucket.getJSONObject(id))) {
+                    claimable.add(id);
+                }
+            }
+            for (String id : claimable) {
+                JSONArray got = com.hypergryph.arknights.core.function.MissionHelper
+                        .grantRewards(userData, id);
+                for (int i = 0; i < got.size(); i++) {
+                    allItems.add(got.getJSONObject(i));
+                }
+                com.hypergryph.arknights.core.function.MissionHelper.setClaimed(userData, id);
+                com.hypergryph.arknights.core.function.MissionHelper
+                        .advanceAfterClaim(userData, id);
+                ArknightsApplication.LOGGER.info("[activity] 活动任务批量领取 " + id);
+            }
+        }
+        com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
+        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+        userDao.setUserData(account.getUid(), userData);
+        return activityMissionResult(userData, allItems);
+    }
+
+    @PostMapping(value = {"/confirmActivityMissionGroup"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmActivityMissionGroup(@RequestHeader(value = "secret", required = false) String secret,
+                                                  @RequestBody(required = false) JSONObject jsonBody,
+                                                  HttpServletRequest request, HttpServletResponse response) {
+        String groupId = jsonBody == null ? null : jsonBody.getString("groupId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /activity/confirmActivityMissionGroup " + groupId);
+        JSONObject bad = new JSONObject(true);
+        if (groupId == null) {
+            bad.put("result", 1);
+            bad.put("error", "groupId 不能为空");
+            return bad;
+        }
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        Account account = accounts.get(0);
+        JSONObject userData = JSONObject.parseObject(account.getUser());
+        if (com.hypergryph.arknights.core.function.MissionHelper.groupNode(groupId) == null) {
+            bad.put("result", 1);
+            bad.put("error", "未知活动任务组: " + groupId);
+            return bad;
+        }
+        if (com.hypergryph.arknights.core.function.MissionHelper.groupClaimState(userData, groupId) != 0) {
+            bad.put("result", 1);
+            bad.put("error", "该活动组奖励已领取");
+            return bad;
+        }
+        if (!com.hypergryph.arknights.core.function.MissionHelper.isGroupComplete(userData, groupId)) {
+            bad.put("result", 1);
+            bad.put("error", "活动任务组未全部完成");
+            return bad;
+        }
+        JSONArray items = com.hypergryph.arknights.core.function.MissionHelper
+                .grantGroupRewards(userData, groupId);
+        com.hypergryph.arknights.core.function.MissionHelper.markGroupClaimed(userData, groupId);
+        com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
+        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+        userDao.setUserData(account.getUid(), userData);
+        ArknightsApplication.LOGGER.info("[activity] 活动组 {} 领奖 → {}", groupId, items.toJSONString());
+        return activityMissionResult(userData, items);
+    }
+
 }

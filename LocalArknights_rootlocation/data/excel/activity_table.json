@@ -22,6 +22,28 @@
       "picGroup": [],
       "usePicGroup": false
     },
+    "act47sre": {
+      "id": "act47sre",
+      "type": "TYPE_ACT9D0",
+      "displayType": "SIDESTORY",
+      "name": "未许之地·复刻",
+      "startTime": 1797364800,
+      "endTime": 1798228799,
+      "rewardEndTime": 1798574399,
+      "displayOnHome": true,
+      "hasStage": true,
+      "templateShopId": "shop_act47sre",
+      "medalGroupId": "medalGroupActivity47side",
+      "ungroupedMedalIds": null,
+      "isReplicate": true,
+      "needFixedSync": false,
+      "trapDomainId": null,
+      "recType": "SPECIAL",
+      "isPageEntry": false,
+      "isMagnify": false,
+      "picGroup": [],
+      "usePicGroup": false
+    },
     "act46sre": {
       "id": "act46sre",
       "type": "TYPE_ACT46SIDE",
@@ -8813,6 +8835,8 @@
   "zoneToActivity": {
     "act56side_zone1": "act56side",
     "act56side_zone2": "act56side",
+    "act47sre_zone1": "act47sre",
+    "act47sre_zone2": "act47sre",
     "act46sre_zone1": "act46sre",
     "act46sre_zone2": "act46sre",
     "act46sre_zone3": "act46sre",
@@ -9908,6 +9932,811 @@
         {
           "type": "ACTIVITY_ITEM",
           "id": "act56side_token_gift",
+          "count": 120
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_1",
+      "sortId": 1,
+      "description": "通关UR-1",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_01",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 40
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_shelf_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_2",
+      "sortId": 2,
+      "description": "通关UR-2",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_02",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 40
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_plant_02",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_3",
+      "sortId": 3,
+      "description": "通关UR-3",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_03",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 70
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_floor_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_4",
+      "sortId": 4,
+      "description": "通关UR-4",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_04",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 70
+        },
+        {
+          "type": "CHAR",
+          "id": "char_4213_skybx",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_5",
+      "sortId": 5,
+      "description": "通关UR-5",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_05",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 70
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_clock_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_6",
+      "sortId": 6,
+      "description": "以3星评价完成UR-5",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_05",
+        "1",
+        "3"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "MATERIAL",
+          "id": "mod_unlock_token",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_7",
+      "sortId": 7,
+      "description": "通关UR-6",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_06",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 100
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_ceilingLight_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_8",
+      "sortId": 8,
+      "description": "以3星评价完成UR-6",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_06",
+        "1",
+        "3"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_carpet_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_9",
+      "sortId": 9,
+      "description": "通关UR-7",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_07",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 100
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_bar_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_10",
+      "sortId": 10,
+      "description": "以3星评价完成UR-7",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_07",
+        "1",
+        "3"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_wallpaper_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_11",
+      "sortId": 11,
+      "description": "通关UR-8",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_08",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 100
+        },
+        {
+          "type": "FURN",
+          "id": "furni_cloudRestaurant_table_02",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_12",
+      "sortId": 12,
+      "description": "以3星评价完成UR-8",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_08",
+        "1",
+        "3"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "MATERIAL",
+          "id": "mod_unlock_token",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_13",
+      "sortId": 13,
+      "description": "通关UR-EX-1",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex01",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 60
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_14",
+      "sortId": 14,
+      "description": "通关UR-EX-2",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex02",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 60
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_15",
+      "sortId": 15,
+      "description": "通关UR-EX-3",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex03",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 80
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_16",
+      "sortId": 16,
+      "description": "通关UR-EX-4",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex04",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 80
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_17",
+      "sortId": 17,
+      "description": "通关UR-EX-5",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex05",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 80
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_18",
+      "sortId": 18,
+      "description": "通关UR-EX-6",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex06",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 80
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_19",
+      "sortId": 19,
+      "description": "通关UR-EX-7",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex07",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 100
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_20",
+      "sortId": 20,
+      "description": "通关UR-EX-8",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex08",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 100
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_21",
+      "sortId": 21,
+      "description": "通关UR-EX-8突袭模式",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "1",
+      "param": [
+        "1",
+        "act47side_ex08#f#",
+        "1",
+        "2"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "FURN",
+          "id": "furni_terracommericials_Braintet_01",
+          "count": 1
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_22",
+      "sortId": 22,
+      "description": "通关活动关卡10次,不含教学关",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "0",
+      "param": [
+        "0",
+        "act47side_01^act47side_02^act47side_03^act47side_04^act47side_05^act47side_06^act47side_07^act47side_08^act47side_ex01^act47side_ex01#f#^act47side_ex02^act47side_ex02#f#^act47side_ex03^act47side_ex03#f#^act47side_ex04^act47side_ex04#f#^act47side_ex05^act47side_ex05#f#^act47side_ex06^act47side_ex06#f#^act47side_ex07^act47side_ex07#f#^act47side_ex08^act47side_ex08#f#",
+        "10"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 80
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_23",
+      "sortId": 23,
+      "description": "通关活动关卡25次,不含教学关",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "0",
+      "param": [
+        "0",
+        "act47side_01^act47side_02^act47side_03^act47side_04^act47side_05^act47side_06^act47side_07^act47side_08^act47side_ex01^act47side_ex01#f#^act47side_ex02^act47side_ex02#f#^act47side_ex03^act47side_ex03#f#^act47side_ex04^act47side_ex04#f#^act47side_ex05^act47side_ex05#f#^act47side_ex06^act47side_ex06#f#^act47side_ex07^act47side_ex07#f#^act47side_ex08^act47side_ex08#f#",
+        "25"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
+          "count": 100
+        }
+      ],
+      "backImagePath": null,
+      "foldId": null,
+      "haveSubMissionToUnlock": false,
+      "countEndTs": -1
+    },
+    {
+      "id": "47sreActivity_24",
+      "sortId": 24,
+      "description": "通关活动关卡40次,不含教学关",
+      "type": "ACTIVITY",
+      "itemBgType": "COMMON",
+      "preMissionIds": null,
+      "template": "CompleteStageAct",
+      "templateType": "0",
+      "param": [
+        "0",
+        "act47side_01^act47side_02^act47side_03^act47side_04^act47side_05^act47side_06^act47side_07^act47side_08^act47side_ex01^act47side_ex01#f#^act47side_ex02^act47side_ex02#f#^act47side_ex03^act47side_ex03#f#^act47side_ex04^act47side_ex04#f#^act47side_ex05^act47side_ex05#f#^act47side_ex06^act47side_ex06#f#^act47side_ex07^act47side_ex07#f#^act47side_ex08^act47side_ex08#f#",
+        "40"
+      ],
+      "unlockCondition": null,
+      "unlockParam": null,
+      "missionGroup": "act47sre",
+      "toPage": null,
+      "periodicalPoint": 0,
+      "rewards": [
+        {
+          "type": "ACTIVITY_ITEM",
+          "id": "act47side_token_bottle_rep_1",
           "count": 120
         }
       ],
@@ -130597,6 +131426,42 @@
       "endTs": 1797969599
     },
     {
+      "id": "act47sre",
+      "title": null,
+      "type": "ACTIVITY",
+      "preMissionGroup": null,
+      "period": null,
+      "rewards": [],
+      "missionIds": [
+        "47sreActivity_1",
+        "47sreActivity_2",
+        "47sreActivity_3",
+        "47sreActivity_4",
+        "47sreActivity_5",
+        "47sreActivity_6",
+        "47sreActivity_7",
+        "47sreActivity_8",
+        "47sreActivity_9",
+        "47sreActivity_10",
+        "47sreActivity_11",
+        "47sreActivity_12",
+        "47sreActivity_13",
+        "47sreActivity_14",
+        "47sreActivity_15",
+        "47sreActivity_16",
+        "47sreActivity_17",
+        "47sreActivity_18",
+        "47sreActivity_19",
+        "47sreActivity_20",
+        "47sreActivity_21",
+        "47sreActivity_22",
+        "47sreActivity_23",
+        "47sreActivity_24"
+      ],
+      "startTs": 1797364800,
+      "endTs": 1798574399
+    },
+    {
       "id": "act46sre",
       "title": null,
       "type": "ACTIVITY",
@@ -164663,6 +165528,32 @@
             "zoneId": "act56side_zone2",
             "unlockText": "完成「美梦时间」后解锁",
             "displayStartTime": 1796166000
+          }
+        },
+        "favorUpList": {},
+        "subMissionInfo": null,
+        "hasSubMission": false,
+        "apSupplyOutOfDateDict": {},
+        "newsInfoList": null,
+        "newsServerInfoList": null,
+        "miscHub": {},
+        "constData": {
+          "campaignEnemyCnt": 0,
+          "campaignStageId": null
+        }
+      },
+      "act47sre": {
+        "tokenItemId": "act47side_token_bottle_rep_1",
+        "zoneDescList": {
+          "act47sre_zone1": {
+            "zoneId": "act47sre_zone1",
+            "unlockText": "尚未解锁",
+            "displayStartTime": 1797364800
+          },
+          "act47sre_zone2": {
+            "zoneId": "act47sre_zone2",
+            "unlockText": "完成「天空生活展会」后解锁",
+            "displayStartTime": 1797364800
           }
         },
         "favorUpList": {},
@@ -390217,24 +391108,28 @@
                   "bandId": "band_training_bldsk",
                   "bandName": "华法琳",
                   "bandIconId": "icon_bldsk",
+                  "conditionType": null,
                   "unlockDesc": null
                 },
                 "band_training_amiya": {
                   "bandId": "band_training_amiya",
                   "bandName": "阿米娅",
                   "bandIconId": "icon_amiya",
+                  "conditionType": null,
                   "unlockDesc": null
                 },
                 "band_training_kirara": {
                   "bandId": "band_training_kirara",
                   "bandName": "绮良",
                   "bandIconId": "icon_kirara",
+                  "conditionType": null,
                   "unlockDesc": null
                 },
                 "band_training_duyaoy": {
                   "bandId": "band_training_duyaoy",
                   "bandName": "杜遥夜",
                   "bandIconId": "icon_duyaoy",
+                  "conditionType": null,
                   "unlockDesc": null
                 }
               },
@@ -475689,24 +476584,28 @@
                   "bandId": "band_training_bldsk",
                   "bandName": "华法琳",
                   "bandIconId": "icon_bldsk",
+                  "conditionType": null,
                   "unlockDesc": null
                 },
                 "band_training_amiya": {
                   "bandId": "band_training_amiya",
                   "bandName": "阿米娅",
                   "bandIconId": "icon_amiya",
+                  "conditionType": null,
                   "unlockDesc": null
                 },
                 "band_training_kirara": {
                   "bandId": "band_training_kirara",
                   "bandName": "绮良",
                   "bandIconId": "icon_kirara",
+                  "conditionType": null,
                   "unlockDesc": null
                 },
                 "band_training_duyaoy": {
                   "bandId": "band_training_duyaoy",
                   "bandName": "杜遥夜",
                   "bandIconId": "icon_duyaoy",
+                  "conditionType": null,
                   "unlockDesc": null
                 }
               },
@@ -509944,6 +510843,9 @@
     "act56side": [
       "act56side_token_gift"
     ],
+    "act47sre": [
+      "act47side_token_bottle_rep_1"
+    ],
     "act46sre": [
       "act46side_token_detector_rep_1"
     ],
@@ -510578,6 +511480,10 @@
     "act56side": [
       1796166000,
       1797364799
+    ],
+    "act47sre": [
+      1797364800,
+      1798228799
     ],
     "act52side": [
       1791500400,
@@ -519867,6 +520773,22 @@
       ],
       "picGroups": [],
       "startTs": 1796166000
+    },
+    {
+      "id": "dis_side_47_sre",
+      "type": "ACTIVITY",
+      "funcId": "act47sre",
+      "endTs": 1798228799,
+      "sortId": 170,
+      "itemId": "act47side_token_bottle_rep_1",
+      "timeNodes": [
+        {
+          "title": "<未许之地>活动已开放",
+          "ts": 1797364800
+        }
+      ],
+      "picGroups": [],
+      "startTs": 1797364800
     }
   ],
   "actFunData": {
@@ -549802,367 +550724,428 @@
         "bandId": "band_amiya",
         "bandName": "阿米娅",
         "bandIconId": "icon_amiya",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_sarkazb": {
         "bandId": "band_sarkazb",
         "bandName": "歌利亚",
         "bandIconId": "icon_sarkazb",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_emperor": {
         "bandId": "band_emperor",
         "bandName": "大帝",
         "bandIconId": "icon_emperor",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_qalaisa": {
         "bandId": "band_qalaisa",
         "bandName": "卡莱莎",
         "bandIconId": "icon_qalaisa",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_ioleta": {
         "bandId": "band_ioleta",
         "bandName": "伊奥莱塔·罗素",
         "bandIconId": "icon_ioleta",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_survive": {
         "bandId": "band_survive",
         "bandName": "百炼嘉维尔",
         "bandIconId": "icon_gvial2",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_price": {
         "bandId": "band_price",
         "bandName": "天空盒",
         "bandIconId": "icon_skybx",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_transfer": {
         "bandId": "band_transfer",
         "bandName": "风丸",
         "bandIconId": "icon_kazema",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_dance": {
         "bandId": "band_dance",
         "bandName": "妮芙",
         "bandIconId": "icon_nymph",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_copy": {
         "bandId": "band_copy",
         "bandName": "夕",
         "bandIconId": "icon_dusk",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_jenga": {
         "bandId": "band_jenga",
         "bandName": "但书",
         "bandIconId": "icon_provs",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_evolve": {
         "bandId": "band_evolve",
         "bandName": "大嘴莫布",
         "bandIconId": "icon_mob",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_jesica": {
         "bandId": "band_jesica",
         "bandName": "杰西卡",
         "bandIconId": "icon_jesica",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_takecare": {
         "bandId": "band_takecare",
         "bandName": "华法琳",
         "bandIconId": "icon_bldsk",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_shield": {
         "bandId": "band_shield",
         "bandName": "桑葚",
         "bandIconId": "icon_mberry",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_smith": {
         "bandId": "band_smith",
         "bandName": "奥达",
         "bandIconId": "icon_odda",
+        "conditionType": null,
         "unlockDesc": null
       },
       "band_weakness": {
         "bandId": "band_weakness",
         "bandName": "陈",
         "bandIconId": "icon_chen",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟1次解锁"
       },
       "band_lmlee": {
         "bandId": "band_lmlee",
         "bandName": "老鲤",
         "bandIconId": "icon_lmlee",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟2次解锁"
       },
       "band_fang": {
         "bandId": "band_fang",
         "bandName": "芬",
         "bandIconId": "icon_fang",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟3次解锁"
       },
       "band_amedic": {
         "bandId": "band_amedic",
         "bandName": "Touch",
         "bandIconId": "icon_amedic",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟3次解锁"
       },
       "band_mech": {
         "bandId": "band_mech",
         "bandName": "森蚺",
         "bandIconId": "icon_zumama",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟5次解锁"
       },
       "band_treasure": {
         "bandId": "band_treasure",
         "bandName": "寻宝人",
         "bandIconId": "icon_trsrhuntr",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟5次解锁"
       },
       "band_upgrade": {
         "bandId": "band_upgrade",
         "bandName": "缪尔赛思",
         "bandIconId": "icon_mlyss",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟8次解锁"
       },
       "band_breakaway": {
         "bandId": "band_breakaway",
         "bandName": "Misery",
         "bandIconId": "icon_acspec",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟8次解锁"
       },
       "band_damaztic": {
         "bandId": "band_damaztic",
         "bandName": "“变形者集群”",
         "bandIconId": "icon_damaztic",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意模拟10次解锁"
       },
       "band_fund": {
         "bandId": "band_fund",
         "bandName": "小贾斯汀",
         "bandIconId": "icon_justin",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关【标准模拟】解锁"
       },
       "band_gain": {
         "bandId": "band_gain",
         "bandName": "铃兰",
         "bandIconId": "icon_lisa",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关【绝境模拟】解锁"
       },
       "band_prepfin": {
         "bandId": "band_prepfin",
         "bandName": "苏苏洛",
         "bandIconId": "icon_susuro",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关【绝境模拟】解锁"
       },
       "band_mess": {
         "bandId": "band_mess",
         "bandName": "昆图斯",
         "bandIconId": "icon_quintus",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关【险境模拟】解锁"
       },
       "band_protect": {
         "bandId": "band_protect",
         "bandName": "信仰搅拌机",
         "bandIconId": "icon_rmixer",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意联合模拟5次解锁"
       },
       "band_random": {
         "bandId": "band_random",
         "bandName": "“追随者们”",
         "bandIconId": "icon_ayaji",
-        "unlockDesc": "AutoChessPassModeCnt"
+        "conditionType": "AutoChessPassModeCnt",
+        "unlockDesc": "通关任意联合模拟10次解锁"
       },
       "band_cannot": {
         "bandId": "band_cannot",
         "bandName": "坎诺特",
         "bandIconId": "icon_cannot",
-        "unlockDesc": "AutoChessCoinCost"
+        "conditionType": "AutoChessCoinCost",
+        "unlockDesc": "消耗资金累计达到100时解锁"
       },
       "band_ducklord": {
         "bandId": "band_ducklord",
         "bandName": "鸭爵",
         "bandIconId": "icon_ducklord",
-        "unlockDesc": "AutoChessCoinCost"
+        "conditionType": "AutoChessCoinCost",
+        "unlockDesc": "消耗资金累计达到200时解锁"
       },
       "band_rich": {
         "bandId": "band_rich",
         "bandName": "琳琅诗怀雅",
         "bandIconId": "icon_swire2",
-        "unlockDesc": "AutoChessCoinCost"
+        "conditionType": "AutoChessCoinCost",
+        "unlockDesc": "消耗资金累计达到1000时解锁"
       },
       "band_substitute": {
         "bandId": "band_substitute",
         "bandName": "巫恋",
         "bandIconId": "icon_vodfox",
-        "unlockDesc": "AutoChessSellCharCnt"
+        "conditionType": "AutoChessSellCharCnt",
+        "unlockDesc": "累计出售任意干员达到50个解锁"
       },
       "band_sell": {
         "bandId": "band_sell",
         "bandName": "三船光平",
         "bandIconId": "icon_ymgscm",
-        "unlockDesc": "AutoChessSellCharCnt"
+        "conditionType": "AutoChessSellCharCnt",
+        "unlockDesc": "累计出售任意干员达到100个解锁"
       },
       "band_support": {
         "bandId": "band_support",
         "bandName": "雅拉",
         "bandIconId": "icon_yara",
-        "unlockDesc": "AutoChessSelfRefreshCnt"
+        "conditionType": "AutoChessSelfRefreshCnt",
+        "unlockDesc": "累计刷新调度中心100次解锁"
       },
       "band_high": {
         "bandId": "band_high",
         "bandName": "渡桥",
         "bandIconId": "icon_mitm",
-        "unlockDesc": "AutoChessSelfRefreshCnt"
+        "conditionType": "AutoChessSelfRefreshCnt",
+        "unlockDesc": "累计刷新调度中心200次解锁"
       },
       "band_equipment": {
         "bandId": "band_equipment",
         "bandName": "Mechanist",
         "bandIconId": "icon_acfend",
-        "unlockDesc": "AutoChessEquipChess"
+        "conditionType": "AutoChessEquipChess",
+        "unlockDesc": "累计获得任意装备50个解锁"
       },
       "band_pudd": {
         "bandId": "band_pudd",
         "bandName": "布丁",
         "bandIconId": "icon_pudd",
-        "unlockDesc": "AutoChessEquipChess"
+        "conditionType": "AutoChessEquipChess",
+        "unlockDesc": "累计获得任意装备100个解锁"
       },
       "band_closeout": {
         "bandId": "band_closeout",
         "bandName": "拜松",
         "bandIconId": "icon_bison",
-        "unlockDesc": "AutoChessShopUpCnt"
+        "conditionType": "AutoChessShopUpCnt",
+        "unlockDesc": "累计升级调度中心30次解锁"
       },
       "band_pith": {
         "bandId": "band_pith",
         "bandName": "Pith",
         "bandIconId": "icon_pith",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含任意【调和】干员解锁"
       },
       "band_limit": {
         "bandId": "band_limit",
         "bandName": "坚雷",
         "bandIconId": "icon_durnar",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含任意3名【助力】干员解锁"
       },
       "band_bonus": {
         "bandId": "band_bonus",
         "bandName": "复奏",
         "bandIconId": "icon_liesel",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含任意2名【奇迹】干员解锁"
       },
       "band_yan2": {
         "bandId": "band_yan2",
         "bandName": "望",
         "bandIconId": "icon_wang",
-        "unlockDesc": "AutoChessGainChessInBondTotal"
+        "conditionType": "AutoChessGainChessInBondTotal",
+        "unlockDesc": "累计获得50名【炎】干员解锁"
       },
       "band_yan": {
         "bandId": "band_yan",
         "bandName": "杜遥夜",
         "bandIconId": "icon_duyaoy",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【炎】干员解锁"
       },
       "band_sargon": {
         "bandId": "band_sargon",
         "bandName": "娜仁图亚",
         "bandIconId": "icon_narant",
-        "unlockDesc": "AutoChessGainChessInBondTotal"
+        "conditionType": "AutoChessGainChessInBondTotal",
+        "unlockDesc": "累计获得50名【萨尔贡】干员解锁"
       },
       "band_pepe": {
         "bandId": "band_pepe",
         "bandName": "佩佩",
         "bandIconId": "icon_pepe",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【萨尔贡】干员解锁"
       },
       "band_victoria": {
         "bandId": "band_victoria",
         "bandName": "洛洛",
         "bandIconId": "icon_rockr",
-        "unlockDesc": "AutoChessBondEffectCount"
+        "conditionType": "AutoChessBondEffectCount",
+        "unlockDesc": "多场模拟中【维多利亚】盟约累计200层解锁"
       },
       "band_harold": {
         "bandId": "band_harold",
         "bandName": "哈洛德",
         "bandIconId": "icon_harold",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【维多利亚】干员解锁"
       },
       "band_egir": {
         "bandId": "band_egir",
         "bandName": "歌蕾蒂娅",
         "bandIconId": "icon_glady",
-        "unlockDesc": "AutoChessBondEffectCount"
+        "conditionType": "AutoChessBondEffectCount",
+        "unlockDesc": "多场模拟中【阿戈尔】盟约累计200层解锁"
       },
       "band_clementia": {
         "bandId": "band_clementia",
         "bandName": "克莱门莎",
         "bandIconId": "icon_clementia",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含5名【阿戈尔】干员解锁"
       },
       "band_kazimier": {
         "bandId": "band_kazimier",
         "bandName": "焰尾",
         "bandIconId": "icon_flamtl",
-        "unlockDesc": "AutoChessGainChessInBondTotal"
+        "conditionType": "AutoChessGainChessInBondTotal",
+        "unlockDesc": "累计获得50名【卡西米尔】干员解锁"
       },
       "band_mlynar": {
         "bandId": "band_mlynar",
         "bandName": "玛恩纳",
         "bandIconId": "icon_mlynar",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【卡西米尔】干员解锁"
       },
       "band_kjerag2": {
         "bandId": "band_kjerag2",
         "bandName": "耶拉",
         "bandIconId": "icon_kjera",
-        "unlockDesc": "AutoChessGainChessInBondTotal"
+        "conditionType": "AutoChessGainChessInBondTotal",
+        "unlockDesc": "累计获得50名【谢拉格】干员解锁"
       },
       "band_kjerag": {
         "bandId": "band_kjerag",
         "bandName": "休露丝",
         "bandIconId": "icon_sciurus",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【谢拉格】干员解锁"
       },
       "band_siracusa": {
         "bandId": "band_siracusa",
         "bandName": "裁度",
         "bandIconId": "icon_talr",
-        "unlockDesc": "AutoChessGainChessInBondTotal"
+        "conditionType": "AutoChessGainChessInBondTotal",
+        "unlockDesc": "累计获得50名【叙拉古】干员解锁"
       },
       "band_bond": {
         "bandId": "band_bond",
         "bandName": "贾维",
         "bandIconId": "icon_chiave",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【叙拉古】干员解锁"
       },
       "band_lethania": {
         "bandId": "band_lethania",
         "bandName": "车尔尼",
         "bandIconId": "icon_pianst",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【莱塔尼亚】干员解锁"
       },
       "band_ursus": {
         "bandId": "band_ursus",
         "bandName": "怒潮凛冬",
         "bandIconId": "icon_headb2",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【乌萨斯】干员解锁"
       },
       "band_iberia": {
         "bandId": "band_iberia",
         "bandName": "引星棘刺",
         "bandIconId": "icon_thorn2",
-        "unlockDesc": "AutoChessSettleCharChess"
+        "conditionType": "AutoChessSettleCharChess",
+        "unlockDesc": "通关时的结算阵容中，包含6名【伊比利亚】干员解锁"
       }
     },
     "cultivateEffectList": [
@@ -560519,6 +561502,28 @@
       "titleType": "COMMON",
       "coinType": "COMMON",
       "coinBackColor": "beba5b"
+    },
+    "act47sre": {
+      "isMissionBgCustomType": false,
+      "bigRewardType": "ILLUST_CHAR_REWARD",
+      "bigRewardParamList": [
+        "char_4213_skybx",
+        "通关UR-4后可招募此干员",
+        "f1b431",
+        "-65,-23"
+      ],
+      "isMissionListCommonType": true,
+      "isMissionItemCommonType": false,
+      "missionItemMainColor": null,
+      "isMissionItemCompleteUseMainColor": false,
+      "missionItemCompleteColor": null,
+      "isMissionRewardItemCommonType": true,
+      "isClaimAllBtnCommonType": false,
+      "claimAllBtnMainColor": null,
+      "claimAllBtnTips": null,
+      "titleType": "COMMON",
+      "coinType": "COMMON",
+      "coinBackColor": "dead43"
     },
     "act46sre": {
       "isMissionBgCustomType": false,

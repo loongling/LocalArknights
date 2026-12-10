@@ -64,6 +64,7 @@ public class ArknightsApplication {
     public static JSONObject normalGachaData;
     public static JSONObject uniequipTable;
     public static JSONObject charPatchTable;   // char_patch_table.json（阿米娅三套模板）
+    public static JSONObject retroTable;        // retro_table.json（复刻区块/情报道具）
     public static JSONObject mailTable;        // data/mail/mail_table.json（本地邮件定义）
     public static JSONObject skinGoodList;
     public static JSONObject skinTable;        // 仅 charSkins 表（历史用法）
@@ -230,9 +231,17 @@ public class ArknightsApplication {
                  "VOUCHER_ELITE_II_5", "VOUCHER_ELITE_II_4", "VOUCHER_ELITE_II_6", "RENAMING_CARD", "AP_SUPPLY" -> 5;
             case "DIAMOND" -> 6;
             case "CHAR" -> 7;
+            case "CLASSIC_SHD" -> 4;      // 中坚信物（与资质凭证同类）
             case "MCARD_VOUCHER" -> 8;
+            case "VOUCHER_CGACHA", "VOUCHER_MGACHA", "LIMITED_TKT_GACHA_10" -> 3;   // 寻访券类
+            case "EXTERMINATION_AGENT", "VOUCHER_SKIN", "VOUCHER_FULL_POTENTIAL" -> 5; // 消耗品/券
+            case "ITEM_PACK" -> 2;                                                      // 材料盒按材料入账
             case "HOME_THEME", "HOME_BACKGROUND", "PLAYER_AVATAR"-> 9;
             case "DIAMOND_SHD" -> 10;
+            case "FURN" -> 11;          // 家具
+            case "CHAR_SKIN" -> 12;      // 时装
+            case "EMOTICON_SET" -> 13;   // 表情
+            case "NAME_CARD_SKIN" -> 14; // 名片皮肤
             default -> -1;
         };
     }
@@ -603,6 +612,7 @@ public class ArknightsApplication {
         campaignRewards = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/battle/campaignRewards.json").getJSONObject("equipDict");
         uniequipTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/uniequip_table.json").getJSONObject("equipDict");
         charPatchTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/char_patch_table.json");
+        retroTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/retro_table.json");
         com.hypergryph.arknights.core.voucher.VoucherTable.load();
         mailTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/mail/mail_table.json");
         skinGoodList = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/shop/SkinGoodList.json");
@@ -647,6 +657,7 @@ public class ArknightsApplication {
         normalGachaData = new JSONObject();
         uniequipTable = new JSONObject();
         charPatchTable = new JSONObject();
+        retroTable = new JSONObject();
         skinGoodList = new JSONObject();
         skinTable = new JSONObject();
         charwordTable = new JSONObject();

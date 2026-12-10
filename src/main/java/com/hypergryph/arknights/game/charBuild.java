@@ -42,6 +42,8 @@ public class charBuild {
         if (checkAccount(secret)) {
             Long uid = ((Account)Accounts.get(0)).getUid();
             JSONObject UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(UserSyncData);
             JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstId));
             String charid = chars.getString("charId");
             int evolvePhase = chars.getIntValue("evolvePhase");
@@ -382,6 +384,8 @@ public class charBuild {
             modified.put("status", status);
             modified.put("inventory", inventory);
             playerDataDelta.put("deleted", new JSONObject(true));
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(UserSyncData, modified, missionSnap);
             playerDataDelta.put("modified", modified);
             result.put("playerDataDelta", playerDataDelta);
             result.put("result", 0);
@@ -391,6 +395,31 @@ public class charBuild {
             createError(secret, response);
         }
         return null;
+    }
+
+    /** 技能可达到的最高等级：基础 1 级 + allSkillLvlup 档数 */
+    static int maxSkillLevel(JSONArray allSkillLvlup) {
+        return 1 + (allSkillLvlup == null ? 0 : allSkillLvlup.size());
+    }
+
+    /** 只能一级一级升，且不能超过上限 */
+    static boolean canUpgradeSkill(int currentLevel, int targetLevel, JSONArray allSkillLvlup) {
+        return targetLevel == currentLevel + 1 && targetLevel <= maxSkillLevel(allSkillLvlup);
+    }
+
+    /**
+     * 取该干员「当前生效」的技能专精消耗表：升变阿米娅等带 currentTmpl 的干员
+     * 要读模板节点（processArray.activeCharData），没有模板数据时回退到原始定义。
+     */
+    static JSONArray skillLvlupTable(JSONObject tchar, String charId) {
+        JSONObject active = com.hypergryph.arknights.core.work.processArray.activeCharData(tchar);
+        JSONArray fromTmpl = active == null ? null : active.getJSONArray("allSkillLvlup");
+        if (fromTmpl != null && !fromTmpl.isEmpty()) {
+            return fromTmpl;
+        }
+        JSONObject cfg = ArknightsApplication.characterJson == null ? null
+                : ArknightsApplication.characterJson.getJSONObject(charId);
+        return cfg == null ? null : cfg.getJSONArray("allSkillLvlup");
     }
 
     @PostMapping(
@@ -423,18 +452,39 @@ public class charBuild {
                 JSONObject inventory = new JSONObject(true);
                 JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstId));
                 String charid = chars.getString("charId");
-                JSONArray allSkillLvlup = ArknightsApplication.characterJson.getJSONObject(String.valueOf(charid)).getJSONArray("allSkillLvlup");
-
-                for(int i = 0; i < allSkillLvlup.size(); ++i) {
-                    if (targetLevel - 2 == i) {
-                        JSONArray lvlUpCost = allSkillLvlup.getJSONObject(i).getJSONArray("lvlUpCost");
-
-                        for(int l = 0; l < lvlUpCost.size(); ++l) {
-                            String itemid = lvlUpCost.getJSONObject(l).getString("id");
-                            int count = lvlUpCost.getJSONObject(l).getIntValue("count");
-                            UserSyncData.getJSONObject("inventory").put(itemid, UserSyncData.getJSONObject("inventory").getIntValue(itemid) - count);
-                            inventory.put(itemid, UserSyncData.getJSONObject("inventory").getIntValue(itemid));
+                // 升变阿米娅等带 currentTmpl 的干员要读模板的专精消耗表
+                JSONArray allSkillLvlup = skillLvlupTable(chars, charid);
+                int currentSkillLevel = chars.getIntValue("mainSkillLvl");
+                if (currentSkillLevel <= 0) {
+                    currentSkillLevel = 1;
+                }
+                if (!canUpgradeSkill(currentSkillLevel, targetLevel, allSkillLvlup)) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "技能专精只能逐级提升，当前 " + currentSkillLevel
+                            + " → 目标 " + targetLevel + "，上限 " + maxSkillLevel(allSkillLvlup));
+                    return bad;
+                }
+                JSONArray costList = allSkillLvlup.getJSONObject(targetLevel - 2).getJSONArray("lvlUpCost");
+                // 先整体校验材料，避免扣一半就报错
+                if (costList != null) {
+                    JSONObject inv = UserSyncData.getJSONObject("inventory");
+                    for (int l = 0; l < costList.size(); l++) {
+                        String itemid = costList.getJSONObject(l).getString("id");
+                        int need = costList.getJSONObject(l).getIntValue("count");
+                        if (inv.getIntValue(itemid) < need) {
+                            JSONObject bad = new JSONObject(true);
+                            bad.put("result", 1);
+                            bad.put("error", "材料不足: " + itemid + " 需要 " + need
+                                    + " 现有 " + inv.getIntValue(itemid));
+                            return bad;
                         }
+                    }
+                    for (int l = 0; l < costList.size(); l++) {
+                        String itemid = costList.getJSONObject(l).getString("id");
+                        int count = costList.getJSONObject(l).getIntValue("count");
+                        inv.put(itemid, inv.getIntValue(itemid) - count);
+                        inventory.put(itemid, inv.getIntValue(itemid));
                     }
                 }
 
@@ -708,6 +758,65 @@ public class charBuild {
         }
     }
 
+
+    /** 特训券星级：VOUCHER_ELITE_II_6 / VOUCHER_LEVELMAX_5 … → 6 / 5；非券或解析失败 -1 */
+    static int voucherRarity(String itemType) {
+        if (itemType == null) {
+            return -1;
+        }
+        int i = itemType.lastIndexOf('_');
+        if (i < 0 || i + 1 >= itemType.length()) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(itemType.substring(i + 1));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /** 精二直升券使用后应达到的精英阶段：至少精英二，封顶该干员的最高阶段 */
+    static int destPhaseForEliteVoucher(int curPhase, int maxPhase) {
+        int cap = Math.max(0, maxPhase);
+        return Math.min(cap, 2);
+    }
+
+    /** 查 itemId 的 itemType（item_table 缺失时返回 null） */
+    private static String itemTypeOf(String itemId) {
+        if (itemId == null || ArknightsApplication.itemTable == null) {
+            return null;
+        }
+        JSONObject meta = ArknightsApplication.itemTable.getJSONObject(itemId);
+        return meta == null ? null : meta.getString("itemType");
+    }
+
+    /** 校验特训券：类型前缀 + 星级必须匹配干员 */
+    private static String checkTrainingVoucher(String itemId, String needPrefix, JSONObject tchar) {
+        String itemType = itemTypeOf(itemId);
+        if (itemType == null || !itemType.startsWith(needPrefix)) {
+            return "道具类型不对（需要 " + needPrefix + "*）：" + itemId + " -> " + itemType;
+        }
+        int voucherRarity = voucherRarity(itemType);
+        String charId = tchar.getString("charId");
+        JSONObject cfg = ArknightsApplication.characterJson == null ? null
+                : ArknightsApplication.characterJson.getJSONObject(charId);
+        int charRarity = 0;
+        if (cfg != null) {
+            String r = cfg.getString("rarity");
+            int idx = r == null ? -1 : r.lastIndexOf('_');
+            if (idx > 0) {
+                try {
+                    charRarity = Integer.parseInt(r.substring(idx + 1));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
+        if (voucherRarity > 0 && charRarity > 0 && voucherRarity != charRarity) {
+            return "券星级与干员不符：券 " + voucherRarity + "★ / 干员 " + charRarity + "★";
+        }
+        return null;
+    }
+
     @PostMapping(
             value = {"/evolveCharUseItem"},
             produces = {"application/json;charset=UTF-8"}
@@ -744,10 +853,11 @@ public class charBuild {
             return result;
         }
 
-        JSONObject consumableDelta = spendConsumable(UserSyncData, itemId, instId);
-        if (consumableDelta == null) {
+        // 必须是精二直升券，且星级与干员匹配（原先任何消耗品都能触发升阶）
+        String voucherErr = checkTrainingVoucher(itemId, "VOUCHER_ELITE_II", tchar);
+        if (voucherErr != null) {
             result.put("result", 1);
-            result.put("error", "没有这件特训装置: " + itemId + " / instId=" + instId);
+            result.put("error", voucherErr);
             return result;
         }
 
@@ -763,7 +873,14 @@ public class charBuild {
             result.put("error", charId + " 已经到最高精英阶段（精" + maxPhase + "），不能用精二直升凭证");
             return result;
         }
-        int destPhase = Math.min(maxPhase, curPhase + 1);
+        JSONObject consumableDelta = spendConsumable(UserSyncData, itemId, instId);
+        if (consumableDelta == null) {
+            result.put("result", 1);
+            result.put("error", "没有这件特训装置: " + itemId + " / instId=" + instId);
+            return result;
+        }
+        // 精二直升：一张券直接到精英二（而非只 +1 阶）
+        int destPhase = destPhaseForEliteVoucher(curPhase, maxPhase);
         // 按 skin_table 选有效默认皮肤（自购服装保留），再解锁技能/模组槽
         com.hypergryph.arknights.core.work.processArray.applyEvolveSkin(tchar, charId, destPhase);
         com.hypergryph.arknights.core.work.processArray.unlockSkillsForPhase(tchar, charId, destPhase);
@@ -829,6 +946,14 @@ public class charBuild {
         if (tchar == null) {
             result.put("result", 1);
             result.put("error", "没有这个干员: " + charInstId);
+            return result;
+        }
+
+        // 必须是等级特训券且星级匹配（原先任意消耗品都能顶到满级）
+        String lvErr = checkTrainingVoucher(itemId, "VOUCHER_LEVELMAX", tchar);
+        if (lvErr != null) {
+            result.put("result", 1);
+            result.put("error", lvErr);
             return result;
         }
 
@@ -1458,31 +1583,23 @@ public class charBuild {
                 story.put("startTimes", 0);
                 story.put("state", 0);
                 JSONObject addon = UserSyncData.getJSONObject("troop").getJSONObject("addon");
-                JSONObject char_data = new JSONObject(true);
                 JSONObject result;
-                if (!UserSyncData.getJSONObject("troop").getJSONObject("addon").containsKey(charId)) {
-                    result = new JSONObject(true);
-                    result.put(stageId, story);
-                    char_data.put("stage", result);
-                    UserSyncData.getJSONObject("troop").getJSONObject("addon").put(charId, char_data);
-                    UserSyncData.getJSONObject("troop").put("addon", addon);
+                // 只补齐缺失节点，不能重建 char 节点 —— 原来三个分支都用只含 stage 的
+                // 新对象 put 回去，会把已解锁的密录（story）整个冲掉
+                JSONObject charNode = addon.getJSONObject(charId);
+                if (charNode == null) {
+                    charNode = new JSONObject(true);
+                    addon.put(charId, charNode);
                 }
-
-                if (!UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId).containsKey("stage")) {
-                    result = new JSONObject(true);
-                    result.put(stageId, story);
-                    char_data.put("stage", result);
-                    UserSyncData.getJSONObject("troop").getJSONObject("addon").put(charId, char_data);
-                    UserSyncData.getJSONObject("troop").put("addon", addon);
+                JSONObject stageNode = charNode.getJSONObject("stage");
+                if (stageNode == null) {
+                    stageNode = new JSONObject(true);
+                    charNode.put("stage", stageNode);
                 }
-
-                if (!UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId).getJSONObject("stage").containsKey(stageId)) {
-                    result = new JSONObject(true);
-                    result.put(stageId, story);
-                    char_data.put("stage", result);
-                    UserSyncData.getJSONObject("troop").getJSONObject("addon").put(charId, char_data);
-                    UserSyncData.getJSONObject("troop").put("addon", addon);
+                if (!stageNode.containsKey(stageId)) {
+                    stageNode.put(stageId, story);
                 }
+                UserSyncData.getJSONObject("troop").put("addon", addon);
 
                 if (UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId).getJSONObject("stage").getJSONObject(stageId).getIntValue("state") != 3) {
                     UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId).getJSONObject("stage").getJSONObject(stageId).put("state", 1);
@@ -1557,6 +1674,9 @@ public class charBuild {
                     troop.put(charId, UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId));
                     modified.put("addon", troop);
                     playerDataDelta.put("troop", modified);
+                    playerDataDelta.put("deleted", new JSONObject(true));
+                    // 失败也要落库：原来直接 return，悖论模拟的失败进度会丢
+                    userDao.setUserData(uid, UserSyncData);
                     result.put("modified", playerDataDelta);
                     diamondShard.put("playerDataDelta", result);
                     diamondShard.put("firstRewards", firstRewards);
@@ -1571,6 +1691,7 @@ public class charBuild {
                     troop.put(charId, UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId));
                     modified.put("addon", troop);
                     playerDataDelta.put("troop", modified);
+                    playerDataDelta.put("deleted", new JSONObject(true));
                     result.put("modified", playerDataDelta);
                     diamondShard.put("playerDataDelta", result);
                     diamondShard.put("firstRewards", firstRewards);
@@ -1595,7 +1716,13 @@ public class charBuild {
                     addon.put(charId, UserSyncData.getJSONObject("troop").getJSONObject("addon").getJSONObject(charId));
                     troop.put("addon", addon);
                     modified.put("troop", troop);
+                    // 首通 200 合成玉要实时下发给客户端（原来只改了存档，modified 里没有 status）
+                    JSONObject statusDelta = new JSONObject(true);
+                    statusDelta.put("diamondShard",
+                            UserSyncData.getJSONObject("status").getIntValue("diamondShard"));
+                    modified.put("status", statusDelta);
                     playerDataDelta.put("modified", modified);
+                    playerDataDelta.put("deleted", new JSONObject(true));
                     result.put("playerDataDelta", playerDataDelta);
                     result.put("firstRewards", firstRewards);
                     result.put("result", 0);

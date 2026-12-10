@@ -47,8 +47,18 @@ public class api {
     @GetMapping("/game/get_latest")
     public Map<String, Object> getLatestGameInfo(@RequestParam Map<String, String> params) {
         logger.info("请求最新游戏信息: /api/game/get_latest");
-        String platform = params.get("platform");
-        String clientVersion = ArknightsApplication.serverConfig.getJSONObject("version").getJSONObject(platform).getString("clientVersion");
+        String platform = params == null ? null : params.get("platform");
+        // platform 缺省或未知时回落到 android，避免 getJSONObject(null/未知) 触发 500
+        JSONObject versionCfg = ArknightsApplication.serverConfig.getJSONObject("version");
+        if (versionCfg == null) {
+            versionCfg = new JSONObject();
+        }
+        JSONObject platCfg = platform == null || platform.isEmpty() ? null : versionCfg.getJSONObject(platform);
+        if (platCfg == null) {
+            platCfg = versionCfg.getJSONObject("android");
+        }
+        String clientVersion = platCfg == null ? "" : platCfg.getString("clientVersion");
+        ArknightsApplication.LOGGER.debug("[get_latest] platform={} clientVersion={}", platform, clientVersion);
         String funcVer = ArknightsApplication.serverConfig.getString("clientFuncVer");
         String file_path = ArknightsApplication.serverConfig.getString("file_path");
 

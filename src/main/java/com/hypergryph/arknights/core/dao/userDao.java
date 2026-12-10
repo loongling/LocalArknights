@@ -153,4 +153,120 @@ public class userDao {
         String sql = "\nSET NAMES utf8mb4;\nSET FOREIGN_KEY_CHECKS = 0;\nDROP TABLE IF EXISTS `account`;\nCREATE TABLE `account` (\n\t`uid` INT NOT NULL AUTO_INCREMENT,\n\t`phone` VARCHAR ( 255 ) CHARACTER \n\tSET utf8mb4 COLLATE utf8mb4_bin NULL DEFAULT NULL,\n\t`password` VARCHAR ( 255 ) CHARACTER \n\tSET utf8mb4 COLLATE utf8mb4_bin NULL DEFAULT NULL,\n\t`secret` VARCHAR ( 255 ) CHARACTER \n\tSET utf8mb4 COLLATE utf8mb4_bin NULL DEFAULT NULL,\n\t`user` json NULL,\n\t`mails` json NULL,\n\t`assistCharList` json NULL,\n\t`friend` json NULL,\n\t`ban` INT NULL DEFAULT NULL,\n\tPRIMARY KEY USING BTREE ( `uid` ) \n) ENGINE = INNODB AUTO_INCREMENT = 3 CHARACTER \nSET = utf8mb4 COLLATE = utf8mb4_bin ROW_FORMAT = Dynamic;\nSET FOREIGN_KEY_CHECKS = 1;\nALTER TABLE account AUTO_INCREMENT = 10000000;";
         return ArknightsApplication.jdbcTemplate.update(sql);
     }
+
+    /**
+     * 多模式玩家搜索（客户端「添加好友」搜索框）。
+     * <p>
+     * 客户端的搜索请求体是 {@code {"param":{"nickName":"…","nickNumber":"…"},"type":0,…}}，
+     * 用户可能输入：
+     * <ul>
+     *   <li>数字 UID：{@code 10000001}、{@code ID:10000001}、{@code UID:10000001}</li>
+     *   <li>完整标签：{@code 夢#0919}（兼容全角 ＃）</li>
+     *   <li>单独编号：{@code 0919}</li>
+     *   <li>昵称 + 编号两个输入框</li>
+     * </ul>
+     * 原实现只做 {@code user -> '$.status.nickName' LIKE ?}：既匹配不到 UID，也拆不开「昵称#编号」，
+     * 而且 {@code ->} 返回带双引号的 JSON 串并按 utf8mb4_bin 区分大小写。
+     * 这里统一改用 {@code ->>} 解包、LOWER() 不区分大小写、转义 % 与 _，
+     * 并**在 Java 内存里排序**（大 JSON 字段上做 ORDER BY 会撞 MySQL 默认 256KB sort_buffer）。
+     */
+    public static List<SearchUidList> searchPlayersSmart(String nickName, String nickNumber) {
+        String name = nickName == null ? "" : nickName.trim();
+        String number = nickNumber == null ? "" : nickNumber.trim();
+        String sel = "SELECT uid as uid, user ->> '$.status.level' as level FROM account ";
+        String notEmpty = " AND user ->> '$.status.nickName' IS NOT NULL AND user ->> '$.status.nickName' <> '' ";
+        List<SearchUidList> rows = null;
+
+        // 1) 数字 UID（兼容 ID:/UID: 前缀）
+        String uidText = name.replaceFirst("(?i)^(id|uid)\\s*[:：]\\s*", "");
+        if (uidText.matches("\\d{4,12}")) {
+            try {
+                long uid = Long.parseLong(uidText);
+                rows = ArknightsApplication.jdbcTemplate.query(
+                        sel + "WHERE uid = ? " + notEmpty,
+                        new Object[]{uid}, new BeanPropertyRowMapper<>(SearchUidList.class));
+            } catch (NumberFormatException ignored) {
+            }
+            if (rows != null && !rows.isEmpty()) {
+                return sortByIdLevel(rows);
+            }
+        }
+
+        // 2) 昵称#编号（半角 # 或全角 ＃）
+        String tagName = null;
+        String tagNumber = null;
+        String combined = name.replace('＃', '#');
+        int hash = combined.lastIndexOf('#');
+        if (hash > 0 && hash < combined.length() - 1) {
+            tagName = combined.substring(0, hash).trim();
+            tagNumber = combined.substring(hash + 1).trim();
+        }
+
+        String sql;
+        Object[] params;
+        if (tagName != null && !tagName.isEmpty() && tagNumber.matches("\\d{1,6}")) {
+            // 昵称精确 + 编号精确
+            sql = sel + "WHERE LOWER(user ->> '$.status.nickName') = LOWER(?) "
+                    + "AND user ->> '$.status.nickNumber' = ? " + notEmpty;
+            params = new Object[]{tagName, tagNumber};
+            rows = ArknightsApplication.jdbcTemplate.query(sql, params,
+                    new BeanPropertyRowMapper<>(SearchUidList.class));
+            if (rows != null && !rows.isEmpty()) {
+                return sortByIdLevel(rows);
+            }
+        }
+
+        // 3) 单独编号（4 位数字，且昵称框为空或也是数字编号）
+        if (number.isEmpty() && name.matches("\\d{4,6}") && !name.matches("\\d{7,}")) {
+            number = name;
+            name = "";
+        }
+        if (name.isEmpty() && number.matches("\\d{1,6}")) {
+            sql = sel + "WHERE user ->> '$.status.nickNumber' = ? " + notEmpty;
+            rows = ArknightsApplication.jdbcTemplate.query(sql, new Object[]{number},
+                    new BeanPropertyRowMapper<>(SearchUidList.class));
+            if (rows != null && !rows.isEmpty()) {
+                return sortByIdLevel(rows);
+            }
+        }
+
+        // 4) 昵称模糊（不区分大小写）+ 可选编号模糊
+        String likeName = "%" + escapeLike(name) + "%";
+        if (number.isEmpty()) {
+            sql = sel + "WHERE LOWER(user ->> '$.status.nickName') LIKE LOWER(?) " + notEmpty;
+            params = new Object[]{likeName};
+        } else {
+            sql = sel + "WHERE LOWER(user ->> '$.status.nickName') LIKE LOWER(?) "
+                    + "AND user ->> '$.status.nickNumber' LIKE ? " + notEmpty;
+            params = new Object[]{likeName, "%" + escapeLike(number) + "%"};
+        }
+        rows = ArknightsApplication.jdbcTemplate.query(sql, params,
+                new BeanPropertyRowMapper<>(SearchUidList.class));
+        return sortByIdLevel(rows);
+    }
+
+    /** 转义 LIKE 通配符，避免用户输入 % / _ 把全表捞出来 */
+    private static String escapeLike(String v) {
+        if (v == null) {
+            return "";
+        }
+        return v.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    /** 内存排序：等级降序、uid 升序（不在 SQL 层排序，避开大 JSON 字段的 sort_buffer 限制） */
+    private static List<SearchUidList> sortByIdLevel(List<SearchUidList> rows) {
+        if (rows == null) {
+            return new java.util.ArrayList<>();
+        }
+        List<SearchUidList> out = new java.util.ArrayList<>(rows);
+        out.sort((a, b) -> {
+            int cmp = Long.compare(b.getLevel(), a.getLevel());
+            if (cmp != 0) {
+                return cmp;
+            }
+            return Long.compare(a.getUid(), b.getUid());
+        });
+        return out;
+    }
+
 }

@@ -54,13 +54,8 @@ public final class NameCardBuilder {
         skin.put("state", new JSONObject(true));
         skin.put("tmpl", new JSONObject(true));
 
-        JSONObject medalBoard = social == null ? null : social.getJSONObject("medalBoard");
-        if (medalBoard == null) {
-            medalBoard = new JSONObject(true);
-            medalBoard.put("type", "EMPTY");
-            medalBoard.put("custom", null);
-            medalBoard.put("template", null);
-        }
+        JSONObject medalBoard = buildFriendMedalBoard(
+                social == null ? null : social.getJSONObject("medalBoard"));
 
         JSONObject avatar = null;
         try {
@@ -316,4 +311,67 @@ public final class NameCardBuilder {
         }
         return out;
     }
+
+    /**
+     * 个人存档的 medalBoard（custom/template 是字符串索引）→ 好友名片要求的对象结构。
+     * <ul>
+     *   <li>CUSTOM   → {@code custom = {layout: [...]}}</li>
+     *   <li>TEMPLATE → {@code template = {groupId, medalList}}</li>
+     * </ul>
+     * 存档里本来就是对象时原样透传；解析失败一律回落 EMPTY，避免客户端卡在非法结构上。
+     */
+    public static JSONObject buildFriendMedalBoard(JSONObject playerMedalBoard) {
+        JSONObject out = new JSONObject(true);
+        if (playerMedalBoard == null || playerMedalBoard.isEmpty()) {
+            out.put("type", "EMPTY");
+            out.put("custom", null);
+            out.put("template", null);
+            return out;
+        }
+        String type = playerMedalBoard.getString("type");
+        out.put("type", type == null ? "EMPTY" : type);
+        Object custom = playerMedalBoard.get("custom");
+        Object template = playerMedalBoard.get("template");
+
+        if ("CUSTOM".equals(type)) {
+            JSONObject customObj = new JSONObject(true);
+            JSONArray layout = new JSONArray();
+            if (custom instanceof JSONArray) {
+                layout = (JSONArray) custom;
+            } else if (custom instanceof JSONObject) {
+                JSONArray inner = ((JSONObject) custom).getJSONArray("layout");
+                layout = inner == null ? new JSONArray() : inner;
+            } else if (custom instanceof String && !((String) custom).trim().isEmpty()) {
+                // 字符串索引：按字符拆成位置数组，索引字符本身作为槽位内容
+                String idx = ((String) custom).trim();
+                for (int i = 0; i < idx.length(); i++) {
+                    layout.add(String.valueOf(idx.charAt(i)));
+                }
+            }
+            customObj.put("layout", layout);
+            out.put("custom", customObj);
+            out.put("template", null);
+        } else if ("TEMPLATE".equals(type)) {
+            JSONObject tmplObj = new JSONObject(true);
+            String groupId = null;
+            JSONArray medalList = new JSONArray();
+            if (template instanceof JSONObject) {
+                groupId = ((JSONObject) template).getString("groupId");
+                JSONArray inner = ((JSONObject) template).getJSONArray("medalList");
+                medalList = inner == null ? new JSONArray() : inner;
+            } else if (template instanceof String) {
+                groupId = ((String) template).trim();
+            }
+            tmplObj.put("groupId", groupId == null ? "" : groupId);
+            tmplObj.put("medalList", medalList);
+            out.put("template", tmplObj);
+            out.put("custom", null);
+        } else {
+            out.put("type", "EMPTY");
+            out.put("custom", null);
+            out.put("template", null);
+        }
+        return out;
+    }
+
 }

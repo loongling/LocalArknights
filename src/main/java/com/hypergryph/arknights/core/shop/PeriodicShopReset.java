@@ -10,6 +10,9 @@ import java.util.TimeZone;
 public final class PeriodicShopReset {
 
     private static final int RESET_HOUR = 4;
+    /** 官服口径：所有周期重置按北京时间 04:00 切日/周/月（原来用 JVM 默认时区，
+     *  服务器跑 UTC 时周重置会晚 8 小时） */
+    private static final TimeZone SHANGHAI = TimeZone.getTimeZone("Asia/Shanghai");
 
     private PeriodicShopReset() {
     }
@@ -25,7 +28,7 @@ public final class PeriodicShopReset {
     }
 
     public static long weekIndex(long epochSecond) {
-        TimeZone tz = TimeZone.getDefault();
+        TimeZone tz = SHANGHAI;
         Calendar c = calendar(shiftByResetHour(epochSecond), tz);
         c.set(Calendar.HOUR_OF_DAY, 0);
         c.set(Calendar.MINUTE, 0);
@@ -38,7 +41,7 @@ public final class PeriodicShopReset {
     }
 
     public static long monthIndex(long epochSecond) {
-        Calendar c = calendar(shiftByResetHour(epochSecond), TimeZone.getDefault());
+        Calendar c = calendar(shiftByResetHour(epochSecond), SHANGHAI);
         return (long) c.get(Calendar.YEAR) * 100L + (c.get(Calendar.MONTH) + 1);
     }
 
@@ -47,7 +50,7 @@ public final class PeriodicShopReset {
     }
 
     public static long secondsToNextMonthlyReset(long epochSecond) {
-        TimeZone tz = TimeZone.getDefault();
+        TimeZone tz = SHANGHAI;
         Calendar c = calendar(shiftByResetHour(epochSecond), tz);
         c.set(Calendar.DAY_OF_MONTH, 1);
         c.set(Calendar.HOUR_OF_DAY, 0);

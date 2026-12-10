@@ -130,6 +130,8 @@ public class openServerV3 {
         }
         Account account = accounts.get(0);
         JSONObject userData = JSONObject.parseObject(account.getUser());
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONObject v3 = userData.getJSONObject("openServerV3");
         if (v3 == null) {
             v3 = new JSONObject(true);
@@ -200,16 +202,19 @@ public class openServerV3 {
             }
         }
         history.set(index, 0);   // 领取后记为「已领取」
-        userDao.setUserData(account.getUid(), userData);
 
         JSONObject modified = new JSONObject(true);
+        // 实时重算任务并把 mission 增量带上（必须在落库之前）
+        com.hypergryph.arknights.core.function.MissionHelper
+                .syncAndPutDelta(userData, modified, missionSnap);
         JSONObject v3Delta = new JSONObject(true);
         JSONObject checkInDelta = new JSONObject(true);
         checkInDelta.put("history", history);
         v3Delta.put("checkIn", checkInDelta);
-        modified.put("openServerV3", v3Delta);
+        modified.put("openServerV3", v3Delta);       // 局部增量覆盖全量，语义更精确
         modified.put("inventory", userData.getJSONObject("inventory"));
         modified.put("status", userData.getJSONObject("status"));
+        userDao.setUserData(account.getUid(), userData);
         JSONObject delta = new JSONObject(true);
         delta.put("modified", modified);
         delta.put("deleted", new JSONObject(true));
@@ -237,6 +242,8 @@ public class openServerV3 {
         }
         Account account = accounts.get(0);
         JSONObject userData = JSONObject.parseObject(account.getUser());
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONObject v3 = userData.getJSONObject("openServerV3");
         if (v3 == null) {
             v3 = new JSONObject(true);
@@ -299,9 +306,10 @@ public class openServerV3 {
             grantReward(entry.getJSONObject("reward"), userData, items);
             got.add(level);
         }
-        userDao.setUserData(account.getUid(), userData);
-
         JSONObject modified = new JSONObject(true);
+        // 实时重算任务并把 mission 增量带上（必须在落库之前）
+        com.hypergryph.arknights.core.function.MissionHelper
+                .syncAndPutDelta(userData, modified, missionSnap);
         JSONObject v3Delta = new JSONObject(true);
         JSONObject missionDelta = new JSONObject(true);
         JSONObject milestoneDelta = new JSONObject(true);
@@ -309,9 +317,10 @@ public class openServerV3 {
         milestoneDelta.put("point", point);
         missionDelta.put("milestone", milestoneDelta);
         v3Delta.put("mission", missionDelta);
-        modified.put("openServerV3", v3Delta);
+        modified.put("openServerV3", v3Delta);       // 局部增量覆盖全量
         modified.put("inventory", userData.getJSONObject("inventory"));
         modified.put("status", userData.getJSONObject("status"));
+        userDao.setUserData(account.getUid(), userData);
         JSONObject delta = new JSONObject(true);
         delta.put("modified", modified);
         delta.put("deleted", new JSONObject(true));

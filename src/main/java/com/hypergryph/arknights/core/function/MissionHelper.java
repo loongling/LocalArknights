@@ -43,7 +43,65 @@ public final class MissionHelper {
             return e;
         }
         // 新服开启活动 V3 的见习任务（newguide_*）不在 mission_table，而是在 open_server_table 里
-        return openServerMission(missionId);
+        JSONObject openServer = openServerMission(missionId);
+        if (openServer != null) {
+            return openServer;
+        }
+        // SideStory / 支线故事集的活动任务（3777 条）在 activity_table.missionData
+        return activityMission(missionId);
+    }
+
+
+    private static JSONObject ACTIVITY_MISSIONS;
+    private static JSONObject ACTIVITY_GROUPS;
+
+    /** activity_table.json 的 missionData（3777 条）与 missionGroup（133 组），list → map by id */
+    private static synchronized void loadActivityTable() {
+        if (ACTIVITY_MISSIONS != null) {
+            return;
+        }
+        ACTIVITY_MISSIONS = new JSONObject(true);
+        ACTIVITY_GROUPS = new JSONObject(true);
+        String path = System.getProperty("user.dir") + "/data/excel/activity_table.json";
+        try {
+            JSONObject table = JSONObject.parseObject(
+                    new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                            java.nio.charset.StandardCharsets.UTF_8));
+            JSONArray missions = table.getJSONArray("missionData");
+            if (missions != null) {
+                for (int i = 0; i < missions.size(); i++) {
+                    JSONObject m = missions.getJSONObject(i);
+                    if (m != null && m.getString("id") != null) {
+                        ACTIVITY_MISSIONS.put(m.getString("id"), m);
+                    }
+                }
+            }
+            JSONArray groups = table.getJSONArray("missionGroup");
+            if (groups != null) {
+                for (int i = 0; i < groups.size(); i++) {
+                    JSONObject g = groups.getJSONObject(i);
+                    if (g != null && g.getString("id") != null) {
+                        ACTIVITY_GROUPS.put(g.getString("id"), g);
+                    }
+                }
+            }
+            ArknightsApplication.LOGGER.info("[MissionHelper] activity_table 索引：{} 条任务 / {} 个组",
+                    ACTIVITY_MISSIONS.size(), ACTIVITY_GROUPS.size());
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[MissionHelper] 读取 activity_table.json 失败: {}", e.toString());
+        }
+    }
+
+    /** 活动任务定义（没有则 null） */
+    public static JSONObject activityMission(String missionId) {
+        loadActivityTable();
+        return ACTIVITY_MISSIONS.getJSONObject(missionId);
+    }
+
+    /** 活动任务组定义（没有则 null） */
+    public static JSONObject activityGroup(String groupId) {
+        loadActivityTable();
+        return ACTIVITY_GROUPS.getJSONObject(groupId);
     }
 
     private static JSONObject OPEN_SERVER_V3_MISSIONS;
@@ -89,7 +147,13 @@ public final class MissionHelper {
     }
 
     public static JSONObject missionsOfType(JSONObject user, String type, boolean create) {
-        JSONObject missions = missionRoot(user).getJSONObject("missions");
+        JSONObject root = missionRoot(user);
+        JSONObject missions = root.getJSONObject("missions");
+        if (missions == null) {
+            // 空存档（新建号/被清空）时补上 missions 节点，避免调用方 NPE
+            missions = new JSONObject(true);
+            root.put("missions", missions);
+        }
         JSONObject bucket = missions.getJSONObject(type);
         if (bucket == null && create) {
             bucket = new JSONObject(true);
@@ -124,6 +188,38 @@ public final class MissionHelper {
         return stages.getJSONObject(stageId).getIntValue("state");
     }
 
+    /** 任务组节点（missionGroups.<groupId>） */
+    public static JSONObject groupNode(String groupId) {
+        if (groupId == null) {
+            return null;
+        }
+        JSONObject groups = table().getJSONObject("missionGroups");
+        JSONObject g = groups == null ? null : groups.getJSONObject(groupId);
+        if (g != null) {
+            return g;
+        }
+        // 活动任务组（133 个）在 activity_table.missionGroup
+        return activityGroup(groupId);
+    }
+
+    /** 该组内所有任务是否都已领取（state=3） */
+    public static boolean isGroupComplete(JSONObject user, String groupId) {
+        JSONObject group = groupNode(groupId);
+        if (group == null) {
+            return true;
+        }
+        JSONArray ids = group.getJSONArray("missionIds");
+        if (ids == null || ids.isEmpty()) {
+            return true;
+        }
+        for (int i = 0; i < ids.size(); i++) {
+            if (stateOf(user, ids.getString(i)) != 3) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     public static boolean isUnlocked(JSONObject user, String missionId) {
         JSONObject e = entry(missionId);
         if (e == null) {
@@ -140,7 +236,16 @@ public final class MissionHelper {
             }
         }
 
-        // 2) 关卡条件
+        // 2) 任务组前置：missionGroups.<组>.preMissionGroup 必须整组领取完
+        //    否则主线/支线会提前露出（客户端挂出幽灵红点气泡）
+        String groupId = e.getString("missionGroup");
+        JSONObject group = groupNode(groupId);
+        String preGroup = group == null ? null : group.getString("preMissionGroup");
+        if (preGroup != null && !preGroup.isEmpty() && !isGroupComplete(user, preGroup)) {
+            return false;
+        }
+
+        // 3) 关卡条件
         String cond = e.getString("unlockCondition");
         if ("StageCondition".equals(cond)) {
             JSONArray p = e.getJSONArray("unlockParam");
@@ -215,7 +320,147 @@ public final class MissionHelper {
         node.put("progress", progress);
 
         missionsOfType(user, type, true).put(missionId, node);
-        markGroup(user, missionId, 1);
+        // 不能因为「领了一条」就把整组标完成：
+        //   MAIN/SUB 需要组内全部子任务 state == 3 才置 1；
+        //   GUIDE 组的 1 只能由 confirmMissionGroup 领完阶段大奖后写入
+        syncMissionGroupFlag(user, missionId);
+    }
+
+    /**
+     * 按组内实际完成情况同步 missionGroups[groupId] 标记。
+     * 原来 setClaimed 直接 markGroup(..., 1)，会让「领完 sub_7 就把 sub_g_2 标完成」，
+     * 阶段大奖与幽灵红点问题都由此而来。
+     */
+    private static void syncMissionGroupFlag(JSONObject user, String missionId) {
+        JSONObject e = entry(missionId);
+        if (e == null) {
+            return;
+        }
+        String groupId = e.getString("missionGroup");
+        if (groupId == null || groupId.isEmpty()) {
+            return;
+        }
+        JSONObject groupDef = groupNode(groupId);
+        String groupType = groupDef == null ? null : groupDef.getString("type");
+        if ("GUIDE".equals(groupType)) {
+            return;                          // 见习阶段组：等 confirmMissionGroup
+        }
+        if (isGroupComplete(user, groupId)) {
+            JSONObject root = missionRoot(user);
+            JSONObject groups = root.getJSONObject("missionGroups");
+            if (groups == null) {
+                groups = new JSONObject(true);
+                root.put("missionGroups", groups);
+            }
+            groups.put(groupId, 1);
+        }
+    }
+
+
+    /** MAIN 组串行序号（main_k → k），用于判断「越级通关」 */
+    private static int mainOrderOf(String missionId) {
+        if (missionId == null || !missionId.startsWith("main_")) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(missionId.substring("main_".length()));
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    private static boolean progressFull(JSONObject node) {
+        if (node == null) {
+            return false;
+        }
+        JSONArray progress = node.getJSONArray("progress");
+        if (progress == null || progress.isEmpty()) {
+            return false;
+        }
+        for (int i = 0; i < progress.size(); i++) {
+            JSONObject p = progress.getJSONObject(i);
+            if (p.getIntValue("value") < p.getIntValue("target")) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 存档自愈：历史 bug 下玩家可能「领了 main_7 而 main_6 还卡在 state=2(1/1)」，
+     * 客户端外层红点会一直统计到它（幽灵「1」气泡）。这里把被越过的已完成任务补成 state=3。
+     *
+     * @return 修复的任务条数
+     */
+    public static int healStrandedMainMissions(JSONObject user) {
+        JSONObject bucket = missionsOfType(user, "MAIN", false);
+        if (bucket == null || bucket.isEmpty()) {
+            return 0;
+        }
+        int maxReached = -1;
+        for (String id : bucket.keySet()) {
+            JSONObject node = bucket.getJSONObject(id);
+            if (node != null && node.getIntValue("state") == 3) {
+                maxReached = Math.max(maxReached, mainOrderOf(id));
+            }
+        }
+        if (maxReached < 0) {
+            return 0;
+        }
+        int healed = 0;
+        for (String id : new ArrayList<>(bucket.keySet())) {
+            int order = mainOrderOf(id);
+            JSONObject node = bucket.getJSONObject(id);
+            if (node == null || order < 0 || order >= maxReached) {
+                continue;
+            }
+            if (node.getIntValue("state") == 2 && progressFull(node)) {
+                node.put("state", 3);
+                healed++;
+            }
+        }
+        if (healed > 0) {
+            ArknightsApplication.LOGGER.info("[mission] 自愈越级遗留主线任务 {} 条（max={}）",
+                    healed, maxReached);
+        }
+        return healed;
+    }
+
+    /**
+     * 修复 missionGroups 标记：MAIN/SUB 组按「组内是否全部 state==3」重算；
+     * GUIDE 组不动（它的 1 只由 confirmMissionGroup 写）。
+     *
+     * @return 被修正的组数
+     */
+    public static int repairMissionGroups(JSONObject user) {
+        JSONObject root = missionRoot(user);
+        JSONObject groups = root.getJSONObject("missionGroups");
+        if (groups == null) {
+            return 0;
+        }
+        JSONObject tableGroups = table().getJSONObject("missionGroups");
+        if (tableGroups == null) {
+            return 0;
+        }
+        int fixed = 0;
+        for (String groupId : new ArrayList<>(tableGroups.keySet())) {
+            JSONObject def = tableGroups.getJSONObject(groupId);
+            String groupType = def == null ? null : def.getString("type");
+            if ("GUIDE".equals(groupType)) {
+                continue;
+            }
+            boolean complete = isGroupComplete(user, groupId);
+            int flag = groups.getIntValue(groupId);
+            int want = complete ? 1 : 0;
+            if (flag != want) {
+                groups.put(groupId, want);
+                fixed++;
+            }
+        }
+        if (fixed > 0) {
+            ArknightsApplication.LOGGER.info("[mission] 修复任务组标记 {} 个", fixed);
+        }
+        return fixed;
     }
 
     public static int repairClaimedMissions(JSONObject user) {
@@ -517,6 +762,38 @@ public final class MissionHelper {
         return items;
     }
 
+    /**
+     * 活动代币入账：{@code user.activity.<活动类型>.<actId>.coin}（与 templateShop 读取路径一致）。
+     * 物品 id 形如 {@code act56side_token_gift} → actId = 前缀到 {@code _token} 之前。
+     */
+    static boolean grantActivityCoin(JSONObject user, String itemId, int count) {
+        if (user == null || itemId == null) {
+            return false;
+        }
+        int idx = itemId.indexOf("_token");
+        String actId = idx > 0 ? itemId.substring(0, idx) : null;
+        if (actId == null || !actId.startsWith("act")) {
+            return false;
+        }
+        JSONObject activity = user.getJSONObject("activity");
+        if (activity == null) {
+            return false;
+        }
+        for (String actType : activity.keySet()) {
+            JSONObject bucket = activity.getJSONObject(actType);
+            if (bucket == null) {
+                continue;
+            }
+            JSONObject act = bucket.getJSONObject(actId);
+            if (act == null) {
+                continue;
+            }
+            act.put("coin", act.getIntValue("coin") + count);
+            return true;
+        }
+        return false;
+    }
+
     private static void grantOneReward(JSONObject r, JSONObject user, JSONArray items) {
         String type = r.getString("type");
         String id = r.getString("id");
@@ -587,10 +864,69 @@ public final class MissionHelper {
         item.put("count", count);
         items.add(item);
 
+
+
         if ("GOLD".equals(type)) {
             status.put("gold", status.getLongValue("gold") + count);
         } else if ("DIAMOND".equals(type) || "DIAMOND_SHD".equals(type)) {
             status.put("diamondShard", status.getIntValue("diamondShard") + count);
+        } else if ("TKT_RECRUIT".equals(type)) {
+            status.put("recruitLicense", status.getIntValue("recruitLicense") + count);
+        } else if ("TKT_GACHA".equals(type)) {
+            status.put("gachaTicket", status.getIntValue("gachaTicket") + count);
+        } else if ("TKT_GACHA_10".equals(type)) {
+            status.put("tenGachaTicket", status.getIntValue("tenGachaTicket") + count);
+        } else if ("TKT_INST_FIN".equals(type)) {
+            status.put("instantFinishTicket", status.getIntValue("instantFinishTicket") + count);
+        } else if ("LGG_SHD".equals(type)) {
+            status.put("lggShard", status.getIntValue("lggShard") + count);
+        } else if ("SOCIAL_PT".equals(type)) {
+            status.put("socialPoint", status.getIntValue("socialPoint") + count);
+        } else if ("CHAR_SKIN".equals(type)) {
+            // 皮肤进 skin 节点，不进背包
+            JSONObject skin = user.getJSONObject("skin");
+            if (skin == null) {
+                skin = new JSONObject(true);
+                user.put("skin", skin);
+            }
+            JSONObject owned = skin.getJSONObject("characterSkins");
+            if (owned == null) {
+                owned = new JSONObject(true);
+                skin.put("characterSkins", owned);
+            }
+            owned.put(id, 1);
+            JSONObject ts = skin.getJSONObject("skinTs");
+            if (ts == null) {
+                ts = new JSONObject(true);
+                skin.put("skinTs", ts);
+            }
+            ts.put(id, System.currentTimeMillis() / 1000L);
+        } else if ("FURN".equals(type)) {
+            // 家具进基建家具表
+            JSONObject building = user.getJSONObject("building");
+            if (building != null) {
+                JSONObject furniture = building.getJSONObject("furniture");
+                if (furniture == null) {
+                    furniture = new JSONObject(true);
+                    building.put("furniture", furniture);
+                }
+                JSONObject node = furniture.getJSONObject(id);
+                if (node == null) {
+                    node = new JSONObject(true);
+                    node.put("count", 0);
+                    node.put("inUse", 0);
+                    furniture.put(id, node);
+                }
+                node.put("count", node.getIntValue("count") + count);
+            }
+        } else if ("ACTIVITY_ITEM".equals(type)) {
+            // 活动商店代币：必须落到 user.activity.<类型>.<actId>.coin，
+            // 原来会掉进通用 inventory，导致活动商店显示 0 代币
+            if (!grantActivityCoin(user, id, count)) {
+                ArknightsApplication.LOGGER.warn("[MissionHelper] 活动代币找不到活动节点: {}", id);
+            }
+        } else if ("NONE".equals(type)) {
+            // 空占位奖励（活动表里有 NONE 条目），忽略
         } else {
             if (inventory == null) {
                 inventory = new JSONObject(true);
@@ -773,10 +1109,13 @@ public final class MissionHelper {
             return -1;
         }
 
-        if ("CompleteMainStage".equals(template) && param.size() >= 3) {
+        // CompleteMainStage 在 mission_table 里有 2 参数（["1","main_00-01"]，38 条）
+        // 与 3 参数（["1","main_00-01","1"]，34 条）两种，长度门槛必须按 2 判，
+        // 否则那 38 条任务永远返回 0
+        if ("CompleteMainStage".equals(template) && param.size() >= 2) {
             String stageId = param.getString(1);
-            int target = intOrDefault(param.getString(2), 1);
-            return Math.min(stageCompleteTimes(user, stageId), target);
+            int target = param.size() >= 3 ? intOrDefault(param.getString(2), 1) : 1;
+            return Math.min(stageCompleteTimes(user, stageId), Math.max(1, target));
         }
 
         if ("CompleteAnyStage".equals(template) && param.size() >= 3) {
@@ -796,6 +1135,22 @@ public final class MissionHelper {
                 }
             }
             return 0;
+        }
+
+        // 活动关卡累计通关（1214 条）：param = [0, "stageA^stageB#f#^…", 需要次数]
+        if ("CompleteStageAct".equals(template) && param.size() >= 3) {
+            String joined = param.getString(1);
+            int need = Math.max(1, intOrDefault(param.getString(2), 1));
+            int total = 0;
+            if (joined != null) {
+                for (String raw : joined.split("\\^")) {
+                    String sid = raw.replace("#f#", "").trim();
+                    if (!sid.isEmpty()) {
+                        total += stageCompleteTimes(user, sid);
+                    }
+                }
+            }
+            return Math.min(total, need);
         }
 
         if ("HasChar".equals(template) && param.size() >= 5) {
@@ -821,7 +1176,9 @@ public final class MissionHelper {
                     continue;
                 }
                 int rarity = rarityOf(cfg.getString("rarity"));
-                if (rarity < needRarity) {
+                // 指定星级时必须精确匹配（原来用 rarity < needRarity，
+                // 会让「拥有 1 名 3 星干员」被 6 星干员满足）
+                if (needRarity > 0 && rarity != needRarity) {
                     continue;
                 }
                 if (profession != null && !"ALL".equals(profession)
@@ -851,7 +1208,340 @@ public final class MissionHelper {
             return 0;
         }
 
+        // ---- 以下为状态达标型模板（param[0]=="1"），由状态评估而非事件累加 ----
+        String p0 = param.getString(0);
+
+        if ("CompleteStage".equals(template) && param.size() >= 3) {
+            String stageId = param.getString(1);
+            int need = intOrDefault(param.getString(2), 1);
+            return Math.min(stageCompleteTimes(user, stageId), need);
+        }
+
+        if ("UpgradePlayer".equals(template) && param.size() >= 2) {
+            int need = intOrDefault(param.getString(1), 1);
+            JSONObject status = user.getJSONObject("status");
+            int level = status == null ? 0 : status.getIntValue("level");
+            return Math.min(level, need);
+        }
+
+        if ("CharIntimacy".equals(template) && param.size() >= 3) {
+            int needCount = Math.max(1, intOrDefault(param.getString(1), 1));
+            int needPercent = intOrDefault(param.getString(2), 1);
+            JSONObject chars = user.getJSONObject("troop") == null ? null
+                    : user.getJSONObject("troop").getJSONObject("chars");
+            if (chars == null) {
+                return 0;
+            }
+            int matched = 0;
+            for (String key : chars.keySet()) {
+                JSONObject c = chars.getJSONObject(key);
+                if (c != null && favorPercentOf(c) >= needPercent) {
+                    matched++;
+                }
+            }
+            return matched >= needCount ? 1 : 0;
+        }
+
+        if ("UpgradeChar".equals(template) && "1".equals(p0) && param.size() >= 4) {
+            int needCount = Math.max(1, intOrDefault(param.getString(1), 1));
+            int needLevel = intOrDefault(param.getString(3), 1);
+            return countChars(user, c -> c.getIntValue("level") >= needLevel
+                    || c.getIntValue("evolvePhase") >= 1, needCount);
+        }
+
+        if ("EvolveChar".equals(template) && "1".equals(p0) && param.size() >= 3) {
+            int needCount = Math.max(1, intOrDefault(param.getString(1), 1));
+            int needPhase = intOrDefault(param.getString(2), 1);
+            return countChars(user, c -> c.getIntValue("evolvePhase") >= needPhase, needCount);
+        }
+
+        if ("BoostPotential".equals(template) && "1".equals(p0) && param.size() >= 3) {
+            int needCount = Math.max(1, intOrDefault(param.getString(1), 1));
+            // 配置里潜能是 1 基（2 = 潜能2），存档 potentialRank 是 0 基
+            int needRank = Math.max(0, intOrDefault(param.getString(2), 1) - 1);
+            return countChars(user, c -> c.getIntValue("potentialRank") >= needRank, needCount);
+        }
+
+        if ("UpgradeSkill".equals(template) && "1".equals(p0) && param.size() >= 2) {
+            int need = intOrDefault(param.getString(1), 1);
+            return countChars(user, c -> c.getIntValue("mainSkillLvl") >= need, 1);
+        }
+
+        if ("UpgradeSpecialization".equals(template) && "1".equals(p0) && param.size() >= 2) {
+            int need = intOrDefault(param.getString(1), 1);
+            return countChars(user, c -> maxSpecializeLevel(c) >= need, 1);
+        }
+
+        if ("DiyComfort".equals(template) && param.size() >= 2) {
+            JSONObject dorms = user.getJSONObject("building") == null ? null
+                    : user.getJSONObject("building").getJSONObject("rooms");
+            dorms = dorms == null ? null : dorms.getJSONObject("DORMITORY");
+            int total = 0;
+            int best = 0;
+            if (dorms != null) {
+                for (String k : dorms.keySet()) {
+                    JSONObject node = dorms.getJSONObject(k);
+                    if (node == null) {
+                        continue;
+                    }
+                    int comfort = node.getIntValue("comfort");
+                    total += comfort;
+                    if (comfort > best) {
+                        best = comfort;
+                    }
+                }
+            }
+            if ("1".equals(p0)) {
+                // 宿舍总氛围值
+                int need = intOrDefault(param.getString(1), 1);
+                return Math.min(total, need);
+            }
+            // 单间氛围值达标数量
+            int needCount = Math.max(1, intOrDefault(param.getString(1), 1));
+            int needComfort = param.size() >= 3 ? intOrDefault(param.getString(2), 1) : 1;
+            int matched = 0;
+            if (dorms != null) {
+                for (String k : dorms.keySet()) {
+                    JSONObject node = dorms.getJSONObject(k);
+                    if (node != null && node.getIntValue("comfort") >= needComfort) {
+                        matched++;
+                    }
+                }
+            }
+            return matched >= needCount ? 1 : 0;
+        }
+
+        if ("HasEquipment".equals(template) && param.size() >= 4) {
+            // param = [0, "4^5^6"(星级), "1^2^3"(模组等级), 需要数量]
+            java.util.Set<Integer> rarities = parseIntSet(param.getString(1));
+            java.util.Set<Integer> levels = parseIntSet(param.getString(2));
+            int needCount = Math.max(1, intOrDefault(param.getString(3), 1));
+            JSONObject chars = user.getJSONObject("troop") == null ? null
+                    : user.getJSONObject("troop").getJSONObject("chars");
+            if (chars == null) {
+                return 0;
+            }
+            int matched = 0;
+            for (String key : chars.keySet()) {
+                JSONObject c = chars.getJSONObject(key);
+                if (c == null) {
+                    continue;
+                }
+                JSONObject cfg = ArknightsApplication.characterJson.getJSONObject(c.getString("charId"));
+                int rarity = cfg == null ? 0 : rarityOf(cfg.getString("rarity"));
+                if (!rarities.isEmpty() && !rarities.contains(rarity)) {
+                    continue;
+                }
+                JSONObject equip = c.getJSONObject("equip");
+                boolean ok = false;
+                if (equip != null) {
+                    for (String ek : equip.keySet()) {
+                        JSONObject e = equip.getJSONObject(ek);
+                        if (e == null || e.getIntValue("locked") != 0) {
+                            continue;      // 未解锁
+                        }
+                        int lv = e.getIntValue("level");
+                        if (levels.isEmpty() || levels.contains(lv)) {
+                            ok = true;
+                            break;
+                        }
+                    }
+                }
+                if (ok) {
+                    matched++;
+                    if (matched >= needCount) {
+                        return 1;
+                    }
+                }
+            }
+            return 0;
+        }
+
+        // ── 设置类 / 剿灭类：#02 复查要求的最后 5 个模板 ──
+
+        // 安排一名基建副手：building.assist 里存在 >= 0 的干员
+        if ("SetBuildingAssist".equals(template)) {
+            JSONObject building = user.getJSONObject("building");
+            JSONArray assist = building == null ? null : building.getJSONArray("assist");
+            if (assist == null) {
+                return 0;
+            }
+            for (int i = 0; i < assist.size(); i++) {
+                if (assist.getIntValue(i) >= 0) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+
+        // 好友界面支援单位页签设置助战干员：social.assistCharList 至少 needCnt 个
+        if ("SetAssistCharList".equals(template)) {
+            int needCnt = param.size() >= 2 ? Math.max(1, intOrDefault(param.getString(1), 1)) : 1;
+            JSONObject social = user.getJSONObject("social");
+            JSONArray list = social == null ? null : social.getJSONArray("assistCharList");
+            int n = 0;
+            if (list != null) {
+                for (int i = 0; i < list.size(); i++) {
+                    Object o = list.get(i);
+                    if (o instanceof JSONObject && ((JSONObject) o).getIntValue("charInstId") > 0) {
+                        n++;
+                    }
+                }
+            }
+            return Math.min(n, needCnt) >= needCnt ? 1 : 0;
+        }
+
+        // 同一编队含指定职业各一个：param[1] 形如 "PIONEER#SNIPER#MEDIC#TANK"
+        if ("SquadFormation".equals(template)) {
+            String joined = param.size() >= 2 ? param.getString(1) : null;
+            if (joined == null || joined.isEmpty()) {
+                return 0;
+            }
+            String[] need = joined.split("#");
+            JSONObject troop = user.getJSONObject("troop");
+            JSONObject squads = troop == null ? null : troop.getJSONObject("squads");
+            JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+            if (squads == null || chars == null) {
+                return 0;
+            }
+            for (String squadId : squads.keySet()) {
+                JSONArray ids = squads.getJSONObject(squadId).getJSONArray("charInstIds");
+                if (ids == null || ids.isEmpty()) {
+                    continue;
+                }
+                java.util.Set<String> professions = new java.util.HashSet<>();
+                for (int i = 0; i < ids.size(); i++) {
+                    JSONObject c = chars.getJSONObject(String.valueOf(ids.getIntValue(i)));
+                    if (c == null) {
+                        continue;
+                    }
+                    JSONObject cfg = ArknightsApplication.characterJson == null ? null
+                            : ArknightsApplication.characterJson.getJSONObject(c.getString("charId"));
+                    if (cfg != null && cfg.getString("profession") != null) {
+                        professions.add(cfg.getString("profession"));
+                    }
+                }
+                boolean all = true;
+                for (String p : need) {
+                    if (!professions.contains(p)) {
+                        all = false;
+                        break;
+                    }
+                }
+                if (all) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+
+        // 获得任意剿灭的全部进度奖励：instances[*].breakReward 已领取
+        if ("CompleteBreakReward".equals(template)) {
+            JSONObject campaigns = user.getJSONObject("campaignsV2");
+            JSONObject inst = campaigns == null ? null : campaigns.getJSONObject("instances");
+            if (inst == null) {
+                return 0;
+            }
+            for (String stageId : inst.keySet()) {
+                JSONObject node = inst.getJSONObject(stageId);
+                if (node != null && node.getIntValue("breakReward") > 0) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+
+        // 完成 1 次剿灭作战：任一 instance 有歼灭记录或通关次数
+        if ("CompleteCampaign".equals(template)) {
+            JSONObject campaigns = user.getJSONObject("campaignsV2");
+            JSONObject inst = campaigns == null ? null : campaigns.getJSONObject("instances");
+            if (inst == null) {
+                return 0;
+            }
+            for (String stageId : inst.keySet()) {
+                JSONObject node = inst.getJSONObject(stageId);
+                if (node != null && (node.getIntValue("maxKills") > 0
+                        || node.getIntValue("completeTimes") > 0)) {
+                    return 1;
+                }
+            }
+            return 0;
+        }
+
         return -1;
+    }
+
+    /** "1^2^3" → {1,2,3} */
+    private static java.util.Set<Integer> parseIntSet(String s) {
+        java.util.Set<Integer> out = new java.util.HashSet<>();
+        if (s == null || s.isEmpty()) {
+            return out;
+        }
+        for (String part : s.split("\\^")) {
+            try {
+                out.add(Integer.parseInt(part.trim()));
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return out;
+    }
+    private static int countChars(JSONObject user, java.util.function.Predicate<JSONObject> test, int needCount) {
+        JSONObject chars = user.getJSONObject("troop") == null ? null
+                : user.getJSONObject("troop").getJSONObject("chars");
+        if (chars == null) {
+            return 0;
+        }
+        int matched = 0;
+        for (String key : chars.keySet()) {
+            JSONObject c = chars.getJSONObject(key);
+            if (c != null && test.test(c)) {
+                matched++;
+                if (matched >= needCount) {
+                    return 1;
+                }
+            }
+        }
+        return 0;
+    }
+
+    /** favorPoint → 信赖百分比（0~100，255 点 = 100%） */
+    private static int favorPercentOf(JSONObject c) {
+        int fp = c.getIntValue("favorPoint");
+        if (fp <= 0) {
+            return 0;
+        }
+        int percent = (int) Math.floor(fp * 100.0 / 255.0);
+        return Math.min(100, percent);
+    }
+
+    /** 干员最高专精等级（兼容升变阿米娅：顶层 skills 可能为空，真实技能在 tmpl 下） */
+    private static int maxSpecializeLevel(JSONObject c) {
+        int best = 0;
+        JSONArray skills = c.getJSONArray("skills");
+        if (skills != null) {
+            for (int i = 0; i < skills.size(); i++) {
+                JSONObject s = skills.getJSONObject(i);
+                if (s != null) {
+                    best = Math.max(best, s.getIntValue("specializeLevel"));
+                }
+            }
+        }
+        JSONObject tmpl = c.getJSONObject("tmpl");
+        if (tmpl != null) {
+            for (String key : tmpl.keySet()) {
+                JSONObject t = tmpl.getJSONObject(key);
+                JSONArray ts = t == null ? null : t.getJSONArray("skills");
+                if (ts != null) {
+                    for (int i = 0; i < ts.size(); i++) {
+                        JSONObject s = ts.getJSONObject(i);
+                        if (s != null) {
+                            best = Math.max(best, s.getIntValue("specializeLevel"));
+                        }
+                    }
+                }
+            }
+        }
+        return best;
     }
 
     public static boolean refreshMission(JSONObject user, String missionId) {
@@ -927,6 +1617,8 @@ public final class MissionHelper {
         // 并按 unlockCondition 逐组解锁（sub_g_2 需 main_00-04 通关 之类）
         repairClaimedMissions(user);
         syncSubMissions(user);
+        // 已解锁但卡在 state=1（未开始）的任务晋升为进行中
+        promoteUnlocked(user);
 
         for (String type : missions.keySet()) {
             JSONObject bucket = missions.getJSONObject(type);
@@ -949,6 +1641,45 @@ public final class MissionHelper {
             }
         }
         return became;
+    }
+
+    /**
+     * 带战斗上下文的重载（#06 要求）：统一处理通关 / 星级 / 演习 / 代理指挥四类模板。
+     *
+     * @param completeState 本次评价（2 = 通关，3 = 三星）
+     * @param isPractice    演习
+     * @param isReplay      代理指挥
+     */
+    public static JSONArray onStageCleared(JSONObject user, String stageId, int completeTimes,
+                                           int completeState, boolean isPractice, boolean isReplay) {
+        // 演习不推进正式关卡任务（官方语义），必须在调用 3 参版本之前返回
+        if (isPractice) {
+            return new JSONArray();
+        }
+        JSONArray touched = onStageCleared(user, stageId, completeTimes);
+        // 代理指挥通关
+        if (isReplay) {
+            mergeTouched(touched, addProgress(user, "StageWithReplay", 1));
+        }
+        // CompleteStage 的 p0 约定：2 = 通关、3 = 三星、4 = 演习
+        String p0 = completeState >= 3 ? "3" : "2";
+        mergeTouched(touched, addProgressFiltered(user, "CompleteStage", p0, stageId, 1));
+        if (completeState >= 3) {
+            mergeTouched(touched, addProgressFiltered(user, "CompleteStage", "2", stageId, 1));
+        }
+        return touched;
+    }
+
+    private static void mergeTouched(JSONArray target, JSONArray more) {
+        if (target == null || more == null) {
+            return;
+        }
+        for (int i = 0; i < more.size(); i++) {
+            String id = more.getString(i);
+            if (id != null && !target.contains(id)) {
+                target.add(id);
+            }
+        }
     }
 
     public static JSONArray onStageCleared(JSONObject user, String stageId, int completeTimes) {
@@ -1010,10 +1741,377 @@ public final class MissionHelper {
             }
         }
 
+        // 活动关卡累计通关：本关在 param[1] 列表里就重算一次（CompleteStageAct）
+        for (String missionId : missions.keySet()) {
+            JSONObject e = missions.getJSONObject(missionId);
+            if (e == null || !"CompleteStageAct".equals(e.getString("template"))) {
+                continue;
+            }
+            JSONArray p = e.getJSONArray("param");
+            if (p == null || p.size() < 3) {
+                continue;
+            }
+            String joined = p.getString(1);
+            boolean hit = false;
+            if (joined != null) {
+                for (String raw : joined.split("\\^")) {
+                    if (stageId.equals(raw.replace("#f#", "").trim())) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+            if (!hit || stateOf(user, missionId) == 3 || !isUnlocked(user, missionId)) {
+                continue;
+            }
+            int need = Math.max(1, intOrDefault(p.getString(2), 1));
+            int total = 0;
+            if (joined != null) {
+                for (String raw : joined.split("\\^")) {
+                    String sid = raw.replace("#f#", "").trim();
+                    if (!sid.isEmpty()) {
+                        total += stageCompleteTimes(user, sid);
+                    }
+                }
+            }
+            setProgress(user, missionId, need, Math.min(total, need));
+            if (total >= need) {
+                touched.add(missionId);
+            }
+        }
+
         // 关卡推进后可能满足某些 SUB 组的 unlockCondition（StageCondition）→ 逐组解锁
         syncSubMissions(user);
 
         return touched;
+    }
+
+    /** 状态达标型模板：param[0]=="1" 时表示「拥有满足条件的干员/宿舍」，不能按操作次数累加 */
+    private static final java.util.Set<String> STATE_TEMPLATES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "UpgradeChar", "UpgradeSkill", "BoostPotential", "EvolveChar", "DiyComfort", "UpgradeSpecialization"));
+
+    public static boolean isStateTypeMission(JSONObject e) {
+        if (e == null) {
+            return false;
+        }
+        String t = e.getString("template");
+        if (t == null || !STATE_TEMPLATES.contains(t)) {
+            return false;
+        }
+        JSONArray p = e.getJSONArray("param");
+        return p != null && p.size() > 0 && "1".equals(p.getString(0));
+    }
+
+    /**
+     * 按 param[0] / param[2] 过滤后再累加进度。
+     * 用于「凭证商店 vs 信用商店」「累计信用点 vs 领取次数」这类共用模板的任务。
+     *
+     * @param p0Filter   要求 param[0] 等于该值；null 表示不过滤
+     * @param itemFilter 要求 param[2] 等于该值；null 表示不过滤
+     */
+    public static JSONArray addProgressFiltered(JSONObject user, String template, String p0Filter,
+                                                String itemFilter, int delta) {
+        JSONArray touched = new JSONArray();
+        if (user == null || template == null || delta <= 0) {
+            return touched;
+        }
+        JSONObject root = user.getJSONObject("mission");
+        JSONObject missionsTable = table().getJSONObject("missions");
+        if (root == null || missionsTable == null) {
+            return touched;
+        }
+        for (String missionId : missionsTable.keySet()) {
+            JSONObject e = missionsTable.getJSONObject(missionId);
+            if (e == null || !template.equals(e.getString("template"))) {
+                continue;
+            }
+            JSONArray param = e.getJSONArray("param");
+            if (p0Filter != null) {
+                if (param == null || param.size() < 1 || !p0Filter.equals(param.getString(0))) {
+                    continue;
+                }
+            }
+            if (itemFilter != null) {
+                if (param == null || param.size() < 3 || !itemFilter.equals(param.getString(2))) {
+                    continue;
+                }
+            }
+            if (isStateTypeMission(e)) {
+                continue;
+            }
+            JSONObject node = nodeOf(user, missionId);
+            if (node == null || node.getIntValue("state") != 2) {
+                continue;
+            }
+            JSONArray progress = node.getJSONArray("progress");
+            if (progress == null || progress.isEmpty()) {
+                continue;
+            }
+            JSONObject p = progress.getJSONObject(0);
+            int target = p.getIntValue("target");
+            int value = p.getIntValue("value");
+            if (target <= 0 || value >= target) {
+                continue;
+            }
+            int nv = Math.min(target, value + delta);
+            p.put("value", nv);
+            if (nv >= target) {
+                touched.add(missionId);
+                ArknightsApplication.LOGGER.info("[MissionHelper] {} 达成（{} p0={} {}/{}）",
+                        missionId, template, p0Filter, nv, target);
+            }
+        }
+        return touched;
+    }
+
+    // ==================== 领奖后的反向依赖推进 ====================
+
+    private static Map<String, List<String>> PRE_DEPENDENTS;
+    private static Map<String, List<String>> GROUP_DEPENDENTS;
+
+    /** 构建反向依赖图：前置任务 → 依赖它的任务；前置任务组 → 该组内任务 */
+    private static synchronized void buildDependents() {
+        if (PRE_DEPENDENTS != null) {
+            return;
+        }
+        Map<String, List<String>> pre = new java.util.HashMap<>();
+        Map<String, List<String>> grp = new java.util.HashMap<>();
+        JSONObject missions = table().getJSONObject("missions");
+        if (missions != null) {
+            for (String id : missions.keySet()) {
+                JSONObject e = missions.getJSONObject(id);
+                if (e == null) {
+                    continue;
+                }
+                JSONArray p = e.getJSONArray("preMissionIds");
+                if (p != null) {
+                    for (int i = 0; i < p.size(); i++) {
+                        pre.computeIfAbsent(p.getString(i), k -> new ArrayList<>()).add(id);
+                    }
+                }
+            }
+        }
+        JSONObject groups = table().getJSONObject("missionGroups");
+        if (groups != null) {
+            for (String gid : groups.keySet()) {
+                JSONObject g = groups.getJSONObject(gid);
+                if (g == null) {
+                    continue;
+                }
+                String pg = g.getString("preMissionGroup");
+                if (pg != null && !pg.isEmpty()) {
+                    JSONArray ids = g.getJSONArray("missionIds");
+                    if (ids != null) {
+                        for (int i = 0; i < ids.size(); i++) {
+                            grp.computeIfAbsent(pg, k -> new ArrayList<>()).add(ids.getString(i));
+                        }
+                    }
+                }
+            }
+        }
+        PRE_DEPENDENTS = pre;
+        GROUP_DEPENDENTS = grp;
+    }
+
+    /** 把已解锁但处于 state=1（未开始）的任务晋升为 state=2（进行中） */
+    public static int promoteUnlocked(JSONObject user) {
+        JSONObject root = user == null ? null : user.getJSONObject("mission");
+        JSONObject missions = root == null ? null : root.getJSONObject("missions");
+        if (missions == null) {
+            return 0;
+        }
+        int fixed = 0;
+        for (String type : new ArrayList<>(missions.keySet())) {
+            JSONObject bucket = missions.getJSONObject(type);
+            if (bucket == null) {
+                continue;
+            }
+            for (String id : new ArrayList<>(bucket.keySet())) {
+                JSONObject node = bucket.getJSONObject(id);
+                if (node == null || node.getIntValue("state") != 1) {
+                    continue;
+                }
+                if (isUnlocked(user, id)) {
+                    setProgress(user, id, 1, 0);
+                    fixed++;
+                }
+            }
+        }
+        return fixed;
+    }
+
+    /**
+     * 领取某条任务后的链式推进：沿反向依赖图把后继任务（含支线组）解锁为进行中。
+     *
+     * @return 被激活的任务 id 列表
+     */
+    public static JSONArray advanceAfterClaim(JSONObject user, String claimedId) {
+        buildDependents();
+        JSONArray activated = new JSONArray();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>();
+        queue.add(claimedId);
+        while (!queue.isEmpty()) {
+            String cur = queue.poll();
+            for (String dep : PRE_DEPENDENTS.getOrDefault(cur, java.util.Collections.emptyList())) {
+                if (seen.add(dep) && stateOf(user, dep) == 0 && isUnlocked(user, dep)) {
+                    setProgress(user, dep, 1, 0);
+                    activated.add(dep);
+                    queue.add(dep);
+                }
+            }
+            for (String dep : GROUP_DEPENDENTS.getOrDefault(cur, java.util.Collections.emptyList())) {
+                if (seen.add(dep) && stateOf(user, dep) == 0 && isUnlocked(user, dep)) {
+                    setProgress(user, dep, 1, 0);
+                    activated.add(dep);
+                    queue.add(dep);
+                }
+            }
+        }
+        return activated;
+    }
+
+
+
+    /**
+     * 「单次最高值」型任务（如 BattleWithEnemyKill：单次作战歼灭数）：
+     * 只把进度抬到历史最大值，不做累加。
+     *
+     * @param itemFilter 要求任务 param[1] 是它的前缀（null 表示不过滤）
+     */
+    public static JSONArray setMaxProgress(JSONObject user, String template, String itemFilter, int value) {
+        JSONArray touched = new JSONArray();
+        if (user == null || template == null || value <= 0) {
+            return touched;
+        }
+        JSONObject missionsTable = table().getJSONObject("missions");
+        if (missionsTable == null) {
+            return touched;
+        }
+        for (String missionId : missionsTable.keySet()) {
+            JSONObject e = missionsTable.getJSONObject(missionId);
+            if (e == null || !template.equals(e.getString("template"))) {
+                continue;
+            }
+            JSONArray param = e.getJSONArray("param");
+            if (itemFilter != null) {
+                if (param == null || param.size() < 2) {
+                    continue;
+                }
+                String key = param.getString(1);
+                if (key == null || !itemFilter.startsWith(key)) {
+                    continue;
+                }
+            }
+            JSONObject node = nodeOf(user, missionId);
+            if (node == null || node.getIntValue("state") != 2) {
+                continue;
+            }
+            JSONArray progress = node.getJSONArray("progress");
+            if (progress == null || progress.isEmpty()) {
+                continue;
+            }
+            JSONObject p = progress.getJSONObject(0);
+            int target = p.getIntValue("target");
+            if (value <= p.getIntValue("value")) {
+                continue;
+            }
+            int nv = Math.min(target, value);
+            p.put("value", nv);
+            if (nv >= target) {
+                touched.add(missionId);
+                ArknightsApplication.LOGGER.info("[MissionHelper] {} 达成（{} 单次最高 {}）", missionId, template, nv);
+            }
+        }
+        return touched;
+    }
+
+    /** 阶段组领奖状态：0=未领，1=已领 */
+    public static int groupClaimState(JSONObject user, String groupId) {
+        JSONObject root = user == null ? null : user.getJSONObject("mission");
+        JSONObject groups = root == null ? null : root.getJSONObject("missionGroups");
+        return groups == null ? 0 : groups.getIntValue(groupId);
+    }
+
+    /** 标记阶段组已领奖 */
+    public static void markGroupClaimed(JSONObject user, String groupId) {
+        JSONObject root = user == null ? null : user.getJSONObject("mission");
+        if (root == null) {
+            return;
+        }
+        JSONObject groups = root.getJSONObject("missionGroups");
+        if (groups == null) {
+            groups = new JSONObject(true);
+            root.put("missionGroups", groups);
+        }
+        groups.put(groupId, 1);
+    }
+
+    /** 发放阶段组大奖（missionGroups.&lt;id&gt;.rewards） */
+    public static JSONArray grantGroupRewards(JSONObject user, String groupId) {
+        JSONArray items = new JSONArray();
+        JSONObject group = groupNode(groupId);
+        if (group == null) {
+            return items;
+        }
+        JSONArray rewards = group.getJSONArray("rewards");
+        if (rewards == null) {
+            return items;
+        }
+        for (int i = 0; i < rewards.size(); i++) {
+            grantOneReward(rewards.getJSONObject(i), user, items);
+        }
+        return items;
+    }
+
+    // ==================== 实时任务重算与增量下发 ====================
+
+    /** 记录操作前的任务状态快照（mission + openServerV3），配合 syncAndPutDelta 判定是否需要下发 */
+    public static String snapshotMission(JSONObject user) {
+        if (user == null) {
+            return "";
+        }
+        JSONObject snap = new JSONObject(true);
+        snap.put("mission", user.getJSONObject("mission"));
+        snap.put("openServerV3", user.getJSONObject("openServerV3"));
+        return snap.toJSONString();
+    }
+
+    /**
+     * 统一执行「实时重算 + 增量下发」：
+     * 先跑 refreshActiveMissions / refreshGuideV3，再把变化过的 mission / openServerV3 写进 modified。
+     * 客户端靠 playerDataDelta.modified 增量刷新任务界面，否则要重登才看得到进度。
+     *
+     * @return 是否有任务相关变化
+     */
+    public static boolean syncAndPutDelta(JSONObject user, JSONObject modified, String beforeJson) {
+        if (user == null || modified == null) {
+            return false;
+        }
+        try {
+            refreshActiveMissions(user);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[MissionHelper] refreshActiveMissions 异常: {}", e.toString());
+        }
+        try {
+            refreshGuideV3(user);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[MissionHelper] refreshGuideV3 异常: {}", e.toString());
+        }
+        JSONObject after = new JSONObject(true);
+        after.put("mission", user.getJSONObject("mission"));
+        after.put("openServerV3", user.getJSONObject("openServerV3"));
+        String afterJson = after.toJSONString();
+        if (beforeJson != null && beforeJson.equals(afterJson)) {
+            return false;
+        }
+        if (user.getJSONObject("mission") != null) {
+            modified.put("mission", user.getJSONObject("mission"));
+        }
+        if (user.getJSONObject("openServerV3") != null) {
+            modified.put("openServerV3", user.getJSONObject("openServerV3"));
+        }
+        return true;
     }
 
     public static JSONArray addProgress(JSONObject user, String template, int delta) {
@@ -1032,6 +2130,11 @@ public final class MissionHelper {
         for (String missionId : missionsTable.keySet()) {
             JSONObject e = missionsTable.getJSONObject(missionId);
             if (e == null || !template.equals(e.getString("template"))) {
+                continue;
+            }
+            // 状态达标型任务（param[0]=="1"）不走事件累加，改由状态评估重算，
+            // 否则「升级任意 1 个 1 级干员」会给「等级提升至 30 级」类任务错误 +1
+            if (isStateTypeMission(e)) {
                 continue;
             }
             JSONObject node = nodeOf(user, missionId);
@@ -1367,11 +2470,20 @@ public final class MissionHelper {
             if (shop == null) {
                 return 0;
             }
-            java.util.Map<String, Integer> bought = new java.util.HashMap<>();
-            collectGoodsBought(shop, bought);
-            for (Integer v : bought.values()) {
-                if (v != null && v > 0) {
-                    return 1;
+            // 只统计「凭证交易所」(LS/HS/CLASSIC/ES)。
+            // 原来遍历整个 shop 节点，会把 GP（组合包商城）、SOCIAL（信用商店）、
+            // FURNI（家具店）的购买也算成凭证交易所购买。
+            for (String shopId : new String[]{"LS", "HS", "CLASSIC", "ES"}) {
+                JSONObject node = shop.getJSONObject(shopId);
+                if (node == null) {
+                    continue;
+                }
+                java.util.Map<String, Integer> bought = new java.util.HashMap<>();
+                collectGoodsBought(node, bought);
+                for (Integer v : bought.values()) {
+                    if (v != null && v > 0) {
+                        return 1;
+                    }
                 }
             }
             return 0;
@@ -1462,6 +2574,14 @@ public final class MissionHelper {
             int needRank = parseIntAfter(desc, "Rank", "");
             int eliteStage = parseIntAfter(desc, "精英", "阶段");
             int eliteLevel = parseIntAfter(desc, "阶段", "级");
+            // "精英N阶段…提升至M级" 里 parseIntAfter("阶段","级") 会在「等·级」处被截断，
+            // 这里用正则精确解析，避免阶段+等级条件被降级成纯等级判断
+            java.util.regex.Matcher me = java.util.regex.Pattern
+                    .compile("精英\\s*(\\d)\\s*阶段.*?提升至\\s*(\\d+)\\s*级").matcher(desc);
+            if (me.find()) {
+                eliteStage = Integer.parseInt(me.group(1));
+                eliteLevel = Integer.parseInt(me.group(2));
+            }
             int matched = 0;
             for (String k : chars.keySet()) {
                 JSONObject c = chars.getJSONObject(k);
@@ -1474,11 +2594,15 @@ public final class MissionHelper {
                 if (needRank > 0) {
                     ok = c.getIntValue("mainSkillLvl") >= needRank;
                 } else if (eliteLevel > 0) {
-                    ok = evolve >= Math.max(1, eliteStage) && level >= eliteLevel;
+                    // 精英化后 level 会重置为 1：只要阶段更高，即视为已满足该阶段等级要求
+                    int needEvolve = Math.max(1, eliteStage);
+                    ok = evolve > needEvolve || (evolve == needEvolve && level >= eliteLevel);
                 } else if (desc.contains("精英化")) {
                     ok = evolve >= 1;
                 } else if (needLevel > 0) {
-                    ok = level >= needLevel;
+                    // 未限定精英阶段：已精一/精二说明此前已越过低阶段等级上限；
+                    // 但描述里若点名了具体精英阶段（含"阶段"），必须按阶段+等级精确判定
+                    ok = level >= needLevel || (!desc.contains("阶段") && evolve >= 1);
                 } else {
                     ok = false;
                 }

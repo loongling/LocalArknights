@@ -78,6 +78,8 @@ public class gacha {
 
             // 读取用户数据
             JSONObject userData = JSONObject.parseObject(account.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
             JSONObject recruitSlot = userData.getJSONObject("recruit")
                     .getJSONObject("normal")
                     .getJSONObject("slots")
@@ -113,6 +115,8 @@ public class gacha {
             JSONObject modified = new JSONObject();
             modified.put("recruit", userData.getJSONObject("recruit"));
             modified.put("status", userData.getJSONObject("status"));
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject());
             result.put("playerDataDelta", playerDataDelta);
@@ -151,6 +155,8 @@ public class gacha {
         int slotId = jsonBody.getIntValue("slotId");
         JSONObject userData = JSONObject.parseObject(account.getUser());
 
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
         JSONObject recruitSlot = slots == null ? null : slots.getJSONObject(String.valueOf(slotId));
         if (recruitSlot == null) {
@@ -173,6 +179,7 @@ public class gacha {
         JSONObject gachaResult = performNormalGacha(userData, selectTags, durationSec);
 
         updateUserAfterNormalGacha(userData, gachaResult, slotId);
+        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "BoostNormalGacha", 1);
         userDao.setUserData(account.getUid(), userData);
 
         // 4) 构建响应
@@ -190,6 +197,8 @@ public class gacha {
         modified.put("inventory", userData.getJSONObject("inventory"));
 
         JSONObject playerDataDelta = new JSONObject(true);
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
         result.put("playerDataDelta", playerDataDelta);
@@ -226,6 +235,8 @@ public class gacha {
         int slotId = jsonBody.getIntValue("slotId");
 
         JSONObject userData = JSONObject.parseObject(account.getUser());
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
         JSONObject recruitSlot = slots == null ? null : slots.getJSONObject(String.valueOf(slotId));
         if (recruitSlot == null) {
@@ -270,6 +281,8 @@ public class gacha {
         modified.put("recruit", userData.getJSONObject("recruit"));
         modified.put("status", status);
         JSONObject playerDataDelta = new JSONObject(true);
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
 
@@ -448,69 +461,13 @@ public class gacha {
         String poolId = jsonBody.getString("poolId");
         int useTkt = jsonBody.getIntValue("useTkt");
         int diamondCost = poolId.startsWith("BOOT") ? 380 : 600;
-        JSONObject userdata = JSON.parseObject(account.getUser());
-        JSONObject gacha = userdata.getJSONObject("gacha");
-        Long uid = account.getUid();
-        JSONObject defaultGacha = new JSONObject();
-        int cntD = 1;
-        int maxCnt = 10;
-        int rarity = 4;
-        boolean avail = true;
-        defaultGacha.put("rarity", rarity);
-        defaultGacha.put("maxCnt", maxCnt);
-        defaultGacha.put("avail", avail);
-        defaultGacha.put("cnt", cntD);
         String itemId = "gachaTicket";
         if (jsonBody.getString("itemId") != null) {
             itemId = jsonBody.getString("itemId");
         }
-        if (poolId.startsWith("BOOT")){
-            int cnt = gacha.getJSONObject("newbee").getIntValue("cnt");
-            gacha.getJSONObject("newbee").put("cnt", cnt -1);
-            userDao.setUserData(uid, userdata);
-        }
-
-        if(poolId.startsWith("CLASSIC")){
-            if (gacha.getJSONObject("normal").getJSONObject(poolId) == null || gacha.getJSONObject("normal").getJSONObject(poolId).isEmpty()) {
-                gacha.getJSONObject("normal").put(poolId, defaultGacha);
-                userdata.put("gacha", gacha);
-                userDao.setUserData(uid, userdata);
-            }
-            else{
-                int cnt = gacha.getJSONObject("normal").getJSONObject(poolId).getInteger("cnt");
-                gacha.getJSONObject("normal").getJSONObject(poolId).put("cnt", cnt + 1);
-                userdata.put("gacha", gacha);
-                userDao.setUserData(uid, userdata);
-            }
-        }
-
-        if(poolId.startsWith("NORM")){
-            if (gacha.getJSONObject("normal").getJSONObject(poolId) == null || gacha.getJSONObject("normal").getJSONObject(poolId).isEmpty()) {
-                gacha.getJSONObject("normal").put(poolId, defaultGacha);
-                userdata.put("gacha", gacha);
-                userDao.setUserData(uid, userdata);
-            }
-            else{
-                int cnt = gacha.getJSONObject("normal").getJSONObject(poolId).getInteger("cnt");
-                gacha.getJSONObject("normal").getJSONObject(poolId).put("cnt", cnt + 1);
-                userdata.put("gacha", gacha);
-                userDao.setUserData(uid, userdata);
-            }
-        }
-
-        if(poolId.startsWith("LIMITED")){
-            if (gacha.getJSONObject("limit").getJSONObject(poolId) == null || gacha.getJSONObject("limit").getJSONObject(poolId).isEmpty()) {
-                gacha.getJSONObject("limit").put(poolId, defaultGacha);
-                userdata.put("gacha", gacha);
-                userDao.setUserData(uid, userdata);
-            }
-            else{
-                int cnt = gacha.getJSONObject("limit").getJSONObject(poolId).getInteger("cnt");
-                gacha.getJSONObject("limit").getJSONObject(poolId).put("cnt", cnt + 1);
-                userdata.put("gacha", gacha);
-                userDao.setUserData(uid, userdata);
-            }
-        }
+        // 每池抽卡状态（gacha.normal / gacha.limit 下的 PlayerGachaPer）统一在
+        // performAdvancedGacha 内更新：本方法这里的写入会被它内部的 setUserData 覆盖（死代码），
+        // 且旧的 defaultGacha 是同一个对象实例 put 到多个池，会造成别名污染。
         return performAdvancedGacha(account, poolId, itemId, diamondCost, 1, useTkt, response, new JSONArray());
     }
 
@@ -903,6 +860,7 @@ public class gacha {
 
         if (isNew) {
             // 新角色处理
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainTeamChar", 1);
             Pattern pattern = Pattern.compile("char_(\\d+)_");
             Matcher matcher = pattern.matcher(charId);
             ArknightsApplication.LOGGER.info("rewardSId:" + charId);
@@ -1107,11 +1065,47 @@ public class gacha {
         return result;
     }
 
+    /**
+     * 维护客户端每池抽卡状态（gacha.normal / gacha.limit 下的 PlayerGachaPer）。
+     * 必须在 performAdvancedGacha 内部、setUserData 之前调用，否则写入会被覆盖。
+     */
+    private static void touchPoolGachaState(JSONObject userData, String poolId, int drawCount) {
+        if (userData == null || poolId == null) {
+            return;
+        }
+        JSONObject gacha = userData.getJSONObject("gacha");
+        if (gacha == null) {
+            gacha = new JSONObject(true);
+            userData.put("gacha", gacha);
+        }
+        // 限定/联动/跨年池进 limit，其余（NORM/CLASSIC/BOOT）进 normal
+        String bucket = (poolId.startsWith("LIMITED") || poolId.startsWith("LINKAGE")
+                || poolId.startsWith("ATTAIN")) ? "limit" : "normal";
+        JSONObject map = gacha.getJSONObject(bucket);
+        if (map == null) {
+            map = new JSONObject(true);
+            gacha.put(bucket, map);
+        }
+        JSONObject node = map.getJSONObject(poolId);
+        if (node == null) {
+            // 每池独立对象，避免共享同一实例造成别名污染
+            node = new JSONObject(true);
+            node.put("cnt", 0);
+            node.put("maxCnt", 10);
+            node.put("avail", true);
+            node.put("rarity", 4);
+            map.put(poolId, node);
+        }
+        node.put("cnt", node.getIntValue("cnt") + Math.max(1, drawCount));
+    }
+
     private JSONObject performAdvancedGacha(Account account, String poolId,
                                             String ticketType, int diamondCost,
                                             int drawCount, int useTkt,
                                             HttpServletResponse response, JSONArray itemList) {
         JSONObject userData = JSONObject.parseObject(account.getUser());
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONObject status = userData.getJSONObject("status");
 
         if (drawCount == 1) {
@@ -1139,6 +1133,17 @@ public class gacha {
             }
         }
 
+        // 新手池次数校验必须在发卡之前（原先放在 setUserData 之后，
+        // 超抽时干员已经入库并落库 → 白嫖新手池）
+        if (poolId.startsWith("BOOT")) {
+            JSONObject nbGacha = userData.getJSONObject("gacha");
+            JSONObject nb = nbGacha == null ? null : nbGacha.getJSONObject("newbee");
+            if (nb == null || nb.getIntValue("cnt") - drawCount < 0) {
+                return createErrorResponse(400, "新手池抽卡数不足");
+            }
+            nb.put("cnt", nb.getIntValue("cnt") - drawCount);
+        }
+
         // 读取卡池数据
         String poolPath = "data/gacha/" + poolId + ".json";
         JSONObject poolData = IOTools.ReadJsonFile(poolPath);
@@ -1158,9 +1163,14 @@ public class gacha {
             exGachaData = new JSONObject();
         }
 
-        String gachaType = poolId.startsWith("CLASSIC") ? "CLASSIC" :
-                poolId.startsWith("BOOT") ? "BOOT" : "NORM";
+        // 保底水位按卡池隔离（官服规则）：
+        //   标准寻访 NORM_*/SINGLE_*/DOUBLE_*/SPECIAL_* → 共享 "NORM"
+        //   中坚寻访 CLASSIC_*/FESCLASSIC_*            → 共享 "CLASSIC"
+        //   限定/联动/跨年 LIMITED_*/LINKAGE_*/ATTAIN_* → 各池独立 "LIM_<poolId>"
+        //   新手寻访 BOOT_*                            → 独立且不触发 50 抽软保底
+        String gachaType = resolvePityBucket(poolId);
         int gachaCount = exGachaData.getIntValue(gachaType);
+        boolean softPityEnabled = !"BOOT".equals(gachaType);
 
         JSONArray gachaResults = new JSONArray();
         JSONObject chars = userData.getJSONObject("troop").getJSONObject("chars");
@@ -1169,10 +1179,30 @@ public class gacha {
                 .getJSONObject("availCharInfo")
                 .getJSONArray("perAvailList");
 
+        // 该池此前已抽次数（用于首次 10 连硬保底）
+        int poolPullsBefore = poolGachaCount(userData, poolId);
+        boolean gotFivePlusThisBatch = false;
+        // 标准选调（SINGLE_*）才有 150 抽定向保底
+        boolean singlePool = poolId.startsWith("SINGLE");
+        int upCounter = singlePool ? singleUpCounter(userData, poolId) : 0;
         for (int i = 0; i < drawCount; i++) {
-            // 执行单次抽卡
+            // 首次 10 连硬保底判定（该池第 10 抽且本批次还没出过 5★+）
+            boolean forceFivePlus = !"BOOT".equals(gachaType)
+                    && shouldForceFiveStarPlus(poolPullsBefore, i, gotFivePlusThisBatch);
+            boolean forceUpSix = singlePool && shouldForceUpSixStar(upCounter);
+            // 执行单次抽卡（新手池不参与 50 抽软保底，传 0）
             JSONObject gachaResult = performSingleGacha(userData, chars, buildingChars,
-                    availCharInfo, gachaCount, poolId);
+                    availCharInfo, softPityEnabled ? gachaCount : 0, poolId, forceFivePlus, forceUpSix);
+            if (gachaResult.getIntValue("rarity") >= 4) {
+                gotFivePlusThisBatch = true;
+            }
+            // 定向保底计数：出了当期 UP 6★ 归零，否则 +1
+            if (singlePool) {
+                boolean isUp6 = gachaResult.getIntValue("rarity") == 5
+                        && isUpChar(upCharInfoFor(poolData), gachaResult.getString("charId"), 5);
+                upCounter = isUp6 ? 0 : upCounter + 1;
+                setSingleUpCounter(userData, poolId, upCounter);
+            }
             gachaResults.add(gachaResult);
 
             // 更新保底计数
@@ -1214,6 +1244,9 @@ public class gacha {
         JSONObject dexNav0 = performDexNav(gachaResults, userData);
         JSONObject dexNav = dexNav0.getJSONObject("dexNav");
 
+        // 维护每池抽卡状态（gacha.normal / gacha.limit），必须在本方法内、落库之前更新
+        touchPoolGachaState(userData, poolId, drawCount);
+
         // 保存用户数据
         userDao.setUserData(account.getUid(), userData);
 
@@ -1226,17 +1259,6 @@ public class gacha {
         } else {
             result.put("gachaResultList", gachaResults);
         }
-        JSONObject gacha = userData.getJSONObject("gacha");
-        if(poolId.startsWith("BOOT")) {
-            int cnt = gacha.getJSONObject("newbee").getIntValue("cnt");
-            if(cnt - drawCount < 0){
-                return createErrorResponse(400, "新手池抽卡数不足");
-            }
-            else {
-                gacha.getJSONObject("newbee").put("cnt", gacha.getJSONObject("newbee").getIntValue("cnt") - drawCount);
-                userDao.setUserData(uid, userData);
-            }
-        }
 
         JSONObject playerDataDelta = new JSONObject();
         JSONObject modified = new JSONObject();
@@ -1244,36 +1266,348 @@ public class gacha {
         modified.put("troop", userData.getJSONObject("troop"));
         modified.put("inventory", userData.getJSONObject("inventory"));
         modified.put("consumable", userData.getJSONObject("consumable"));
-        modified.put("gacha", gacha);
+        modified.put("gacha", userData.getJSONObject("gacha"));
         modified.put("dexNav", dexNav);
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject());
         result.put("playerDataDelta", playerDataDelta);
         return result;
     }
 
+    /**
+     * 解析卡池对应的保底水位键（官服分池规则）。
+     * 不同池子水位互不串算，避免「限定池抽的水位算到标准池」。
+     */
+    static String resolvePityBucket(String poolId) {
+        if (poolId == null) {
+            return "NORM";
+        }
+        if (poolId.startsWith("BOOT")) {
+            return "BOOT";
+        }
+        if (poolId.startsWith("CLASSIC") || poolId.startsWith("FESCLASSIC")) {
+            return "CLASSIC";
+        }
+        if (poolId.startsWith("LIMITED") || poolId.startsWith("LINKAGE") || poolId.startsWith("ATTAIN")) {
+            return "LIM_" + poolId;
+        }
+        return "NORM";
+    }
+
+    /**
+     * 六星保底加成（百分点）。
+     * 官服规则：前 50 抽无六星时六星率恒为 2%；从第 51 抽起每抽 +2 个百分点
+     * （第 51 抽 4%、第 52 抽 6% …）。gachaCount 为距上次六星的抽数。
+     */
+    static int sixStarPityBonus(int gachaCount) {
+        if (gachaCount < 50) {
+            return 0;
+        }
+        return (gachaCount - 50 + 1) * 2;
+    }
+
+
+    /**
+     * 把四档权重压进 10000bp：六星给 sixBp，其余按原比例等比压缩。
+     * 官服在软保底时就是用剩余空间按 5★:4★:3★ 的原比例缩放的。
+     */
+    static int[] compressTo10000(int sixBp, int fiveBp, int fourBp, int threeBp) {
+        if (sixBp < 0) {
+            sixBp = 0;
+        }
+        if (sixBp >= 10000) {
+            return new int[]{10000, 0, 0, 0};
+        }
+        int rest = 10000 - sixBp;
+        int base = Math.max(1, fiveBp + fourBp + threeBp);
+        int five = (int) Math.round((double) rest * fiveBp / base);
+        int four = (int) Math.round((double) rest * fourBp / base);
+        int three = rest - five - four;
+        if (three < 0) {
+            three = 0;
+        }
+        return new int[]{sixBp, five, four, three};
+    }
+
+    /**
+     * 首次 10 连硬保底：该池第 10 抽、且前面 9 抽没出过 5★+ 时，第 10 抽必出 5★+。
+     *
+     * @param pullsBefore 本次抽卡前该池已抽次数
+     * @param indexInBatch 本次请求内的第几抽（0 基）
+     * @param gotFivePlusThisBatch 本批次是否已出过 5★+
+     */
+    static boolean shouldForceFiveStarPlus(int pullsBefore, int indexInBatch, boolean gotFivePlusThisBatch) {
+        int pullNo = pullsBefore + indexInBatch + 1;   // 这是该池第几抽
+        return pullNo == 10 && !gotFivePlusThisBatch;
+    }
+
+
+    /** 读该池此前累计抽数（gacha.normal/limit 下的 cnt） */
+    static int poolGachaCount(JSONObject userData, String poolId) {
+        if (userData == null || poolId == null) {
+            return 0;
+        }
+        JSONObject gacha = userData.getJSONObject("gacha");
+        if (gacha == null) {
+            return 0;
+        }
+        String bucket = (poolId.startsWith("LIMITED") || poolId.startsWith("LINKAGE")
+                || poolId.startsWith("ATTAIN")) ? "limit" : "normal";
+        JSONObject map = gacha.getJSONObject(bucket);
+        JSONObject node = map == null ? null : map.getJSONObject(poolId);
+        return node == null ? 0 : node.getIntValue("cnt");
+    }
+
+
+    /**
+     * 在指定稀有度内按 UP 权重挑一个干员（不修改传入的卡池数组）。
+     * upPercent 是该稀有度里 UP 干员合计占比（0~1），其余干员均分剩余份额。
+     *
+     * @param upCharIds UP 干员 id 列表（可为空）
+     * @param others    同稀有度的其它干员 id 列表
+     * @param upPercent UP 占比（0.5 = 50%）
+     * @param rnd       随机源
+     */
+    static String pickCharWithinRarity(java.util.List<String> upCharIds, java.util.List<String> others,
+                                       double upPercent, java.util.Random rnd) {
+        java.util.List<String> ups = upCharIds == null ? java.util.Collections.emptyList() : upCharIds;
+        java.util.List<String> rest = others == null ? java.util.Collections.emptyList() : others;
+        if (ups.isEmpty() && rest.isEmpty()) {
+            return null;
+        }
+        if (ups.isEmpty()) {
+            return rest.get(rnd.nextInt(rest.size()));
+        }
+        if (rest.isEmpty()) {
+            return ups.get(rnd.nextInt(ups.size()));
+        }
+        double p = Math.max(0.0, Math.min(1.0, upPercent));
+        if (rnd.nextDouble() < p) {
+            return ups.get(rnd.nextInt(ups.size()));
+        }
+        return rest.get(rnd.nextInt(rest.size()));
+    }
+
+    /** 从卡池 upCharInfo 里取该稀有度的 UP 干员 id 与 UP 合计占比 */
+    static JSONObject upInfoOf(JSONArray upCharInfo, int rarityRank) {
+        JSONObject out = new JSONObject(true);
+        JSONArray ids = new JSONArray();
+        double percent = 0;
+        if (upCharInfo != null) {
+            for (int i = 0; i < upCharInfo.size(); i++) {
+                JSONObject up = upCharInfo.getJSONObject(i);
+                if (up == null || up.getIntValue("rarityRank") != rarityRank) {
+                    continue;
+                }
+                percent += up.getDoubleValue("percent");
+                JSONArray list = up.getJSONArray("charIdList");
+                if (list != null) {
+                    for (int j = 0; j < list.size(); j++) {
+                        ids.add(list.getString(j));
+                    }
+                }
+            }
+        }
+        out.put("ids", ids);
+        out.put("percent", percent);
+        return out;
+    }
+
+
+    /** 标准选调定向保底阈值：150 抽 */
+    static final int SINGLE_UP_PITY = 150;
+
+    /** 是否该强制出当期 UP 六星（计数达到 150） */
+    static boolean shouldForceUpSixStar(int counter) {
+        return counter >= SINGLE_UP_PITY;
+    }
+
+    /** 该干员是否是指定稀有度的当期 UP */
+    static boolean isUpChar(JSONArray upCharInfo, String charId, int rarityRank) {
+        if (upCharInfo == null || charId == null) {
+            return false;
+        }
+        for (int i = 0; i < upCharInfo.size(); i++) {
+            JSONObject up = upCharInfo.getJSONObject(i);
+            if (up == null || up.getIntValue("rarityRank") != rarityRank) {
+                continue;
+            }
+            JSONArray list = up.getJSONArray("charIdList");
+            if (list == null) {
+                continue;
+            }
+            for (int j = 0; j < list.size(); j++) {
+                if (charId.equals(list.getString(j))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /** 读该池的定向保底计数（官方字段 gacha.single[poolId].singleEnsureCnt） */
+    static int singleUpCounter(JSONObject userData, String poolId) {
+        JSONObject gacha = userData == null ? null : userData.getJSONObject("gacha");
+        JSONObject single = gacha == null ? null : gacha.getJSONObject("single");
+        JSONObject node = single == null ? null : single.getJSONObject(poolId);
+        if (node == null) {
+            return 0;
+        }
+        // 兼容早期版本写过的 cnt
+        return node.containsKey("singleEnsureCnt") ? node.getIntValue("singleEnsureCnt")
+                : node.getIntValue("cnt");
+    }
+
+    /** 写该池的定向保底计数 */
+    static void setSingleUpCounter(JSONObject userData, String poolId, int value) {
+        if (userData == null || poolId == null) {
+            return;
+        }
+        JSONObject gacha = userData.getJSONObject("gacha");
+        if (gacha == null) {
+            gacha = new JSONObject(true);
+            userData.put("gacha", gacha);
+        }
+        JSONObject single = gacha.getJSONObject("single");
+        if (single == null) {
+            single = new JSONObject(true);
+            gacha.put("single", single);
+        }
+        JSONObject node = single.getJSONObject(poolId);
+        if (node == null) {
+            node = new JSONObject(true);
+            single.put(poolId, node);
+        }
+        node.put("singleEnsureCnt", Math.max(0, value));
+        if (value <= 0) {
+            node.put("singleEnsureUse", false);
+        }
+    }
+
+
+    /** 从卡池数据里取 UP 列表（容错：缺字段返回 null） */
+    static JSONArray upCharInfoFor(JSONObject poolData) {
+        try {
+            return poolData.getJSONObject("detailInfo").getJSONObject("upCharInfo")
+                    .getJSONArray("perCharList");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+
+    /** 玩家自选的 UP 干员（gacha.<special|fesClassic>[poolId].upChar[rarityRank]） */
+    static JSONArray chosenUpChars(JSONObject userData, String poolId, int rarityRank) {
+        if (userData == null || poolId == null) {
+            return new JSONArray();
+        }
+        String bucket = poolId.startsWith("FESCLASSIC") ? "fesClassic"
+                : poolId.startsWith("SPECIAL") ? "special" : null;
+        if (bucket == null) {
+            return new JSONArray();
+        }
+        JSONObject gacha = userData.getJSONObject("gacha");
+        JSONObject map = gacha == null ? null : gacha.getJSONObject(bucket);
+        JSONObject node = map == null ? null : map.getJSONObject(poolId);
+        JSONObject upChar = node == null ? null : node.getJSONObject("upChar");
+        JSONArray list = upChar == null ? null : upChar.getJSONArray(String.valueOf(rarityRank));
+        return list == null ? new JSONArray() : list;
+    }
+
+    /**
+     * 自选 UP 池里该稀有度的 UP 占比：
+     *   连携寻访 SPECIAL_*   → 6★ 100%（锁定）、5★ 50%
+     *   中坚甄选 FESCLASSIC_* → 6★ / 5★ 均 50%
+     */
+    static double chosenUpPercent(String poolId, int rarityRank) {
+        if (poolId == null) {
+            return 0;
+        }
+        if (poolId.startsWith("SPECIAL")) {
+            return rarityRank == 5 ? 1.0 : 0.5;
+        }
+        if (poolId.startsWith("FESCLASSIC")) {
+            return 0.5;
+        }
+        return 0;
+    }
+
+
+    /** 定向保底出货后写 singleEnsureUse=true（客户端据此隐藏保底提示） */
+    static void markSingleEnsureUsed(JSONObject userData, String poolId) {
+        JSONObject gacha = userData == null ? null : userData.getJSONObject("gacha");
+        JSONObject single = gacha == null ? null : gacha.getJSONObject("single");
+        JSONObject node = single == null ? null : single.getJSONObject(poolId);
+        if (node != null) {
+            node.put("singleEnsureUse", true);
+        }
+    }
+
     private JSONObject performSingleGacha(JSONObject userData, JSONObject chars,
                                           JSONObject buildingChars, JSONArray availCharInfo,
-                                          int gachaCount, String poolId) {
-        // 构建概率数组
+                                          int gachaCount, String poolId, boolean forceFivePlus,
+                                          boolean forceUpSixStar) {
+        // ── 构建概率数组（万分比 10000bp，软保底时其余档等比压缩）──
+        int[] baseBp = new int[6];          // rarityRank -> bp
+        for (int i = 0; i < availCharInfo.size(); i++) {
+            JSONObject charInfo = availCharInfo.getJSONObject(i);
+            int rarityRank = charInfo.getIntValue("rarityRank");
+            if (rarityRank < 0 || rarityRank > 5) {
+                continue;
+            }
+            baseBp[rarityRank] += (int) Math.round(charInfo.getDoubleValue("totalPercent") * 10000);
+        }
+        // 软保底：6★ 抬到 200 + bonus(pp*100)
+        int sixBp = baseBp[5] + sixStarPityBonus(gachaCount) * 100;
+        int[] bp = compressTo10000(sixBp, baseBp[4], baseBp[3], baseBp[2]);
+
         List<JSONObject> randomRankList = new ArrayList<>();
         for (int i = 0; i < availCharInfo.size(); i++) {
             JSONObject charInfo = availCharInfo.getJSONObject(i);
-            int totalPercent = (int)(charInfo.getDoubleValue("totalPercent") * 100);
             int rarityRank = charInfo.getIntValue("rarityRank");
-
-            // 保底加成
-            if (rarityRank == 5) {
-                totalPercent += (gachaCount + 50) / 50 * 2;
+            int weight;
+            if (forceFivePlus) {
+                // 10 连硬保底：只在 6★(200) 与 5★(800) 之间按 20% / 80% 抽
+                if (rarityRank == 5) {
+                    weight = 200;
+                } else if (rarityRank == 4) {
+                    weight = 800;
+                } else {
+                    continue;
+                }
+            } else {
+                if (rarityRank == 5) {
+                    weight = bp[0];
+                } else if (rarityRank == 4) {
+                    weight = bp[1];
+                } else if (rarityRank == 3) {
+                    weight = bp[2];
+                } else if (rarityRank == 2) {
+                    weight = bp[3];
+                } else {
+                    weight = 0;
+                }
             }
-
+            if (weight <= 0) {
+                continue;
+            }
             JSONObject rankObj = new JSONObject();
             rankObj.put("rarityRank", rarityRank);
             rankObj.put("index", i);
-
-            for (int j = 0; j < totalPercent; j++) {
+            // 用 bp/10 个样本，保持比例同时避免 1 万次循环
+            int n = Math.max(1, weight / 10);
+            for (int j = 0; j < n; j++) {
                 randomRankList.add(rankObj);
             }
+        }
+        if (randomRankList.isEmpty()) {
+            // 极端兜底：退回第一档，避免除零
+            JSONObject rankObj = new JSONObject();
+            rankObj.put("rarityRank", availCharInfo.getJSONObject(0).getIntValue("rarityRank"));
+            rankObj.put("index", 0);
+            randomRankList.add(rankObj);
         }
 
         // 随机选择
@@ -1283,32 +1617,53 @@ public class gacha {
                 .getJSONArray("charIdList");
         JSONObject poolData = IOTools.ReadJsonFile("data/gacha/" + poolId + ".json");
 
-        // 处理UP角色
+        // 处理UP角色：在选定稀有度内按权重抽，绝不原地往卡池数组里塞重复 id
+        String charId = null;
         if (!poolId.startsWith("BOOT")) {
             try {
                 JSONArray upCharInfo = poolData.getJSONObject("detailInfo")
                         .getJSONObject("upCharInfo")
                         .getJSONArray("perCharList");
-                for (int i = 0; i < upCharInfo.size(); i++) {
-                    JSONObject upChar = upCharInfo.getJSONObject(i);
-                    if (upChar.getIntValue("rarityRank") == selectedRank.getIntValue("rarityRank")) {
-                        int upRate = (int)(upChar.getDoubleValue("percent") * 100) - 15;
-                        JSONArray upCharIds = upChar.getJSONArray("charIdList");
-                        for (int j = 0; j < upCharIds.size(); j++) {
-                            String upCharId = upCharIds.getString(j);
-                            for (int k = 0; k < upRate; k++) {
-                                charIdList.add(upCharId);
-                            }
-                        }
+                int selRarity = selectedRank.getIntValue("rarityRank");
+                JSONObject upInfo = upInfoOf(upCharInfo, selRarity);
+                // 自选 UP 池：玩家选的人优先，占比按池规则
+                JSONArray chosen = chosenUpChars(userData, poolId, selRarity);
+                if (!chosen.isEmpty()) {
+                    upInfo = new JSONObject(true);
+                    upInfo.put("ids", chosen);
+                    upInfo.put("percent", chosenUpPercent(poolId, selRarity));
+                }
+                JSONArray upIds = upInfo.getJSONArray("ids");
+                java.util.List<String> upList = new ArrayList<>();
+                java.util.Set<String> upSet = new java.util.HashSet<>();
+                for (int i = 0; i < upIds.size(); i++) {
+                    upList.add(upIds.getString(i));
+                    upSet.add(upIds.getString(i));
+                }
+                java.util.List<String> others = new ArrayList<>();
+                for (int i = 0; i < charIdList.size(); i++) {
+                    String id = charIdList.getString(i);
+                    if (!upSet.contains(id)) {
+                        others.add(id);
                     }
+                }
+                if (forceUpSixStar && selectedRank.getIntValue("rarityRank") == 5 && !upList.isEmpty()) {
+                    // 150 抽定向保底：该次 6★ 必为当期 UP
+                    charId = upList.get(new Random().nextInt(upList.size()));
+                    ArknightsApplication.LOGGER.info("[gacha] 150 抽定向保底触发 → 强制 UP 6★ {}", charId);
+                    markSingleEnsureUsed(userData, poolId);
+                } else {
+                    charId = pickCharWithinRarity(upList, others, upInfo.getDoubleValue("percent"),
+                            new Random());
                 }
             } catch (Exception e) {
                 ArknightsApplication.LOGGER.error("处理UP角色异常", e);
             }
         }
-
-        Collections.shuffle(charIdList);
-        String charId = charIdList.getString(new Random().nextInt(charIdList.size()));
+        if (charId == null) {
+            Collections.shuffle(charIdList);
+            charId = charIdList.getString(new Random().nextInt(charIdList.size()));
+        }
 
         // 检查是否已有角色
         Pattern pattern = Pattern.compile("char_(\\d+)_");

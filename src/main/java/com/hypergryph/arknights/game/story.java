@@ -51,6 +51,9 @@ public class story {
                     return UserSyncData;
                 } else {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
+                    // 任务快照：末尾 syncAndPutDelta 用它与操作后状态比对
+                    String missionSnap = com.hypergryph.arknights.core.function.MissionHelper
+                            .snapshotMission(UserSyncData);
                     UserSyncData.getJSONObject("status").getJSONObject("flags").put(storyId, 1);
                     JSONObject status = new JSONObject(true);
                     if (ArknightsApplication.storyTable.getJSONObject(storyId).getInteger("setProgress") != -1) {
@@ -63,7 +66,6 @@ public class story {
                         kitGranted = com.hypergryph.arknights.game.building.grantTutorialKit(UserSyncData);
                     } catch (Exception ignored) {
                     }
-                    userDao.setUserData(uid, UserSyncData);
                     JSONObject result = new JSONObject(true);
                     result.put("result", 0);
                     result.put("items", new JSONArray());
@@ -77,6 +79,10 @@ public class story {
                     if (kitGranted != null && !"skip".equals(kitGranted)) {
                         modified.put("inventory", UserSyncData.getJSONObject("inventory"));
                     }
+                    // 实时重算任务并把 mission/openServerV3 增量带给客户端（必须在落库之前）
+                    com.hypergryph.arknights.core.function.MissionHelper
+                            .syncAndPutDelta(UserSyncData, modified, missionSnap);
+                    userDao.setUserData(uid, UserSyncData);
                     playerDataDelta.put("modified", modified);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     result.put("playerDataDelta", playerDataDelta);

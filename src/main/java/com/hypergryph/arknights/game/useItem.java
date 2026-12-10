@@ -227,10 +227,13 @@ public class useItem {
         if (matcher.find()) {
             int apGain = Integer.parseInt(matcher.group(1)) * cnt;
             JSONObject status = UserSyncData.getJSONObject("status");
+            // 吃药前先结算离线自然恢复，否则吃满后此前数小时的恢复会直接蒸发
+            quest.settleNaturalAp(status, ArknightsApplication.getTimestamp());
             int ap = status.getIntValue("ap") + apGain;
             status.put("ap", ap);
             JSONObject statusDelta = new JSONObject(true);
             statusDelta.put("ap", ap);
+            statusDelta.put("lastApAddTime", status.getLongValue("lastApAddTime"));
             modified.put("status", statusDelta);
 
             JSONObject grant = new JSONObject(true);

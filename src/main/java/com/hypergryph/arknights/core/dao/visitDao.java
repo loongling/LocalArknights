@@ -133,6 +133,19 @@ public class visitDao {
                 "UPDATE visitor_info SET claimed = 1 WHERE host_uid = ? AND claimed = 0", hostUid);
     }
 
+    /** 今天该访客访问过的「不同好友」数量（用于每日 10 位好友的上限判定） */
+    public static int distinctHostsToday(long visitorUid, long dayStartTs) {
+        ensureTable();
+        try {
+            Integer n = ArknightsApplication.jdbcTemplate.queryForObject(
+                    "SELECT COUNT(DISTINCT host_uid) FROM visitor_info WHERE visitor_uid = ? AND ts >= ?",
+                    Integer.class, visitorUid, dayStartTs);
+            return n == null ? 0 : n;
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
     public static int countSince(long hostUid, long sinceTs) {
         ensureTable();
         Integer n = ArknightsApplication.jdbcTemplate.queryForObject(

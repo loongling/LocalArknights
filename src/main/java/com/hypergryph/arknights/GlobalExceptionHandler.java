@@ -30,8 +30,12 @@ public class GlobalExceptionHandler {
             "/nameCardStyle", "/tshop", "/invite", "/backflow", "/mainline",
             "/openServer", "/trainingGround", "/recalRune", "/performanceStory",
             "/aprilFool", "/collectionReward", "/firework", "/charRotation",
-            "/limitedBuff", "/templateTrap", "/campaignsV2", "/rune", "/share",
-            "/setting", "/pay", "/survey"
+            "/limitedBuff", "/templateTrap", "/campaignV2", "/campaignsV2", "/rune", "/share",
+            "/setting", "/pay", "/survey",
+            "/cg", "/explore", "/mainlineClue", "/npcAudio", "/arkodc", "/autoChessPerm",
+            "/vecBreakV2", "/openServerV3", "/mailCollection", "/depot", "/businessCard",
+            "/charPatch", "/buildingRoom", "/sanatorium", "/runeStage", "/limitedRetro",
+            "/templateShop", "/replicate", "/actReplicate"
     ));
 
     private static final Set<String> TELEMETRY_PATHS = new HashSet<>(Arrays.asList(
@@ -81,11 +85,16 @@ public class GlobalExceptionHandler {
         return result;
     }
 
+    /** 活动接口形如 /act29side/…、/act36side/…，无法穷举，用正则动态识别 */
+    private static final java.util.regex.Pattern ACT_DYNAMIC =
+            java.util.regex.Pattern.compile("^/act[0-9][0-9A-Za-z_]*/.*");
+
     private boolean isGameApi(String uri) {
         if (uri == null) return false;
         for (String p : GAME_API_PREFIXES) {
             if (uri.startsWith(p + "/") || uri.equals(p)) return true;
         }
+        if (ACT_DYNAMIC.matcher(uri).matches()) return true;
         return false;
     }
 }

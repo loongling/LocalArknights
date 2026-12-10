@@ -203,13 +203,27 @@ public class depot {
                 out.put("error", "券池数据缺失: " + itemId + "（voucher_detail_table.json 里没有 pool）");
                 return out;
             }
-            // 官方是「随机从池里选一个」，各 group 等概率、group 内等概率
-            JSONObject picked = pickFromPool(pool, UserSyncData);
-            JSONObject g = new JSONObject(true);
-            g.put("type", picked.getString("itemType"));
-            g.put("id", picked.getString("itemId"));
-            g.put("count", picked.getIntValue("itemNum") == 0 ? 1 : picked.getIntValue("itemNum"));
-            grants.add(g);
+            // 每张券独立抽一次，再按 itemId 汇总 ——
+            // 原先不管 count 是多少都只抽 1 次，导致「开 5 张只发 1 份」
+            java.util.Map<String, JSONObject> merged = new java.util.LinkedHashMap<>();
+            for (int n = 0; n < count; n++) {
+                JSONObject picked = pickFromPool(pool, UserSyncData);
+                String pid = picked.getString("itemId");
+                int pc = picked.getIntValue("itemNum") == 0 ? 1 : picked.getIntValue("itemNum");
+                JSONObject g = merged.get(pid);
+                if (g == null) {
+                    g = new JSONObject(true);
+                    g.put("type", picked.getString("itemType"));
+                    g.put("id", pid);
+                    g.put("count", pc);
+                    merged.put(pid, g);
+                } else {
+                    g.put("count", g.getIntValue("count") + pc);
+                }
+            }
+            for (JSONObject g : merged.values()) {
+                grants.add(g);
+            }
         } else {
             if (choices == null || choices.isEmpty()) {
                 out.put("error", "自选券没有传 choices");
@@ -447,6 +461,189 @@ public class depot {
         result.put("itemGet", applied.getJSONArray("itemGet"));
         result.put("playerDataDelta", playerDataDelta);
         return result;
+    }
+
+    /** 客户端对干员寻访凭证用的是 useCharGachaVoucher 这个名字，等价于 voucherGacha */
+    @PostMapping(value = {"/useCharGachaVoucher"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject useCharGachaVoucher(@RequestHeader(value = "secret", required = false) String secret,
+                                          @RequestBody JSONObject JsonBody,
+                                          HttpServletResponse response,
+                                          HttpServletRequest request) {
+        return voucherGacha(secret, JsonBody, response, request);
+    }
+
+    /** 干员寻访凭证详情（等价于 getVoucherDetail） */
+    @PostMapping(value = {"/getCharGachaVoucherDetail"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject getCharGachaVoucherDetail(@RequestHeader(value = "secret", required = false) String secret,
+                                                @RequestBody JSONObject JsonBody,
+                                                HttpServletResponse response,
+                                                HttpServletRequest request) {
+        return getVoucherDetail(secret, JsonBody, response, request);
+    }
+
+    /** 时装自选凭证可兑换列表：时装商店当前在售（剔除已拥有） */
+    @PostMapping(value = {"/getVoucherSkinGoodList"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject getVoucherSkinGoodList(@RequestHeader(value = "secret", required = false) String secret,
+                                             @RequestBody(required = false) JSONObject JsonBody,
+                                             HttpServletResponse response,
+                                             HttpServletRequest request) {
+        LOGGER.info("[/" + ArknightsApplication.getIpAddr(request) + "] /depot/getVoucherSkinGoodList");
+        JSONObject result = new JSONObject(true);
+        JSONArray list = new JSONArray();
+        JSONObject table = ArknightsApplication.skinGoodList;
+        JSONArray goods = table == null ? null : table.getJSONArray("goodList");
+        JSONObject owned = null;
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() == 1) {
+            JSONObject userData = JSONObject.parseObject(accounts.get(0).getUser());
+            JSONObject skin = userData.getJSONObject("skin");
+            owned = skin == null ? null : skin.getJSONObject("characterSkins");
+        }
+        if (goods != null) {
+            for (int i = 0; i < goods.size(); i++) {
+                JSONObject g = goods.getJSONObject(i);
+                if (g == null) {
+                    continue;
+                }
+                String skinId = g.getString("skinId");
+                if (skinId == null || (owned != null && owned.containsKey(skinId))) {
+                    continue;
+                }
+                list.add(g);
+            }
+        }
+        result.put("goodList", list);
+        return result;
+    }
+
+    /** 时装自选凭证兑换：消耗 1 张券换一件指定时装 */
+    @PostMapping(value = {"/useVoucherSkin"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject useVoucherSkin(@RequestHeader(value = "secret", required = false) String secret,
+                                     @RequestBody JSONObject JsonBody,
+                                     HttpServletResponse response,
+                                     HttpServletRequest request) {
+        LOGGER.info("[/" + ArknightsApplication.getIpAddr(request) + "] /depot/useVoucherSkin body="
+                + (JsonBody == null ? "{}" : JsonBody.toJSONString()));
+        String itemId = JsonBody.getString("itemId");
+        String instId = JsonBody.getString("instId");
+        String skinId = JsonBody.getString("skinId");
+        List<Account> Accounts = userDao.queryAccountBySecret(secret);
+        if (Accounts.size() != 1) {
+            JSONObject result = new JSONObject(true);
+            result.put("result", 2);
+            result.put("error", "无法查询到此账户");
+            return result;
+        }
+        Account account = Accounts.get(0);
+        JSONObject UserSyncData = JSONObject.parseObject(account.getUser());
+        JSONObject applied = applyUseVoucherSkin(UserSyncData, itemId, instId, skinId);
+        if (applied.getString("error") != null) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", applied.getString("error"));
+            return bad;
+        }
+        userDao.setUserData(account.getUid(), UserSyncData);
+        JSONObject playerDataDelta = new JSONObject(true);
+        playerDataDelta.put("modified", applied.getJSONObject("modified"));
+        playerDataDelta.put("deleted", new JSONObject(true));
+        JSONObject result = new JSONObject(true);
+        result.put("items", applied.getJSONArray("itemGet"));
+        result.put("itemGet", applied.getJSONArray("itemGet"));
+        result.put("playerDataDelta", playerDataDelta);
+        return result;
+    }
+
+    /** 时装自选凭证兑换（纯逻辑，便于离线测试） */
+    public static JSONObject applyUseVoucherSkin(JSONObject UserSyncData, String itemId,
+                                                 String instId, String skinId) {
+        JSONObject out = new JSONObject(true);
+        JSONObject itemMeta = ArknightsApplication.itemTable == null ? null
+                : ArknightsApplication.itemTable.getJSONObject(itemId);
+        String itemType = itemMeta == null ? null : itemMeta.getString("itemType");
+        if (itemType == null || !(itemType.startsWith("VOUCHER_SKIN"))) {
+            out.put("error", "不是时装自选凭证: " + itemId + " (" + itemType + ")");
+            return out;
+        }
+        if (skinId == null || ArknightsApplication.skinTable == null
+                || !ArknightsApplication.skinTable.containsKey(skinId)) {
+            out.put("error", "未知时装: " + skinId);
+            return out;
+        }
+        // 可兑换范围 = 时装商店在售列表
+        boolean allowed = false;
+        JSONArray goods = ArknightsApplication.skinGoodList == null ? null
+                : ArknightsApplication.skinGoodList.getJSONArray("goodList");
+        if (goods != null) {
+            for (int i = 0; i < goods.size(); i++) {
+                if (skinId.equals(goods.getJSONObject(i).getString("skinId"))) {
+                    allowed = true;
+                    break;
+                }
+            }
+        }
+        if (!allowed) {
+            out.put("error", "该时装不在可兑换范围内: " + skinId);
+            return out;
+        }
+
+        JSONObject consumable = UserSyncData.getJSONObject("consumable");
+        JSONObject stack = consumable == null ? null : consumable.getJSONObject(itemId);
+        JSONObject slot = stack == null ? null : stack.getJSONObject(instId);
+        if (slot == null || slot.getIntValue("count") <= 0) {
+            out.put("error", "没有这张时装自选凭证: " + itemId + "/" + instId);
+            return out;
+        }
+        JSONObject skinNode = UserSyncData.getJSONObject("skin");
+        if (skinNode == null) {
+            skinNode = new JSONObject(true);
+            UserSyncData.put("skin", skinNode);
+        }
+        JSONObject owned = skinNode.getJSONObject("characterSkins");
+        if (owned == null) {
+            owned = new JSONObject(true);
+            skinNode.put("characterSkins", owned);
+        }
+        if (owned.containsKey(skinId)) {
+            out.put("error", "已拥有该时装: " + skinId);
+            return out;
+        }
+
+        // 扣券
+        slot.put("count", slot.getIntValue("count") - 1);
+        JSONObject stackDelta = new JSONObject(true);
+        stackDelta.put(instId, slot);
+        JSONObject consumableDelta = new JSONObject(true);
+        consumableDelta.put(itemId, stackDelta);
+
+        // 发皮肤
+        long nowTs = ArknightsApplication.getTimestamp();
+        owned.put(skinId, 1);
+        JSONObject skinTs = skinNode.getJSONObject("skinTs");
+        if (skinTs == null) {
+            skinTs = new JSONObject(true);
+            skinNode.put("skinTs", skinTs);
+        }
+        skinTs.put(skinId, nowTs);
+        JSONObject skinsDelta = new JSONObject(true);
+        skinsDelta.put(skinId, 1);
+
+        JSONObject modified = new JSONObject(true);
+        modified.put("consumable", consumableDelta);
+        JSONObject skinDelta = new JSONObject(true);
+        skinDelta.put("characterSkins", skinsDelta);
+        modified.put("skin", skinDelta);
+
+        JSONArray itemGet = new JSONArray();
+        JSONObject one = new JSONObject(true);
+        one.put("id", skinId);
+        one.put("type", "CHAR_SKIN");
+        one.put("count", 1);
+        itemGet.add(one);
+
+        out.put("modified", modified);
+        out.put("itemGet", itemGet);
+        return out;
     }
 
     private static JSONObject validTimeInfo() {

@@ -38,6 +38,8 @@ public class businessCard {
         long uid = account.getUid();
         JSONObject userData = holder.getJSONObject("user");
 
+        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         int flag = jsonBody.getIntValue("flag");
         JSONObject content = jsonBody.getJSONObject("content");
 
@@ -123,12 +125,15 @@ public class businessCard {
             tmpl.put(skinId, content.getIntValue("skinTmpl"));
         }
 
+        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "EditBusinessCard", 1);
         userDao.setUserData(uid, userData);
         ArknightsApplication.LOGGER.info("[businessCard] uid={} flag={} 名片已更新（皮肤 {}）", uid, flag, skinId);
 
         JSONObject modified = new JSONObject(true);
         modified.put("nameCardStyle", nameCardStyle);
         JSONObject playerDataDelta = new JSONObject(true);
+        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
 

@@ -35,6 +35,9 @@ public class quest {
     /** 本次战斗是否用了助战（uid → true），battleStart 写、battleFinish 读 */
     private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> ASSIST_BATTLES =
             new java.util.concurrent.ConcurrentHashMap<>();
+    /** 本次战斗是否用代理指挥（uid → true），battleStart 写、battleFinish 读 */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> REPLAY_BATTLES =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.concurrent.ConcurrentHashMap<String, Long> BATTLE_CREATED =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final long BATTLE_ID_TTL_SECONDS = 6 * 3600L;
@@ -104,6 +107,12 @@ public class quest {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     // 助战：客户端在 battleStart 里带 assistFriend（含助战干员信息）。
                     // 记一下这场用了助战，battleFinish 里推进「使用助战通关」任务。
+                    // 代理指挥：isReplay=1 表示这局是代理作战，battleFinish 里推进 StageWithReplay
+                    if (isReplay == 1) {
+                        REPLAY_BATTLES.put(uid, Boolean.TRUE);
+                    } else {
+                        REPLAY_BATTLES.remove(uid);
+                    }
                     if (JsonBody.getJSONObject("assistFriend") != null) {
                         ASSIST_BATTLES.put(uid, Boolean.TRUE);
                         ArknightsApplication.LOGGER.info("[quest] uid={} 本场使用助战: {}", uid,
@@ -124,8 +133,20 @@ public class quest {
             }
 
                     if (usePracticeTicket == 1) {
-                        UserSyncData.getJSONObject("status").put("practiceTicket", UserSyncData.getJSONObject("status").getIntValue("practiceTicket") - 1);
+                        int ticket = UserSyncData.getJSONObject("status").getIntValue("practiceTicket");
+                        if (ticket <= 0) {
+                            result = new JSONObject(true);
+                            result.put("result", 1);
+                            result.put("error", "演习券不足");
+                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 演习券不足（{}），拒绝开战 {}", uid, ticket, stageId);
+                            return result;
+                        }
+                        UserSyncData.getJSONObject("status").put("practiceTicket", ticket - 1);
                         UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 1);
+                    } else {
+                        // 上次演习中途强退会残留 practiceTimes=1，非演习开战必须清掉，
+                        // 否则通关会被误判进演习模式（白扣理智、0 奖励）
+                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 0);
                     }
                     UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("startTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("startTimes") + 1);
 
@@ -134,8 +155,19 @@ public class quest {
                     boolean apProtect = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
                             .getJSONObject(stageId).getIntValue("noCostCnt") == 1;
                     if (usePracticeTicket != 1 && !apProtect && apCostNow > 0) {
+                        // 先结算自然恢复（保留余数），再判断理智是否足够
+                        settleNaturalAp(apStatus, ArknightsApplication.getTimestamp());
+                        if (apStatus.getIntValue("ap") < apCostNow) {
+                            result = new JSONObject(true);
+                            result.put("result", 1);
+                            result.put("error", "理智不足");
+                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 理智不足（{}/{}），拒绝开战 {}",
+                                    uid, apStatus.getIntValue("ap"), apCostNow, stageId);
+                            return result;
+                        }
                         int apLeft = apStatus.getIntValue("ap") - apCostNow;
                         apStatus.put("ap", Math.max(0, apLeft));
+                        com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "CostAp", apCostNow);
                         ArknightsApplication.LOGGER.info("[battleStart] 扣理智 {} → {}（关卡 {} 消耗 {}）",
                                 apLeft + apCostNow, Math.max(0, apLeft), stageId, apCostNow);
                     }
@@ -222,6 +254,8 @@ public class quest {
 
         // 3. 获取用户数据
         JSONObject UserSyncData = JSON.parseObject(account.getUser());
+        // 任务状态快照：结算末尾统一重算并把它与操作后状态比对，决定是否下发增量
+        String missionSnap = MissionHelper.snapshotMission(UserSyncData);
         JSONObject BattleData = null;
         try {
             BattleData = Utils.BattleData_decrypt(JsonBody.getString("data"),
@@ -322,6 +356,10 @@ public class quest {
         if (Boolean.TRUE.equals(ASSIST_BATTLES.remove(uid))) {
             MissionHelper.addProgress(UserSyncData, "StageWithAssistChar", 1);
         }
+        // 代理指挥通关（guide_16「使用代理指挥完成任意关卡1次」）
+        if (Boolean.TRUE.equals(REPLAY_BATTLES.remove(uid))) {
+            MissionHelper.addProgress(UserSyncData, "StageWithReplay", 1);
+        }
         // 新服开启活动 V3：打完一局立刻重算见习任务进度（不用等重进主界面）
         MissionHelper.refreshGuideV3(UserSyncData);
         if (!touchedMissions.isEmpty()) {
@@ -329,14 +367,24 @@ public class quest {
         }
 
         // 10. 首次通关奖励
+        // ONCE（首通）与 COMPLETE（首次三星源石）必须解耦：
+        // 首次只 2 星 → 只发 ONCE；之后补打 3 星 → 只发 COMPLETE
         boolean FirstClear = checkFirstClear(UserSyncData, stageId);
+        JSONObject stageRecord = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
+                .getJSONObject(stageId);
+        int prevState = stageRecord == null ? 0 : stageRecord.getIntValue("completeState");
+        boolean firstThreeStar = prevState < 3 && completeState >= 3;
         JSONObject recruit = new JSONObject();
         JSONObject charGet = null;
         if (FirstClear) {
-            charGet = handleFirstClearRewards(UserSyncData, stageId, chars, troop, firstReward);
+            charGet = handleFirstClearRewards(UserSyncData, stageId, chars, troop, firstReward,
+                    firstThreeStar);
             if (stageId.equals("main_00-02") ) {
                 recruit = handleNormalGachaUnlock(UserSyncData, uid);
             }
+        } else if (firstThreeStar) {
+            // 首通时没到 3 星，这次补上的三星源石在这里发
+            grantCompleteRewards(UserSyncData, stageId, chars, troop, firstReward);
         }
 
         // 11. 关卡解锁
@@ -389,10 +437,10 @@ public class quest {
                 }
             }
         }
-        // 15.1 任务有变化时把 mission 一起下发（buildPlayerDataDelta 不含 mission）
-        if (!touchedMissions.isEmpty()) {
-            playerDataDelta.getJSONObject("modified").put("mission", UserSyncData.getJSONObject("mission"));
-        }
+        // 15.1 实时重算任务并下发增量（不只看 touchedMissions：
+        //      状态型任务/见习任务可能只靠重算推进，也必须让客户端看到）
+        JSONObject modifiedDelta = playerDataDelta.getJSONObject("modified");
+        MissionHelper.syncAndPutDelta(UserSyncData, modifiedDelta, missionSnap);
         result.put("playerDataDelta", playerDataDelta);
         UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("completeTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1);
 
@@ -487,21 +535,47 @@ public class quest {
         }
     }
 
-    private void handleApConsumption(JSONObject UserSyncData, int apCost, int completeState, JSONObject stage_table) {
-        int nowTime = (int)(new Date().getTime() / 1000L);
-        int lastApAddTime = UserSyncData.getJSONObject("status").getIntValue("lastApAddTime");
-        int addAp = (nowTime - lastApAddTime) / 360;
-
-        if (UserSyncData.getJSONObject("status").getIntValue("ap") < UserSyncData.getJSONObject("status").getIntValue("maxAp")) {
-            if (UserSyncData.getJSONObject("status").getIntValue("ap") + addAp >= UserSyncData.getJSONObject("status").getIntValue("maxAp")) {
-                UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("maxAp"));
-                UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-            } else if (addAp != 0) {
-                UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") + addAp);
-                UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-            }
+    /**
+     * 自然回体结算：严格按 lastApAddTime + add*360 推进，
+     * 保留不足 6 分钟（360s）的读秒余数，避免每次开战/吃药把零头清零。
+     *
+     * @return 本次恢复的理智点数
+     */
+    public static int settleNaturalAp(JSONObject status, long nowSec) {
+        if (status == null) {
+            return 0;
         }
+        int maxAp = status.getIntValue("maxAp");
+        int ap = status.getIntValue("ap");
+        long last = status.getLongValue("lastApAddTime");
+        if (last <= 0 || last > nowSec) {
+            status.put("lastApAddTime", nowSec);
+            return 0;
+        }
+        if (maxAp > 0 && ap >= maxAp) {
+            // 满理智时计时无意义，重置计时点
+            status.put("lastApAddTime", nowSec);
+            return 0;
+        }
+        long add = (nowSec - last) / 360L;
+        if (add <= 0) {
+            return 0;
+        }
+        long next = (long) ap + add;
+        if (maxAp > 0 && next >= maxAp) {
+            status.put("ap", maxAp);
+            status.put("lastApAddTime", nowSec);
+            return maxAp - ap;
+        }
+        status.put("ap", (int) next);
+        // 保留余数：只推进整 360s 的部分
+        status.put("lastApAddTime", last + add * 360L);
+        return (int) add;
+    }
 
+    private void handleApConsumption(JSONObject UserSyncData, int apCost, int completeState, JSONObject stage_table) {
+        long nowTime = ArknightsApplication.getTimestamp();
+        settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
         UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") - apCost);
     }
 
@@ -513,22 +587,10 @@ public class quest {
             UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("noCostCnt", 0);
         }
 
-        int nowTime = (int)(new Date().getTime() / 1000L);
-        int lastApAddTime = UserSyncData.getJSONObject("status").getIntValue("lastApAddTime");
-        int addAp = (nowTime - lastApAddTime) / 360;
-
-        if (UserSyncData.getJSONObject("status").getIntValue("ap") < UserSyncData.getJSONObject("status").getIntValue("maxAp")) {
-            if (UserSyncData.getJSONObject("status").getIntValue("ap") + addAp >= UserSyncData.getJSONObject("status").getIntValue("maxAp")) {
-                UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("maxAp"));
-                UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-            } else {
-                UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") + addAp);
-                UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
-            }
-        }
+        long nowTime = ArknightsApplication.getTimestamp();
+        settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
 
         UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") + apFailReturn);
-        UserSyncData.getJSONObject("status").put("lastApAddTime", nowTime);
         userDao.setUserData(uid, UserSyncData);
 
         JSONObject result = new JSONObject(true);
@@ -600,7 +662,8 @@ public class quest {
     }
 
     private JSONObject handleFirstClearRewards(JSONObject UserSyncData, String stageId,
-                                               JSONObject chars, JSONObject troop, JSONArray firstReward) {
+                                               JSONObject chars, JSONObject troop,
+                                               JSONArray firstReward, boolean firstThreeStar) {
         JSONObject charGet = null;
         // 阿米娅模板解锁（升变）：近卫 ← main_08-16 通关、医疗 ← main_14-20 通关
         int amiyaUnlocked = com.hypergryph.arknights.core.chartemplate.AmiyaTemplate
@@ -629,7 +692,10 @@ public class quest {
             String reward_id = reward.getString("id");
             String reward_type = reward.getString("type");
 
-            if (dropType == 1 || dropType == 8) {
+            // ONCE = 首通；COMPLETE = 首次三星（源石）
+            boolean wantOnces = dropType == 1;
+            boolean wantComplete = dropType == 8 && firstThreeStar;
+            if (wantOnces || wantComplete) {
                 JSONObject rewardCharGet = handleFirstClearReward(UserSyncData, reward_id, reward_type, chars, troop);
                 if (rewardCharGet != null) {
                     charGet = rewardCharGet;
@@ -645,6 +711,39 @@ public class quest {
         }
         ArknightsApplication.LOGGER.info("First rewards extracted: " + firstReward.toJSONString());
         return charGet;
+    }
+
+
+    /**
+     * 非首通、但本次首次达成三星时，单独发放 dropType == COMPLETE（源石）的奖励。
+     */
+    private void grantCompleteRewards(JSONObject UserSyncData, String stageId,
+                                      JSONObject chars, JSONObject troop, JSONArray firstReward) {
+        JSONObject stageCfg = stageTable.getJSONObject(stageId);
+        JSONObject dropInfo = stageCfg == null ? null : stageCfg.getJSONObject("stageDropInfo");
+        JSONArray displayDetailRewards = dropInfo == null ? null
+                : dropInfo.getJSONArray("displayDetailRewards");
+        if (displayDetailRewards == null) {
+            return;
+        }
+        for (int i = 0; i < displayDetailRewards.size(); i++) {
+            JSONObject reward = displayDetailRewards.getJSONObject(i);
+            if (resolveDropType(reward.getString("dropType")) != 8) {
+                continue;
+            }
+            String rewardId = reward.getString("id");
+            String rewardType = reward.getString("type");
+            handleFirstClearReward(UserSyncData, rewardId, rewardType, chars, troop);
+            if (!"CHAR".equals(rewardType)) {
+                JSONObject filtered = new JSONObject();
+                filtered.put("type", rewardType);
+                filtered.put("id", rewardId);
+                filtered.put("count", 1);
+                firstReward.add(filtered);
+            }
+            ArknightsApplication.LOGGER.info("[battleFinish] 首次三星补发 COMPLETE 奖励 {} ({})",
+                    rewardId, rewardType);
+        }
     }
 
     private JSONObject handleFirstClearReward(JSONObject UserSyncData, String reward_id, String reward_type,
@@ -1371,6 +1470,56 @@ public class quest {
         return delta.isEmpty() ? null : delta;
     }
 
+    /** 货物运送（CE-1..6）三星龙门币总额（官服口径） */
+    private static int ceGoldTarget(String code) {
+        if (code == null) {
+            return 0;
+        }
+        switch (code) {
+            case "CE-1": return 1700;
+            case "CE-2": return 2800;
+            case "CE-3": return 4100;
+            case "CE-4": return 5700;
+            case "CE-5": return 7500;
+            case "CE-6": return 10000;
+            default: return 0;
+        }
+    }
+
+    /**
+     * 日常资源本按官服标准产出计算单个掉落的数量。
+     * 3 星全额；2 星按 0.85 折算并保底 1 个。
+     * <p>
+     * 锚点来自官方统计：
+     * - LS-6（36 理智）：高级作战记录 ×4、中级作战记录 ×2（合计 10,000 经验）
+     * - AP-5（30 理智）：采购凭证 ×21（约 0.7/理智）
+     * - 活动代币：1 理智 = 1 代币
+     * 其余资源本（CA/SK）官方数值未在此版本核对，暂按 1 个处理。
+     */
+    private int resolveStageDropCount(JSONObject stage_table, JSONObject reward, int completeState, int DropRate) {
+        String id = reward.getString("id");
+        String type = reward.getString("type");
+        String code = stage_table.getString("code");
+        int apCost = Math.max(1, stage_table.getIntValue("apCost"));
+        double base;
+        if ("ACTIVITY_ITEM".equals(type)) {
+            base = apCost;                                  // 1 理智 = 1 活动代币
+        } else if (code != null && code.startsWith("LS-")) {
+            base = "2004".equals(id) ? apCost * (4.0 / 36.0)
+                    : "2003".equals(id) ? apCost * (2.0 / 36.0) : 0;
+        } else if (code != null && code.startsWith("AP-")) {
+            base = "4006".equals(id) ? apCost * 0.7 : 0;
+        } else {
+            base = 0;
+        }
+        if (base <= 0) {
+            return Math.max(1, DropRate);
+        }
+        double scale = completeState == 3 ? 1.0 : 0.85;
+        int n = (int) Math.floor(base * scale * DropRate);
+        return Math.max(1, n);
+    }
+
     private JSONObject calculateRewards(JSONObject UserSyncData, JSONObject stage_table,
                                         int completeState, boolean FirstClear, int DropRate,
                                         JSONArray firstReward) {
@@ -1387,9 +1536,16 @@ public class quest {
         int expGain = stage_table.getIntValue("expGain");
         int goldGain = stage_table.getIntValue("goldGain");
 
+        // 货物运送（CE-*）：三星龙门币总额对齐官服，避免 8325×1.2 差零头与重复的「龙门币 ×1」
+        int ceTarget = ceGoldTarget(stage_table.getString("code"));
+        if (ceTarget > 0) {
+            goldGain = completeState == 3 ? ceTarget : (int) Math.floor(ceTarget * 0.85);
+        } else if (completeState == 3) {
+            goldGain = (int)(goldGain * 1.2);
+        }
+
         if (completeState == 3) {
             expGain = (int)(expGain * 1.2);
-            goldGain = (int)(goldGain * 1.2);
             result.put("goldScale", 1.2);
             result.put("expScale", 1.2);
         } else {
@@ -1417,18 +1573,53 @@ public class quest {
         // 处理掉落奖励
         JSONArray displayDetailRewards = stage_table.getJSONObject("stageDropInfo").getJSONArray("displayDetailRewards");
 
-        for (int i = 0; i < displayDetailRewards.size(); i++) {
-            JSONObject reward = displayDetailRewards.getJSONObject(i);
-            int occPercent = resolveOccPercent(reward.getString("occPercent"));
-            int dropType = resolveDropType(reward.getString("dropType"));
-            int reward_count = 1 * DropRate;
-            String reward_id = reward.getString("id");
-            String reward_type = reward.getString("type");
+        // 芯片搜索（PR-*）：两条 USUAL 候选互斥，必掉 1 个
+        String stageCode = stage_table.getString("code");
+        if (stageCode != null && stageCode.startsWith("PR-")) {
+            JSONObject chipPick = null;
+            List<JSONObject> chips = new ArrayList<>();
+            for (int i = 0; i < displayDetailRewards.size(); i++) {
+                JSONObject r = displayDetailRewards.getJSONObject(i);
+                if ("MATERIAL".equals(r.getString("type")) && "NORMAL".equals(r.getString("dropType"))) {
+                    chips.add(r);
+                }
+            }
+            if (!chips.isEmpty()) {
+                chipPick = chips.get(new java.util.Random().nextInt(chips.size()));
+                handleDropReward(UserSyncData, resolveOccPercent(chipPick.getString("occPercent")), 0, 1,
+                        chipPick.getString("id"), chipPick.getString("type"),
+                        completeState, FirstClear, additionalRewards, unusualRewards,
+                        furnitureRewards, firstRewards, rewards);
+            }
+            for (int i = 0; i < displayDetailRewards.size(); i++) {
+                JSONObject reward = displayDetailRewards.getJSONObject(i);
+                if ("MATERIAL".equals(reward.getString("type")) && "NORMAL".equals(reward.getString("dropType"))) {
+                    continue;   // 已由互斥抽取处理
+                }
+                handleDropReward(UserSyncData, resolveOccPercent(reward.getString("occPercent")),
+                        resolveDropType(reward.getString("dropType")), 1,
+                        reward.getString("id"), reward.getString("type"),
+                        completeState, FirstClear, additionalRewards, unusualRewards,
+                        furnitureRewards, firstRewards, rewards);
+            }
+        } else {
+            for (int i = 0; i < displayDetailRewards.size(); i++) {
+                JSONObject reward = displayDetailRewards.getJSONObject(i);
+                // CE-*：预览用 GOLD 条目已并入 goldGain，跳过避免重复「龙门币 ×1」
+                if (ceTarget > 0 && "GOLD".equals(reward.getString("type"))) {
+                    continue;
+                }
+                int occPercent = resolveOccPercent(reward.getString("occPercent"));
+                int dropType = resolveDropType(reward.getString("dropType"));
+                int reward_count = resolveStageDropCount(stage_table, reward, completeState, DropRate);
+                String reward_id = reward.getString("id");
+                String reward_type = reward.getString("type");
 
-            // 根据掉落类型和概率处理奖励
-            handleDropReward(UserSyncData, occPercent, dropType, reward_count, reward_id, reward_type,
-                    completeState, FirstClear, additionalRewards, unusualRewards,
-                    furnitureRewards, firstRewards, rewards);
+                // 根据掉落类型和概率处理奖励
+                handleDropReward(UserSyncData, occPercent, dropType, reward_count, reward_id, reward_type,
+                        completeState, FirstClear, additionalRewards, unusualRewards,
+                        furnitureRewards, firstRewards, rewards);
+            }
         }
 
         // 设置返回结果
@@ -1441,40 +1632,68 @@ public class quest {
         return result;
     }
 
+    private static final int PLAYER_MAX_LEVEL = 120;
+
+    /**
+     * 2019 年官服基础理智上限表（Lv.1 = 82 … Lv.120 = 135）。
+     * 官服此后做过两次全等级扩容：
+     * <ul>
+     *   <li>五周年（揭幕者们）全等级 +45（Lv.1 82→127）</li>
+     *   <li>七周年（相变临界，当前 2.8.01 版本线）再次全等级 +30（Lv.1 127→157）</li>
+     * </ul>
+     * 两次累计 +75，因此 2.8.01 真实上限为 Lv.1=157、Lv.2=159、Lv.120=210。
+     */
+    private static final JSONArray BASE_PLAYER_AP = JSON.parseArray("[82,84,86,88,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,120,120,120,120,121,121,121,121,121,122,122,122,122,122,123,123,123,123,123,124,124,124,124,124,125,125,125,125,125,126,126,126,126,126,127,127,127,127,127,128,128,128,128,128,129,129,129,129,129,130,130,130,130,130,130,130,130,130,130,130,130,130,130,130,130,131,131,131,131,132,132,132,132,133,133,133,133,134,134,134,134,135,135,135,135]");
+
+    /** 官服两次全等级扩容的累计加成（+45 +30） */
+    public static final int OFFICIAL_MAX_AP_BONUS = 75;
+
+    /** 该等级在 2019 基础表中的理智上限（也是「升级回复理智」的数值） */
+    public static int baseApForLevel(int level) {
+        int idx = Math.max(0, Math.min(BASE_PLAYER_AP.size() - 1, level - 1));
+        return BASE_PLAYER_AP.getIntValue(idx);
+    }
+
+    /** 官服 2.8.01 该等级应有的理智上限（基础值 + 75） */
+    public static int expectedMaxApForLevel(int level) {
+        return baseApForLevel(level) + OFFICIAL_MAX_AP_BONUS;
+    }
+
     private void handleExpReward(JSONObject UserSyncData, int expGain) {
         JSONArray playerExpMap = JSON.parseArray("[500,800,1240,1320,1400,1480,1560,1640,1720,1800,1880,1960,2040,2120,2200,2280,2360,2440,2520,2600,2680,2760,2840,2920,3000,3080,3160,3240,3350,3460,3570,3680,3790,3900,4200,4500,4800,5100,5400,5700,6000,6300,6600,6900,7200,7500,7800,8100,8400,8700,9000,9500,10000,10500,11000,11500,12000,12500,13000,13500,14000,14500,15000,15500,16000,17000,18000,19000,20000,21000,22000,23000,24000,25000,26000,27000,28000,29000,30000,31000,32000,33000,34000,35000,36000,37000,38000,39000,40000,41000,42000,43000,44000,45000,46000,47000,48000,49000,50000,51000,52000,54000,56000,58000,60000,62000,64000,66000,68000,70000,73000,76000,79000,82000,85000,88000,91000,94000,97000,100000]");
-        JSONArray playerApMap = JSON.parseArray("[82,84,86,88,90,91,92,93,94,95,96,97,98,99,100,101,102,103,104,105,106,107,108,109,110,111,112,113,114,115,116,117,118,119,120,120,120,120,120,121,121,121,121,121,122,122,122,122,122,123,123,123,123,123,124,124,124,124,124,125,125,125,125,125,126,126,126,126,126,127,127,127,127,127,128,128,128,128,128,129,129,129,129,129,130,130,130,130,130,130,130,130,130,130,130,130,130,130,130,130,131,131,131,131,132,132,132,132,133,133,133,133,134,134,134,134,135,135,135,135]");
-
-        int level = UserSyncData.getJSONObject("status").getIntValue("level");
-        if (level >= 120) return;
-
-        UserSyncData.getJSONObject("status").put("exp",
-                UserSyncData.getJSONObject("status").getIntValue("exp") + expGain);
-
-        for (int i = 0; i < playerExpMap.size(); i++) {
-            if (level == i + 1) {
-                if (playerExpMap.getIntValue(i) - UserSyncData.getJSONObject("status").getIntValue("exp") <= 0) {
-                    if (i + 2 == 120) {
-                        // 满级
-                        UserSyncData.getJSONObject("status").put("level", 120);
-                        UserSyncData.getJSONObject("status").put("exp", 0);
-                        UserSyncData.getJSONObject("status").put("maxAp", playerApMap.getIntValue(i + 1));
-                        UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("maxAp"));
-                    } else {
-                        // 升级
-                        UserSyncData.getJSONObject("status").put("level", i + 2);
-                        UserSyncData.getJSONObject("status").put("exp",
-                                UserSyncData.getJSONObject("status").getIntValue("exp") - playerExpMap.getIntValue(i));
-                        UserSyncData.getJSONObject("status").put("maxAp", playerApMap.getIntValue(i + 1));
-                        UserSyncData.getJSONObject("status").put("ap",
-                                UserSyncData.getJSONObject("status").getIntValue("ap") + UserSyncData.getJSONObject("status").getIntValue("maxAp"));
-                    }
-                    UserSyncData.getJSONObject("status").put("lastApAddTime", (int)(new Date().getTime() / 1000L));
-                }
+        JSONObject status = UserSyncData.getJSONObject("status");
+        if (status.getIntValue("level") >= PLAYER_MAX_LEVEL) {
+            return;
+        }
+        status.put("exp", status.getIntValue("exp") + expGain);
+        // 单场高经验可能连升多级：用 while 而不是单趟 for
+        while (status.getIntValue("level") < PLAYER_MAX_LEVEL) {
+            int lv = status.getIntValue("level");
+            int need = playerExpMap.getIntValue(lv - 1);
+            if (status.getIntValue("exp") < need) {
                 break;
             }
+            int newLevel = lv + 1;
+            int oldMaxAp = status.getIntValue("maxAp");
+            // 上限按官服 2.8.01（基础 +75）设置，回体量按基础表（= 新上限 - 75）
+            int newMaxAp = expectedMaxApForLevel(newLevel);
+            int apGain = baseApForLevel(newLevel);
+            status.put("exp", status.getIntValue("exp") - need);
+            status.put("level", newLevel);
+            status.put("maxAp", newMaxAp);
+            if (newLevel >= PLAYER_MAX_LEVEL) {
+                // 满级：保留原有（可能溢出的）理智，只加上限增量，不做截断
+                status.put("exp", 0);
+                int extra = Math.max(0, newMaxAp - oldMaxAp);
+                status.put("ap", status.getIntValue("ap") + extra);
+            } else {
+                status.put("ap", status.getIntValue("ap") + apGain);
+            }
+            // 秒级时间戳必须用 long，原来 (int) 强转会在 2038 年溢出
+            status.put("lastApAddTime", ArknightsApplication.getTimestamp());
         }
     }
+
 
     private void handleDropReward(JSONObject UserSyncData, int occPercent, int dropType, int reward_count,
                                   String reward_id, String reward_type, int completeState, boolean FirstClear,
@@ -1868,6 +2087,7 @@ public class quest {
                 } else {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     UserSyncData.getJSONObject("troop").getJSONObject("squads").getJSONObject(squadId).put("slots", JsonBody.getJSONArray("slots"));
+                    com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "SquadFormation", 1);
                     userDao.setUserData(uid, UserSyncData);
                     JSONObject result = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
@@ -2027,6 +2247,7 @@ public class quest {
                 } else {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     UserSyncData.getJSONObject("troop").getJSONObject("squads").getJSONObject(squadId).put("name", name);
+                    com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "ChangeSquadName", 1);
                     userDao.setUserData(uid, UserSyncData);
                     JSONObject result = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
@@ -2205,6 +2426,10 @@ public class quest {
                             fSlots, profession, true, usedCharIds);
                     if (entry != null) {
                         assistList.add(entry);
+                        // 有备注（alias）的好友视为星标好友，客户端会单独展示在「星标好友助战」栏
+                        if (friendAlias != null && !friendAlias.isEmpty()) {
+                            starFriendAssistList.add(entry);
+                        }
                     }
                 }
 
@@ -2420,6 +2645,60 @@ public class quest {
 
                     stages.put(stageId, stageRec);
                     dungeon.put("stages", stages);
+                    // 复刻区块解锁（官服抓包：finishStoryStage 响应带 modified.retro.block）
+                    // 映射链：retroTable.stageList[stageId].zoneId → zoneToRetro[zoneId] → retroId
+                    // （1507/1535 条 stage 可映射；act37side_st01 → permanent_sub_7_zone1 → permanent_sub_7_…）
+                    try {
+                        JSONObject retroTable = ArknightsApplication.retroTable;
+                        JSONObject stageList = retroTable == null ? null : retroTable.getJSONObject("stageList");
+                        JSONObject stageDef = stageList == null ? null : stageList.getJSONObject(stageId);
+                        String zoneId = stageDef == null ? null : stageDef.getString("zoneId");
+                        JSONObject zoneToRetro = retroTable == null ? null : retroTable.getJSONObject("zoneToRetro");
+                        String retroId = (zoneId == null || zoneToRetro == null) ? null
+                                : zoneToRetro.getString(zoneId);
+                        if (retroId != null) {
+                            JSONObject retroNode = UserSyncData.getJSONObject("retro");
+                            if (retroNode == null) {
+                                retroNode = new JSONObject(true);
+                                retroNode.put("coin", Math.max(0, retroTable.getIntValue("initRetroCoin")));
+                                retroNode.put("supplement", 1);
+                                retroNode.put("block", new JSONObject(true));
+                                retroNode.put("trail", new JSONObject(true));
+                                retroNode.put("lst", new JSONObject(true));
+                                retroNode.put("nst", new JSONObject(true));
+                                retroNode.put("rewardPerm", 0);
+                                UserSyncData.put("retro", retroNode);
+                            }
+                            JSONObject block = retroNode.getJSONObject("block");
+                            if (block == null) {
+                                block = new JSONObject(true);
+                                retroNode.put("block", block);
+                            }
+                            JSONObject item = block.getJSONObject(retroId);
+                            boolean needUnlock = item == null || item.getIntValue("locked") != 0;
+                            if (needUnlock) {
+                                if (item == null) {
+                                    item = new JSONObject(true);
+                                    block.put(retroId, item);
+                                }
+                                item.put("locked", 0);
+                                item.put("open", 1);
+                                JSONObject one = new JSONObject(true);
+                                one.put("locked", 0);
+                                one.put("open", 1);
+                                JSONObject blockDelta = new JSONObject(true);
+                                blockDelta.put(retroId, one);
+                                JSONObject retroDelta = new JSONObject(true);
+                                retroDelta.put("block", blockDelta);
+                                modified.put("retro", retroDelta);
+                                ArknightsApplication.LOGGER.info(
+                                        "[finishStoryStage] 解锁复刻区块 {}（stage={} zone={}）",
+                                        retroId, stageId, zoneId);
+                            }
+                        }
+                    } catch (Exception e) {
+                        ArknightsApplication.LOGGER.warn("[finishStoryStage] retro 解锁失败: {}", e.toString());
+                    }
                     modified.put("status", status);
                     modified.put("dungeon", dungeon);
                     hard_unlockStage.put("deleted", new JSONObject(true));

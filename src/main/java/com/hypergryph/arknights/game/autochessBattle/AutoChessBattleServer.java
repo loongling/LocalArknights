@@ -1,6 +1,7 @@
 package com.hypergryph.arknights.game.autochessBattle;
 
 import com.hypergryph.arknights.ArknightsApplication;
+import com.alibaba.fastjson.JSONObject;
 
 import com.hypergryph.arknights.game.autochessRoom.AutoChessProtocol;
 import io.netty.bootstrap.ServerBootstrap;
@@ -162,18 +163,46 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         static final String F2 = "act3autochess_battle_replay_2p.bin";
         static final String FOLD = "act3autochess_battle_replay.bin";
 
+        /** 回放搜索路径：配置优先（server.autochess.battleReplayDir），再退回几个默认位置 */
+        static List<java.nio.file.Path> searchPaths(String name) {
+            List<java.nio.file.Path> out = new ArrayList<>();
+            java.nio.file.Path cwd = java.nio.file.Paths.get(System.getProperty("user.dir"));
+            try {
+                JSONObject server = ArknightsApplication.serverConfig == null ? null
+                        : ArknightsApplication.serverConfig.getJSONObject("server");
+                JSONObject ac = server == null ? null : server.getJSONObject("autochess");
+                String dir = ac == null ? null : ac.getString("battleReplayDir");
+                if (dir != null && !dir.isEmpty()) {
+                    java.nio.file.Path p = java.nio.file.Paths.get(dir);
+                    if (!p.isAbsolute()) {
+                        p = cwd.resolve(dir);
+                    }
+                    out.add(p.resolve(name));
+                }
+            } catch (Exception ignore) {
+            }
+            out.add(cwd.resolve("replay").resolve(name));
+            out.add(cwd.resolve("..").resolve("replay").resolve(name));
+            out.add(cwd.resolve("work").resolve("replay").resolve(name));
+            return out;
+        }
+
         static synchronized Data load(String name) {
             Data cached = CACHE.get(name);
             if (cached != null) {
                 return cached;
             }
             try {
-                java.nio.file.Path p = java.nio.file.Paths.get(
-                        System.getProperty("user.dir"), "replay", name);
-                if (!java.nio.file.Files.exists(p)) {
-                    p = java.nio.file.Paths.get("work", "replay", name);
+                java.nio.file.Path p = null;
+                List<java.nio.file.Path> tried = searchPaths(name);
+                for (java.nio.file.Path cand : tried) {
+                    if (java.nio.file.Files.exists(cand)) {
+                        p = cand.toRealPath();
+                        break;
+                    }
                 }
-                if (!java.nio.file.Files.exists(p)) {
+                if (p == null) {
+                    ArknightsApplication.LOGGER.warn("[autochess][battle] 回放 " + name + " 找不到，试过: " + tried);
                     return null;
                 }
                 Data d = new Data();
