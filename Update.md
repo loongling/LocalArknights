@@ -1,3 +1,51 @@
+# v0.6.2.6 Beta
+
+## 修复（第四阶段 bug 单，按摘要 01~09 顺序）
+
+1. 主线第 11 章起通关后不解锁后续关卡（卡在 11-16）：补齐官服「标准环境通关=剧情环境通关、磨难通关=标准三星+剧情通关」规则；第 11 章及以后按 `stage_table.unlockCondition` 通用解锁（PASS=state≥2、COMPLETE=state=3，级联到稳定）；不在手写链里的剧情关（如 `st_11-03`）不再被忽略；登录自愈补标/补解锁老存档
+2. 主页特辑页添加时装保存后不显示：新增 `/gallery/saveDiyMagazineV2`、`saveDiyMagazineV1`、`changeMagazineSquad`，把版面真正写入 `gallery.leafMap` / `gallery.magazineSquad`（原先三个接口 404 被兜底成空增量，存档从未写入）
+3. 资质凭证区第一阶段换完不解锁第二阶段：按 `LowGoodList.groupsInfo.lggThreshold` 推进 `shop.LS.curGroupId`，购买后即时解锁，打开商店时自愈卡住的老存档
+4. 基建一键收取信赖没反应：按 04:00/16:00 刷新点生成信赖气泡（进驻上限 100 / 中枢副手上限 500 / 楼层副手上限 125）；实现 `/building/gainAllIntimacy`，重写单个收取（副手优先→进驻，上限 25570，同步 `troop.chars` + `troop.charGroup`）
+5. 双 UP「标准选调/中坚选调」累计次数不涨：新增 `gacha.double[poolId]`（`showCnt` / `hitCharState` / `hitCharId`），每次抽卡后累加并记录命中的第 1/2 名 UP 6★；老存档按已抽次数回填（抽卡前 + 登录各自愈一次）
+6. 中坚寻访凭证抽卡报 `5771 gacha_tkt_state_error`：凭证记在 `status.classicGachaTicket`（单抽）/ `status.classicTenGachaTicket`（十连），原先 `checkId` 只认 4003/7003/7004，凭证落到 `consumable` 里查不到。已补类型识别并从 `status` 读/扣；单抽 `useTkt=6`（中坚单抽）与 `useTkt=3`（限定免费单抽）不再误扣合成玉
+7. 中坚寻访卡池详情 500 / 抽到占位池干员：补全缺失的 `CLASSIC_DOUBLE_80_0_1`、`SINGLE_80_0_3`、`DOUBLE_80_0_4` 三个卡池 JSON（从官服 `getPoolDetail` 实拉，UP 与 `gacha_table.dynMeta` 逐字吻合）
+8. 商店显示「剩余 -1252 分钟 / 0 分钟」：官服静态商店表把多期轮换与往期活动商品的时间窗口都写在里面，下发时原样全给。新增 ilterActiveShopGoods，在 loadShopFile 里按当前时间过滤未开售（goodStartTime > now）与已下架（goodEndTime > 0 && now >= goodEndTime）商品，无时间字段的常驻商品不受影响。实测 HighGoodList 57→55、ClassicGoodList 41→39，与官服一致
+9. 签到时间改用 status.lastCheckInTs（老存档缺失时初始化为 0）：/account/syncStatus 与 /user/checkIn 统一读改该字段，避免用每次登录都刷新的 lastOnlineTs 判定跨日
+10. 贸易站交完订单显示「空闲中 / 设施停工」：`/building/deliveryOrder` 交付后只改 `lastUpdateTime`，`deliveryBatchOrder` 还主动 `remove("completeWorkTime")`，都没重算下一单。改为交付后立即 `advanceTrading` 重算 `state` / `completeWorkTime` / `next`
+11. 基建右上角「可收取信赖」红点卡死：新抽干员缺少 `bubble.private`，客户端把缺失值读成 0（空气泡约定是 -1）误判成有待确认；新增 `ensureAllCharBubbles` 在 `advanceBuildingTime` 自动补齐所有干员的 `bubble.normal/assist/private` 与 `privateRooms`，并实现 `/building/confirmPrivateDormIntimacy`
+12. 空基建会把当天的信赖刷新点先吃掉（随后放入干员当天不再冒气泡）：`refreshFavorBubbles` 改为**只有真的生成了气泡**才写刷新时间戳
+13. 制造站切换配方后不刷新完成时间：`/building/changeManufactureSolution` 只更新了 `buff.speed`，进度仍沿用旧配方。改为重置 `saveTime` / `processPoint` 并立即 `advanceManufacture` 重算 `completeWorkTime`
+14. 形艺特辑「领取创刊号」点了弹回、套组收藏领不到奖：`/gallery/getFirstRewards` 与 `/gallery/getCollectionRewards` 原先 404 被兜底成空增量，响应没有 `rewards`、`firstRewards` 没置 1、`leafMap`/`stickerMap` 也没解锁。现已实现：按 `magazineLeafData.constData.sysUnlockRewards` 展开 `ITEM_PACK` 发放初始特辑页与贴纸并置 `firstRewards=1`（幂等）；套组奖励按 `collectionSets.<setId>.missionList.<missionId>` 校验持有数（HOME_THEME / HOME_BACKGROUND / PLAYER_AVATAR / CHAR_SKIN / NAME_CARD_SKIN）后发放并记 `collectionRewards.<missionId>=1`。同时把 `gallery.stickerMap` 的历史 `{"ts":…}` 格式自愈成官服用的裸整型秒
+15. 基建跳序清理房间报「神经同步异常」：`cleanCostIndex` 原先把全布局同 `cleanCostId` 的槽位按编号排序后取 `indexOf`，玩家跳着清理时取到更靠后的材料阶梯（第 2 个电梯井被判成第 4 个），材料对不上就返回失败。改为按「玩家 `roomSlots` 里已存在的同 `cleanCostId` 槽位数」计算阶梯下标，并在校验材料前先 `advanceBuildingTime` 结算自然恢复的无人机
+
+## 仍有的问题
+
+1. 双 UP 池 150/300 抽「下次 6★ 必出 UP」目前只记录进度、**未强制改出货结果**（计数与命中状态已正确，保底强制逻辑待补）
+2. 中坚池副产物仍是黄票/普通信物：应发 `CLASSIC_SHD`（`classic_normal_ticket`，6★=100/5★=25/4★=5/3★=1）、`class_p_` 中坚信物，并把 `dexNav` 累加到 `classicCount` 而非 `count`
+3. `/shop/decomposeClassicPotentialItem` 仍按 `p_` 读取，应读 `class_p_` 且数量按 `classicPotentialMaterialConverter`（1/8/80/200）
+4. 限定池未发 `LMTGSID` 寻访数据契约代币；`RETURN_*` 归航池未接 `choosePoolUp` / `backflow` 自选 UP
+5. `/user/exchangeDiamondShard` 与抽卡之间缺少账号级并发锁（兑换后立刻十连可能读到旧余额）
+6. 基建 `/building/cleanRoomSlot`、`/building/buildRoom` 仍未加账号级并发锁；清理自动生成的房间（`AUTO_ROOM`）没有同步写 `building.rooms`，`repairRoomData` 也跳过 `ELEVATOR`/`CORRIDOR`
+7. `ArknightsApplication.checkCheckInItemType` 未映射 `MAGAZINE_LEAF`(17) / `STICKER`(15)，`processArray` 也没有对应写入分支 —— 只影响邮件/活动发放这类物品，`/gallery/getFirstRewards` 自己发放不受影响
+
+---
+
+# v0.6.2.5 Beta
+
+## 修复（v0.6.2.5 补丁）
+1. `/account/syncData` 报 `Optional long parameter 'uid' is present...`：`@PostMapping` 被插在工具方法上导致 `SyncData` 失去注解，已归位（同一问题在 `/mission/**` 兜底上也有，一并修好）
+2. 抽卡 50 抽软保底失效：保底水位写进了二次解析出来的临时对象，`setUserData` 存的是另一个对象，水位永远不增长
+3. 双 UP 卡池 UP 概率少一半：`upCharInfo.percent` 是「每名干员」占比，原代码只累加一次（双 UP 算成 25%、三 UP 算成 16.7%，应为 50%）
+4. 芯片搜索关（PR-*）不掉芯片：`handleDropReward` 的 `dropType` 传了字面量 `0`，而 `switch` 只有 2/3/4 分支，直接落空
+5. 回收站 `buff.apCost` 类型错误（整数 `0` → 对象 `{all,self}`），会让客户端反序列化报错；`display.buff` 按官服两份样本补为 25
+6. 回收站两个交互接口参数名与官服不一致，导致请求被当成「没有房间」：`boostRecycleRoom` 应为 `roomSlotId` + `costItemList`，`settleRecycleRoom` 应为 `roomSlotIdList`（数组，支持一次领取多个槽）并返回顶层 `rewards`
+
+## 仍有的问题
+1. 少量基建接口（排班改名、加工站分解、信赖一键领取、私人宿舍信赖、DIY 预设、缩略图、查看他人留言板）仍走空增量兜底
+2. 「开采协力」订单的交付/产出数值在 `building_data.json` 中未定义，当前使用占位值（可用 `config.json` 的 `building.tradingOrders.O_DIAMOND` 覆盖）
+3. `/gacha/choosePoolUp`（限定池自选 UP）目前只返回成功、**不记录选择** —— 玩家选了不生效；缺官服抓包契约，需一次真实操作才能对齐
+4. 引导任务 `guide_19`「在代理指挥中接管 1 场战斗」没有对应触发点，该任务无法完成；`BattleStart` 只带 `isReplay`（代理指挥），没有「接管」标记，同样缺契约
+
 # v0.6.2.4 Beta
 
 ## 新增功能
@@ -42,11 +90,6 @@
 3. 任务模板覆盖补齐至 45/46，并新增 5 个此前缺失的状态判定模板
 4. 好友名片/搜索结果统一走完整的档案组装（助战干员详情、名片样式、势力展示、合法生日、蚀刻章对象结构），并在助战列表补齐「星标好友助战」
 5. 复刻情报凭证的上限与发放量改为读取 `retro_table.json` 的 `retroCoinMaxOfLevels` / `retroCoinPerWeek`，不再写死
-
-## 仍有的问题
-1. 少量基建接口（排班改名、加工站分解、信赖一键领取、私人宿舍信赖、DIY 预设、缩略图、查看他人留言板）仍走空增量兜底
-2. 「开采协力」订单的交付/产出数值在 `building_data.json` 中未定义，当前使用占位值（可用 `config.json` 的 `building.tradingOrders.O_DIAMOND` 覆盖）
-
 
 # v0.6.1.6 Beta
 

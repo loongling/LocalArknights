@@ -19,25 +19,9 @@ public class mission {
     public mission() {
     }
 
+
+
     @PostMapping(value = {"/**"}, produces = {"application/json;charset=UTF-8"})
-    /**
-     * 领奖响应补齐任务之外的增量节点。
-     * 活动任务奖励会改动 user.activity（代币）、skin（时装）、building（家具）、medal（蚀刻章），
-     * 只下发 mission/inventory/status 时客户端要重登才看得到。
-     */
-    private static void putExtraNodes(JSONObject modified, JSONObject userData) {
-        if (modified == null || userData == null) {
-            return;
-        }
-        for (String node : new String[]{"activity", "medal", "skin", "building"}) {
-            JSONObject v = userData.getJSONObject(node);
-            if (v != null && !v.isEmpty() && !modified.containsKey(node)) {
-                modified.put(node, v);
-            }
-        }
-    }
-
-
     public JSONObject missionFallback(@RequestHeader(value = "secret", required = false) String secret,
                                       @RequestBody(required = false) JSONObject JsonBody,
                                       HttpServletRequest request) {
@@ -628,5 +612,22 @@ public class mission {
         result.put("items", items);
         result.put("playerDataDelta", playerDataDelta);
         return result;
+    }
+
+    /**
+     * 领奖响应补齐任务之外的增量节点。
+     * 活动任务奖励会改动 user.activity（代币）、skin（时装）、building（家具）、medal（蚀刻章），
+     * 只下发 mission/inventory/status 时客户端要重登才看得到。
+     */
+    private static void putExtraNodes(JSONObject modified, JSONObject userData) {
+        if (modified == null || userData == null) {
+            return;
+        }
+        for (String node : new String[]{"activity", "medal", "skin", "building"}) {
+            JSONObject v = userData.getJSONObject(node);
+            if (v != null && !v.isEmpty() && !modified.containsKey(node)) {
+                modified.put(node, v);
+            }
+        }
     }
 }

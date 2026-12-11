@@ -291,6 +291,89 @@ public class shop {
         }
     }
 
+    /**
+     * 资质凭证区阶段推进：取 {@code lggThreshold <= shop.LS.lggCostTotal} 的最高阶段，
+     * 与 {@code shop.LS.curGroupId} 不同就写回，并把新阶段放进增量。
+     *
+     * @param modified 可为 null（只要落库、不用下发时）
+     * @return 是否发生了推进
+     */
+    static boolean refreshLowShopGroup(JSONObject userData, JSONObject modified) {
+        JSONObject shop = userData == null ? null : userData.getJSONObject("shop");
+        if (shop == null) {
+            return false;
+        }
+        JSONObject ls = shop.getJSONObject("LS");
+        if (ls == null) {
+            ls = new JSONObject(true);
+            shop.put("LS", ls);
+        }
+        JSONObject lowList = ArknightsApplication.LowGoodList;
+        JSONArray groupsInfo = lowList == null ? null : lowList.getJSONArray("groupsInfo");
+        if (groupsInfo == null || groupsInfo.isEmpty()) {
+            return false;
+        }
+        int cost = ls.getIntValue("lggCostTotal");
+        String best = null;
+        int bestThreshold = Integer.MIN_VALUE;
+        for (int i = 0; i < groupsInfo.size(); i++) {
+            JSONObject g = groupsInfo.getJSONObject(i);
+            if (g == null) {
+                continue;
+            }
+            String groupId = g.getString("groupId");
+            int threshold = g.getIntValue("lggThreshold");
+            if (groupId == null || threshold > cost) {
+                continue;
+            }
+            if (threshold > bestThreshold) {
+                bestThreshold = threshold;
+                best = groupId;
+            }
+        }
+        if (best == null) {
+            return false;
+        }
+        String cur = ls.getString("curGroupId");
+        if (best.equals(cur)) {
+            return false;
+        }
+        ls.put("curGroupId", best);
+        if (modified != null) {
+            JSONObject shopDelta = modified.getJSONObject("shop");
+            if (shopDelta == null) {
+                shopDelta = new JSONObject(true);
+                modified.put("shop", shopDelta);
+            }
+            JSONObject lsDelta = shopDelta.getJSONObject("LS");
+            if (lsDelta == null) {
+                lsDelta = new JSONObject(true);
+                shopDelta.put("LS", lsDelta);
+            }
+            lsDelta.put("curGroupId", best);
+        }
+        ArknightsApplication.LOGGER.info("[shop] 资质凭证区推进：{} → {}（累计消耗 {}，门槛 {}）",
+                cur, best, cost, bestThreshold);
+        return true;
+    }
+
+    /** 打开资质凭证区时自愈：已满足门槛却卡在旧阶段的老存档 */
+    private static void healLowShopGroup(String secret) {
+        try {
+            List<Account> accounts = userDao.queryAccountBySecret(secret);
+            if (accounts.size() != 1) {
+                return;
+            }
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            if (refreshLowShopGroup(userData, null)) {
+                userDao.setUserData(account.getUid(), userData);
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[shop] 资质凭证区阶段自愈失败: {}", e.toString());
+        }
+    }
+
     private static void recordPurchase(JSONObject modified, JSONObject userData, String[] path,
                                        String goodId, int count, String costField, int costDelta) {
         com.hypergryph.arknights.core.shop.ShopPurchase.recordPurchase(modified, userData, path,
@@ -626,6 +709,7 @@ public class shop {
 
     @RequestMapping({"/getLowGoodList"})
     public JSONObject getLowGoodList(@RequestHeader(value = "secret", required = false) String secret) {
+        healLowShopGroup(secret);
         return withAvailableCounts(ArknightsApplication.LowGoodList, loadUserData(secret), goodId -> new String[]{"LS"});
     }
 
@@ -1293,6 +1377,10 @@ public class shop {
         recordPurchase(modified, userData, shopPath, goodId, count,
                 "lggShard".equals(currencyField) ? "lggCostTotal" : null,
                 "lggShard".equals(currencyField) ? price : 0);
+        // 资质凭证区：换完当前阶段立刻解锁下一阶段
+        if ("lggShard".equals(currencyField)) {
+            refreshLowShopGroup(userData, modified);
+        }
         // 每日/周任务：在资质/高级/采购凭证区购买任意商品
         com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "BuyShopItem", "0", null, 1);
         userDao.setUserData(account.getUid(), userData);
@@ -2138,12 +2226,99 @@ public class shop {
         return result;
     }
 
+    /** 有时间窗、需要按当前时间过滤的商店表（皮肤表不过滤：全量可购） */
+    private static final java.util.Set<String> TIME_FILTERED_SHOPS = new java.util.HashSet<>(
+            java.util.Arrays.asList("HighGoodList", "ClassicGoodList", "GPGoodList",
+                    "LowGoodList", "ExtraGoodList"));
+
+    /** 单条商品是否在售：未开售(start > now) 或 已下架(end > 0 && now >= end) 都算不在售 */
+    private static boolean isGoodActive(JSONObject good, long now) {
+        if (good == null) {
+            return false;
+        }
+        long start = good.getLongValue("goodStartTime");
+        long end = good.getLongValue("goodEndTime");
+        if (start > 0 && now < start) {
+            return false;
+        }
+        if (end > 0 && now >= end) {
+            return false;
+        }
+        return true;
+    }
+
+    /** 递归过滤：凡是以 goodId + goodStartTime/goodEndTime 组成的数组都按当前时间裁剪 */
+    @SuppressWarnings("unchecked")
+    private static void filterGoodArrays(Object node, long now) {
+        if (node instanceof JSONObject) {
+            JSONObject obj = (JSONObject) node;
+            for (String key : new java.util.ArrayList<>(obj.keySet())) {
+                Object v = obj.get(key);
+                if (v instanceof JSONArray) {
+                    JSONArray arr = (JSONArray) v;
+                    boolean isGoodArray = false;
+                    for (int i = 0; i < arr.size(); i++) {
+                        Object e = arr.get(i);
+                        if (e instanceof JSONObject && ((JSONObject) e).containsKey("goodId")
+                                && (((JSONObject) e).containsKey("goodStartTime")
+                                || ((JSONObject) e).containsKey("goodEndTime"))) {
+                            isGoodArray = true;
+                            break;
+                        }
+                    }
+                    if (isGoodArray) {
+                        JSONArray kept = new JSONArray();
+                        for (int i = 0; i < arr.size(); i++) {
+                            Object e = arr.get(i);
+                            if (e instanceof JSONObject && !isGoodActive((JSONObject) e, now)) {
+                                continue;
+                            }
+                            kept.add(e);
+                        }
+                        if (kept.size() != arr.size()) {
+                            ArknightsApplication.LOGGER.info(
+                                    "[shop] {} 过滤掉 {} 条未开售/已下架商品（保留 {} 条）",
+                                    key, arr.size() - kept.size(), kept.size());
+                        }
+                        obj.put(key, kept);
+                    } else {
+                        filterGoodArrays(arr, now);
+                    }
+                } else if (v instanceof JSONObject) {
+                    filterGoodArrays(v, now);
+                }
+            }
+        } else if (node instanceof JSONArray) {
+            JSONArray arr = (JSONArray) node;
+            for (int i = 0; i < arr.size(); i++) {
+                Object e = arr.get(i);
+                if (e instanceof JSONObject || e instanceof JSONArray) {
+                    filterGoodArrays(e, now);
+                }
+            }
+        }
+    }
+
+    /** 下发前过滤未开售 / 已下架商品，避免客户端显示负数或 0 分钟 */
+    static JSONObject filterActiveShopGoods(JSONObject data, long now) {
+        if (data == null) {
+            return null;
+        }
+        filterGoodArrays(data, now);
+        return data;
+    }
+
     private static JSONObject loadShopFile(String name) {
         String path = System.getProperty("user.dir") + "/data/shop/" + name + ".json";
         try {
             String content = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
                     java.nio.charset.StandardCharsets.UTF_8);
-            return JSONObject.parseObject(content);
+            JSONObject data = JSONObject.parseObject(content);
+            // 每次都是新解析的对象，就地过滤安全；覆盖 GET/POST 两条下发路径
+            if (data != null && TIME_FILTERED_SHOPS.contains(name)) {
+                filterActiveShopGoods(data, ArknightsApplication.getTimestamp());
+            }
+            return data;
         } catch (Exception e) {
             ArknightsApplication.LOGGER.error("[shop] 读取 {} 失败: {}", path, e.toString());
             return null;
@@ -2208,6 +2383,7 @@ public class shop {
     @PostMapping(value = {"/getLowGoodList"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject getLowGoodList(@RequestHeader(value = "secret", required = false) String secret,
                                      @RequestBody JSONObject jsonBody, HttpServletRequest request, HttpServletResponse response) {
+        healLowShopGroup(secret);
         return serveShopList("LowGoodList", "getLowGoodList", secret, request);
     }
 

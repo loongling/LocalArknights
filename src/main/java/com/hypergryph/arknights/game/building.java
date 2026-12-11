@@ -301,6 +301,16 @@ public class building {
         }
         boolean dirty = false;
 
+        // 气泡字段补全（缺失的 bubble.private 会让客户端误判私人宿舍红点）
+        if (ensureAllCharBubbles(building)) {
+            dirty = true;
+        }
+
+        // 信赖气泡：每个 04:00 / 16:00 刷新点生成一次
+        if (refreshFavorBubbles(building, now)) {
+            dirty = true;
+        }
+
         if (sanitizeRoomSlots(building, userData)) {
             dirty = true;
         }
@@ -1279,7 +1289,11 @@ public class building {
             buff.put("speed", 0.0);
         }
         if (!buff.containsKey("apCost")) {
-            buff.put("apCost", 0);
+            // 官服回收站的 apCost 是对象 {all, self}，写成整数 0 会让客户端反序列化报错
+            JSONObject apCost = new JSONObject(true);
+            apCost.put("all", 0);
+            apCost.put("self", new JSONObject(true));
+            buff.put("apCost", apCost);
         }
         if (!buff.containsKey("boostSpeed")) {
             buff.put("boostSpeed", 0.5);
@@ -1293,7 +1307,8 @@ public class building {
             display.put("base", -100);
         }
         if (!display.containsKey("buff")) {
-            display.put("buff", 0);
+            // 官服/B服两份样本都是 25（与干员加成无关，是固定显示值）
+            display.put("buff", 25);
         }
         int cap = recycleCapacity(level);
         if (node.getIntValue("capacity") != cap) {
@@ -1469,6 +1484,11 @@ public class building {
         if (buff != null) {
             // buff.speed 表示「除基础速度外的加成」，含在岗人数 buff 与干员技能
             buff.put("speed", Math.round((speed - base) * 1000) / 1000.0);
+        }
+        // display.buff 固定 25（官服/B服样本一致）；纠正曾被写成 0 的旧存档
+        JSONObject disp = node.getJSONObject("display");
+        if (disp != null && disp.getIntValue("buff") != 25) {
+            disp.put("buff", 25);
         }
         int capacity = node.getIntValue("capacity");
         JSONArray products = node.getJSONArray("productList");
@@ -2060,23 +2080,30 @@ public class building {
         }
     }
 
-    private static int cleanCostIndex(String roomSlotId, String cleanCostId) {
-        if (cleanCostId == null || LAYOUT_CLEAN_COSTS == null || !LAYOUT_CLEAN_COSTS.containsKey(cleanCostId)) {
+    /**
+     * 清理材料阶梯下标：官方 {@code cleanCosts.<id>.number} 按「玩家已清理同类型槽位数」递增（0 起始）。
+     * 所以统计玩家 {@code building.roomSlots} 里已存在、且同属该 cleanCostId 的槽位数量即可；
+     * 不能用全布局静态排序——跳序清理会取到更靠后的阶梯，材料对不上就报「神经同步异常」。
+     */
+    private static int cleanCostIndex(String roomSlotId, String cleanCostId, JSONObject roomSlots) {
+        if (cleanCostId == null || LAYOUT_CLEAN_COSTS == null
+                || !LAYOUT_CLEAN_COSTS.containsKey(cleanCostId)) {
             return -1;
         }
-        List<String> ids = new ArrayList<>();
-        for (String id : LAYOUT_SLOTS.keySet()) {
-            JSONObject s = LAYOUT_SLOTS.getJSONObject(id);
-            if (s != null && cleanCostId.equals(s.getString("cleanCostId"))) {
-                ids.add(id);
+        if (roomSlots == null) {
+            return 0;
+        }
+        int count = 0;
+        for (String id : roomSlots.keySet()) {
+            if (id.equals(roomSlotId)) {
+                continue;      // 正在清理的这个槽位还没建成，不计入
+            }
+            JSONObject cfg = LAYOUT_SLOTS.getJSONObject(id);
+            if (cfg != null && cleanCostId.equals(cfg.getString("cleanCostId"))) {
+                count++;
             }
         }
-        ids.sort((a, b) -> {
-            int na = slotNum(a);
-            int nb = slotNum(b);
-            return na != nb ? Integer.compare(na, nb) : a.compareTo(b);
-        });
-        return ids.indexOf(roomSlotId);
+        return Math.max(0, count);
     }
 
     @PostMapping(
@@ -2116,6 +2143,12 @@ public class building {
         JSONObject building = userData.getJSONObject("building");
         JSONObject roomSlots = building.getJSONObject("roomSlots");
 
+        // 先按当前时间结算自然恢复的无人机，再校验材料（否则可能拿旧值判断不足）
+        try {
+            advanceBuildingTime(userData, ArknightsApplication.getTimestamp());
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] cleanRoomSlot 时间推进失败: {}", e.toString());
+        }
         loadLayout();
 
         JSONObject slotDef = LAYOUT_SLOTS.getJSONObject(roomSlotId);
@@ -2132,7 +2165,7 @@ public class building {
         }
 
         String cleanCostId = slotDef.getString("cleanCostId");
-        int index = cleanCostIndex(roomSlotId, cleanCostId);
+        int index = cleanCostIndex(roomSlotId, cleanCostId, roomSlots);
         List<JSONObject> costItems = new ArrayList<>();
         if (index >= 0) {
             JSONObject costDef = LAYOUT_CLEAN_COSTS.getJSONObject(cleanCostId);
@@ -3882,7 +3915,11 @@ public class building {
     public JSONObject boostRecycleRoom(@RequestHeader(value = "secret", required = false) String secret,
                                        @RequestBody JSONObject jsonBody,
                                        HttpServletRequest request, HttpServletResponse response) {
-        String roomSlotId = jsonBody.getString("slotId");
+        // 官服参数名是 roomSlotId（不是 slotId），旧写法保留为兼容
+        String roomSlotId = jsonBody.getString("roomSlotId");
+        if (roomSlotId == null) {
+            roomSlotId = jsonBody.getString("slotId");
+        }
         ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
                 + "] /building/boostRecycleRoom slot=" + roomSlotId);
         if (!checkAccount(secret)) {
@@ -3925,7 +3962,27 @@ public class building {
             inv = new JSONObject(true);
             userData.put("inventory", inv);
         }
-        JSONObject reqItems = jsonBody.getJSONObject("items");
+        // 官服是 costItemList（ItemBundle 数组）；旧写法 items（{itemId:count}）保留兼容
+        JSONObject reqItems = new JSONObject(true);
+        JSONArray costList = jsonBody.getJSONArray("costItemList");
+        if (costList != null) {
+            for (int i = 0; i < costList.size(); i++) {
+                JSONObject one = costList.getJSONObject(i);
+                if (one == null) {
+                    continue;
+                }
+                String cid = one.getString("id");
+                int cnt = one.getIntValue("count");
+                if (cid != null && cnt > 0) {
+                    reqItems.put(cid, reqItems.getIntValue(cid) + cnt);
+                }
+            }
+        } else {
+            JSONObject legacy = jsonBody.getJSONObject("items");
+            if (legacy != null) {
+                reqItems = legacy;
+            }
+        }
         long addSeconds = 0L;
         JSONObject consumed = new JSONObject(true);
         if (reqItems != null) {
@@ -3982,11 +4039,28 @@ public class building {
     public JSONObject settleRecycleRoom(@RequestHeader(value = "secret", required = false) String secret,
                                         @RequestBody JSONObject jsonBody,
                                         HttpServletRequest request, HttpServletResponse response) {
-        String roomSlotId = jsonBody.getString("slotId");
+        // 官服参数是 roomSlotIdList（数组，可一次领取多个槽）；旧写法 slotId 保留兼容
+        JSONArray slotList = jsonBody.getJSONArray("roomSlotIdList");
+        if (slotList == null || slotList.isEmpty()) {
+            String one = jsonBody.getString("roomSlotId");
+            if (one == null) {
+                one = jsonBody.getString("slotId");
+            }
+            if (one != null && !one.isEmpty()) {
+                slotList = new JSONArray();
+                slotList.add(one);
+            }
+        }
         ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
-                + "] /building/settleRecycleRoom slot=" + roomSlotId);
+                + "] /building/settleRecycleRoom slots=" + slotList);
         if (!checkAccount(secret)) {
             return createError(secret, response);
+        }
+        if (slotList == null || slotList.isEmpty()) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "缺少 roomSlotIdList");
+            return bad;
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         JSONObject userData = JSON.parseObject(account.getUser());
@@ -3998,49 +4072,55 @@ public class building {
             return bad;
         }
         JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        if (slot == null || !"RECYCLE".equals(slot.getString("roomId"))) {
-            bad.put("result", 1);
-            bad.put("error", "不是回收站房间槽: " + roomSlotId);
-            return bad;
-        }
-        int level = Math.max(1, slot.getIntValue("level"));
         JSONObject rooms = building.getJSONObject("rooms");
         JSONObject bucket = rooms == null ? null : rooms.getJSONObject("RECYCLE");
-        JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
-        if (node == null) {
-            bad.put("result", 1);
-            bad.put("error", "回收站数据缺失");
-            return bad;
-        }
-        ensureRecycleNode(node, level);
-
-        long now = ArknightsApplication.getTimestamp();
-        advanceRecycle(node, level, now);
-
         JSONObject inv = userData.getJSONObject("inventory");
         if (inv == null) {
             inv = new JSONObject(true);
             userData.put("inventory", inv);
         }
-        JSONArray products = node.getJSONArray("productList");
+        long now = ArknightsApplication.getTimestamp();
         JSONArray rewards = new JSONArray();
-        if (products != null) {
-            for (int i = 0; i < products.size(); i++) {
-                JSONObject it = products.getJSONObject(i);
-                String itemId = it.getString("itemId");
-                int cnt = Math.max(1, it.getIntValue("count"));
-                inv.put(itemId, inv.getIntValue(itemId) + cnt);
-                JSONObject r = new JSONObject(true);
-                r.put("id", itemId);
-                r.put("count", cnt);
-                r.put("type", "MATERIAL");
-                rewards.add(r);
+        for (int si = 0; si < slotList.size(); si++) {
+            String roomSlotId = slotList.getString(si);
+            if (roomSlotId == null || roomSlotId.isEmpty()) {
+                continue;
             }
-            products.clear();
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            if (slot == null || !"RECYCLE".equals(slot.getString("roomId"))) {
+                continue;      // 非回收站槽直接跳过（多槽批量领取时不应整体失败）
+            }
+            int level = Math.max(1, slot.getIntValue("level"));
+            JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
+            if (node == null) {
+                continue;
+            }
+            ensureRecycleNode(node, level);
+            advanceRecycle(node, level, now);
+            JSONArray products = node.getJSONArray("productList");
+            if (products != null) {
+                for (int i = 0; i < products.size(); i++) {
+                    JSONObject it = products.getJSONObject(i);
+                    if (it == null) {
+                        continue;
+                    }
+                    String itemId = it.getString("itemId");
+                    if (itemId == null) {
+                        continue;
+                    }
+                    int cnt = Math.max(1, it.getIntValue("count"));
+                    inv.put(itemId, inv.getIntValue(itemId) + cnt);
+                    JSONObject r = new JSONObject(true);
+                    r.put("id", itemId);
+                    r.put("count", cnt);
+                    r.put("type", "MATERIAL");
+                    rewards.add(r);
+                }
+                products.clear();
+            }
+            node.put("productList", products == null ? new JSONArray() : products);
+            refreshRecycleNode(node, slot, level, userData, roomSlotId);
         }
-        node.put("productList", products == null ? new JSONArray() : products);
-        refreshRecycleNode(node, slot, level, userData, roomSlotId);
 
         userDao.setUserData(account.getUid(), userData);
 
@@ -4057,7 +4137,7 @@ public class building {
         JSONObject result = new JSONObject(true);
         result.put("playerDataDelta", playerDataDelta);
         result.put("rewards", rewards);
-        ArknightsApplication.LOGGER.info("[building] 回收站 {} 收取 {} 种产物", roomSlotId, rewards.size());
+        ArknightsApplication.LOGGER.info("[building] 回收站领取 {} 个槽，共 {} 种产物", slotList.size(), rewards.size());
         return result;
     }
 
@@ -5774,6 +5854,196 @@ public class building {
         return result;
     }
 
+    /** 信赖点上限（官服实测满值 25570） */
+    private static final int FAVOR_POINT_MAX = 25570;
+
+    /**
+     * 最近一个已过的信赖刷新点（东八区 04:00 / 16:00）。
+     * 04:00 前算前一天 16:00，04:00~16:00 算当天 04:00，16:00 后算当天 16:00。
+     */
+    static long favorRefreshPoint(long now) {
+        long dayStart = Math.floorDiv(now - 4 * 3600L, 86400L) * 86400L + 4 * 3600L;
+        long evening = dayStart + 12 * 3600L;
+        if (now >= evening) {
+            return evening;
+        }
+        if (now >= dayStart) {
+            return dayStart;
+        }
+        return evening - 86400L;
+    }
+
+    /** roomSlotId → 房间类型（CONTROL/DORMITORY/...），查不到返回 null */
+    private static String roomIdOfSlot(JSONObject building, String roomSlotId) {
+        JSONObject roomSlots = building == null ? null : building.getJSONObject("roomSlots");
+        JSONObject slot = roomSlots == null ? null : roomSlots.getJSONObject(roomSlotId);
+        return slot == null ? null : slot.getString("roomId");
+    }
+
+    /**
+     * 生成信赖气泡（每个刷新点一次，未收取的会被覆盖）。
+     * 数据来源：DORMITORY.<slot>.comfort 之和 = 总氛围。
+     */
+    static boolean refreshFavorBubbles(JSONObject building, long now) {
+        if (building == null) {
+            return false;
+        }
+        JSONObject chars = building.getJSONObject("chars");
+        JSONObject rooms = building.getJSONObject("rooms");
+        if (chars == null || chars.isEmpty() || rooms == null) {
+            return false;
+        }
+        long point = favorRefreshPoint(now);
+        JSONObject local = building.getJSONObject("localBuildingFavor");
+        if (local == null) {
+            local = new JSONObject(true);
+            building.put("localBuildingFavor", local);
+        }
+        if (local.getLongValue("ts") >= point) {
+            return false;
+        }
+
+        int totalAmbience = 0;
+        int dormCount = 0;
+        JSONObject dorm = rooms.getJSONObject("DORMITORY");
+        if (dorm != null) {
+            for (String slot : dorm.keySet()) {
+                JSONObject node = dorm.getJSONObject(slot);
+                if (node == null) {
+                    continue;
+                }
+                totalAmbience += Math.max(0, node.getIntValue("comfort"));
+                dormCount++;
+            }
+        }
+        int avgAmbience = dormCount <= 0 ? 0 : totalAmbience / dormCount;
+        int normalAdd = Math.min(100, totalAmbience * 100 / 20000);
+        int controlAdd = Math.min(500, totalAmbience * 500 / 20000);
+        int floorAdd = Math.min(125, avgAmbience * 125 / 5000);
+
+        boolean changed = false;
+        for (String key : chars.keySet()) {
+            JSONObject c = chars.getJSONObject(key);
+            if (c == null) {
+                continue;
+            }
+            String roomSlotId = c.getString("roomSlotId");
+            if (roomSlotId == null || roomSlotId.isEmpty()) {
+                continue;
+            }
+            JSONObject bubble = c.getJSONObject("bubble");
+            if (bubble == null) {
+                bubble = new JSONObject(true);
+                c.put("bubble", bubble);
+            }
+            if (normalAdd > 0) {
+                bubble.put("normal", bubbleNode(normalAdd, now));
+                changed = true;
+            }
+            // index >= 1 是副手（0 是房间负责人）
+            if (c.getIntValue("index") >= 1) {
+                String roomId = roomIdOfSlot(building, roomSlotId);
+                int add = "CONTROL".equals(roomId) ? controlAdd : floorAdd;
+                if (add > 0) {
+                    bubble.put("assist", bubbleNode(add, now));
+                    changed = true;
+                }
+            }
+        }
+        if (!changed) {
+            // 空基建（没人进驻）就不算「已发过」：否则当天放进干员也不会再冒气泡
+            ArknightsApplication.LOGGER.info("[building] 信赖刷新点 {}：无干员进驻，跳过", point);
+            return false;
+        }
+        local.put("ts", point);
+        ArknightsApplication.LOGGER.info(
+                "[building] 信赖气泡刷新点 {}：总氛围 {}，normal={} control={} floor={}",
+                point, totalAmbience, normalAdd, controlAdd, floorAdd);
+        return true;
+    }
+
+    /** 取气泡里的可收取量（没有气泡返回 0） */
+    private static int bubbleAdd(JSONObject bubble, String kind) {
+        JSONObject node = bubble == null ? null : bubble.getJSONObject(kind);
+        if (node == null) {
+            return 0;
+        }
+        return Math.max(0, node.getIntValue("add"));
+    }
+
+    /** 清掉气泡，返回原本的可收取量 */
+    private static int takeBubble(JSONObject bubble, String kind) {
+        int add = bubbleAdd(bubble, kind);
+        if (add > 0) {
+            bubble.put(kind, bubbleNode(-1, 0));
+        }
+        return add;
+    }
+
+    /** 给干员加信赖：troop.chars.<instId> 与 troop.charGroup.<charId> 同步，封顶 25570 */
+    private static void addFavorPoint(JSONObject userData, String instId, String charId, int add) {
+        if (add <= 0) {
+            return;
+        }
+        JSONObject troop = userData.getJSONObject("troop");
+        JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+        JSONObject charGroup = troop == null ? null : troop.getJSONObject("charGroup");
+        if (chars != null) {
+            JSONObject tc = chars.getJSONObject(instId);
+            if (tc != null) {
+                tc.put("favorPoint", Math.min(FAVOR_POINT_MAX, tc.getIntValue("favorPoint") + add));
+            }
+        }
+        if (charGroup != null && charId != null) {
+            JSONObject g = charGroup.getJSONObject(charId);
+            if (g == null) {
+                g = new JSONObject(true);
+                charGroup.put(charId, g);
+            }
+            g.put("favorPoint", Math.min(FAVOR_POINT_MAX, g.getIntValue("favorPoint") + add));
+        }
+    }
+
+    /**
+     * 补全干员基建气泡字段：客户端把缺失的 {@code bubble.private} 读成 0（空气泡约定是 -1），
+     * 会误判成「有待确认的私人宿舍信赖」，右上角红点一直亮。
+     * 返回是否发生了修补。
+     */
+    static boolean ensureAllCharBubbles(JSONObject building) {
+        JSONObject chars = building == null ? null : building.getJSONObject("chars");
+        if (chars == null || chars.isEmpty()) {
+            return false;
+        }
+        boolean changed = false;
+        for (String key : chars.keySet()) {
+            JSONObject c = chars.getJSONObject(key);
+            if (c == null) {
+                continue;
+            }
+            JSONObject bubble = c.getJSONObject("bubble");
+            if (bubble == null) {
+                bubble = new JSONObject(true);
+                bubble.put("normal", bubbleNode(-1, 0));
+                bubble.put("assist", bubbleNode(-1, 0));
+                bubble.put("private", bubbleNode(-1, 0));
+                c.put("bubble", bubble);
+                changed = true;
+            } else {
+                for (String kind : new String[]{"normal", "assist", "private"}) {
+                    if (!bubble.containsKey(kind) || bubble.getJSONObject(kind) == null) {
+                        bubble.put(kind, bubbleNode(-1, 0));
+                        changed = true;
+                    }
+                }
+            }
+            if (c.getJSONArray("privateRooms") == null) {
+                c.put("privateRooms", new JSONArray());
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
     private static JSONObject bubbleNode(int add, long ts) {
         JSONObject b = new JSONObject(true);
         b.put("add", add);
@@ -6153,6 +6423,14 @@ public class building {
         // 换配方后仍要保留干员技能与中枢全局加成（原先只写 ps-1.0 会把它们冲掉）
         manuBuff.put("speed", manufactureBuffSpeed(userData, roomSlotId, node));
 
+        // 换配方 = 重新开始生产：重置进度并立刻重算 completeWorkTime，
+        // 否则客户端仍按旧配方的完工时刻显示（切完配方不刷新）
+        node.put("saveTime", 0);
+        node.put("processPoint", 0);
+        int manuLevel = Math.max(1, userData.getJSONObject("building")
+                .getJSONObject("roomSlots").getJSONObject(roomSlotId).getIntValue("level"));
+        advanceManufacture(node, manuLevel, now);
+
         userDao.setUserData(account.getUid(), userData);
 
         JSONObject typeDelta = new JSONObject(true);
@@ -6286,7 +6564,15 @@ public class building {
         }
 
         stock.remove(orderIndex);
-        node.put("lastUpdateTime", ArknightsApplication.getTimestamp());
+        long tradeNow = ArknightsApplication.getTimestamp();
+        node.put("lastUpdateTime", tradeNow);
+        // 交付后必须立刻重算下一单：交空时 node 仍是 state=0/无 completeWorkTime，
+        // 客户端会显示「空闲中 / 设施停工」，要等下一次 advanceBuildingTime 才恢复
+        JSONObject tradeSlot = building.getJSONObject("roomSlots") == null ? null
+                : building.getJSONObject("roomSlots").getJSONObject(slotId);
+        int tradeLevel = tradeSlot == null ? 1 : Math.max(1, tradeSlot.getIntValue("level"));
+        advanceTrading(node, tradeLevel, tradeNow,
+                tradeSlot == null ? new JSONArray() : tradeSlot.getJSONArray("charInstIds"));
 
         com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "DeliveryOrder", 1);
         String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
@@ -6445,10 +6731,14 @@ public class building {
             }
 
             node.put("stock", remain);
-            if (remain.isEmpty()) {
-                node.remove("completeWorkTime");
-            }
-            node.put("lastUpdateTime", ArknightsApplication.getTimestamp());
+            // 不要 remove("completeWorkTime")：交空后要立刻重算下一单，否则一直显示停工
+            long batchNow = ArknightsApplication.getTimestamp();
+            node.put("lastUpdateTime", batchNow);
+            JSONObject batchSlot = building.getJSONObject("roomSlots") == null ? null
+                    : building.getJSONObject("roomSlots").getJSONObject(slotId);
+            int batchLevel = batchSlot == null ? 1 : Math.max(1, batchSlot.getIntValue("level"));
+            advanceTrading(node, batchLevel, batchNow,
+                    batchSlot == null ? new JSONArray() : batchSlot.getJSONArray("charInstIds"));
             if (!gains.isEmpty()) {
                 delivered.put(slotId, gains);
                 // 批量交付也要推进贸易站任务：p0=1 订单数，p0=0/2 指定货物
@@ -7449,40 +7739,184 @@ public class building {
         return result;
     }
 
-    @PostMapping(value = {"/gainIntimacy"}, produces = {"application/json;charset=UTF-8"})
-    public JSONObject gainIntimacy(@RequestHeader(value = "secret", required = false) String secret,
-                                   @RequestBody JSONObject jsonBody,
-                                   HttpServletRequest request, HttpServletResponse response) {
+    @PostMapping(value = {"/confirmPrivateDormIntimacy"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmPrivateDormIntimacy(@RequestHeader(value = "secret", required = false) String secret,
+                                                 @RequestBody(required = false) JSONObject jsonBody,
+                                                 HttpServletRequest request, HttpServletResponse response) {
         String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/gainIntimacy charInstId="
-                + jsonBody.getString("charInstId"));
+        int instId = jsonBody == null ? 0 : jsonBody.getIntValue("charInstId");
+        ArknightsApplication.LOGGER.info("[" + "/" + clientIp
+                + "] /building/confirmPrivateDormIntimacy charInstId=" + instId);
         if (!checkAccount(secret)) {
             return createError(secret, response);
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
         String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        int instId = jsonBody.getIntValue("charInstId");
-        JSONObject troop = userData.getJSONObject("troop");
-        JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+        JSONObject building = userData.getJSONObject("building");
+        JSONObject chars = building == null ? null : building.getJSONObject("chars");
         JSONObject charDelta = new JSONObject(true);
-        if (chars != null && chars.getJSONObject(String.valueOf(instId)) != null) {
-            JSONObject c = chars.getJSONObject(String.valueOf(instId));
-            int favor = c.getIntValue("favorPoint") + 1;
-            c.put("favorPoint", favor);
-            charDelta.put(String.valueOf(instId), c);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
+        String key = String.valueOf(instId);
+        JSONObject c = chars == null ? null : chars.getJSONObject(key);
+        if (c != null) {
+            JSONObject bubble = c.getJSONObject("bubble");
+            if (bubble == null) {
+                bubble = new JSONObject(true);
+                c.put("bubble", bubble);
+            }
+            int add = bubble.getJSONObject("private") == null ? 0
+                    : Math.max(0, bubble.getJSONObject("private").getIntValue("add"));
+            bubble.put("private", bubbleNode(-1, 0));
+            if (add > 0) {
+                addFavorPoint(userData, key, c.getString("charId"), add);
+                com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
+            }
+            charDelta.put(key, c);
             userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] 私人宿舍信赖确认 charInstId={} +{}", instId, add);
         }
         JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(userData.getJSONObject("building")));
+        modified.put("building", buildingForDelta(building));
         JSONObject troopDelta = new JSONObject(true);
         troopDelta.put("chars", charDelta);
         modified.put("troop", troopDelta);
         JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        playerDataDelta.put("modified", modified);
+        playerDataDelta.put("deleted", new JSONObject(true));
+        JSONObject result = new JSONObject(true);
+        result.put("playerDataDelta", playerDataDelta);
+        return result;
+    }
+
+    @PostMapping(value = {"/gainIntimacy"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject gainIntimacy(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody JSONObject jsonBody,
+                                   HttpServletRequest request, HttpServletResponse response) {
+        return gainIntimacyInternal(secret, jsonBody, request, response, false);
+    }
+
+    @PostMapping(value = {"/gainAllIntimacy"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject gainAllIntimacy(@RequestHeader(value = "secret", required = false) String secret,
+                                      @RequestBody(required = false) JSONObject jsonBody,
+                                      HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/gainAllIntimacy");
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        Account account = accounts.get(0);
+        JSONObject userData = JSON.parseObject(account.getUser());
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+        JSONObject building = userData.getJSONObject("building");
+        JSONObject chars = building == null ? null : building.getJSONObject("chars");
+
+        int normalSum = 0;
+        int assistSum = 0;
+        int collected = 0;
+        JSONObject charDelta = new JSONObject(true);
+        if (chars != null) {
+            for (String instId : chars.keySet()) {
+                JSONObject c = chars.getJSONObject(instId);
+                if (c == null) {
+                    continue;
+                }
+                JSONObject bubble = c.getJSONObject("bubble");
+                if (bubble == null) {
+                    continue;
+                }
+                int assist = takeBubble(bubble, "assist");
+                int normal = takeBubble(bubble, "normal");
+                if (assist <= 0 && normal <= 0) {
+                    continue;
+                }
+                assistSum += assist;
+                normalSum += normal;
+                collected++;
+                addFavorPoint(userData, instId, c.getString("charId"), assist + normal);
+                charDelta.put(instId, c);
+            }
+        }
+        if (collected > 0) {
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .addProgress(userData, "GainIntimacy", collected);
+            userDao.setUserData(account.getUid(), userData);
+        }
+        ArknightsApplication.LOGGER.info("[building] 一键收取信赖：{} 名干员，normal={} assist={}",
+                collected, normalSum, assistSum);
+
+        JSONObject modified = new JSONObject(true);
+        modified.put("building", buildingForDelta(building));
+        JSONObject troopDelta = new JSONObject(true);
+        troopDelta.put("chars", charDelta);
+        modified.put("troop", troopDelta);
+        JSONObject playerDataDelta = new JSONObject(true);
+        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        playerDataDelta.put("modified", modified);
+        playerDataDelta.put("deleted", new JSONObject(true));
+        JSONObject result = new JSONObject(true);
+        result.put("playerDataDelta", playerDataDelta);
+        result.put("normal", normalSum);
+        result.put("assist", assistSum);
+        result.put("privateRelated", 0);
+        return result;
+    }
+
+    /**
+     * 单个干员收取信赖。
+     * <ul>
+     *   <li>assistOnly=true 时只收副手气泡（/gainAssistIntimacy）</li>
+     *   <li>否则副手优先，其次进驻（官服收取顺序）</li>
+     * </ul>
+     */
+    private JSONObject gainIntimacyInternal(String secret, JSONObject jsonBody,
+                                            HttpServletRequest request, HttpServletResponse response,
+                                            boolean assistOnly) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        int instId = jsonBody == null ? 0 : jsonBody.getIntValue("charInstId");
+        ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/gainIntimacy charInstId="
+                + instId + " assistOnly=" + assistOnly);
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        Account account = accounts.get(0);
+        JSONObject userData = JSON.parseObject(account.getUser());
+        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+        JSONObject building = userData.getJSONObject("building");
+        JSONObject bChars = building == null ? null : building.getJSONObject("chars");
+        JSONObject charDelta = new JSONObject(true);
+        String key = String.valueOf(instId);
+        JSONObject c = bChars == null ? null : bChars.getJSONObject(key);
+        if (c != null) {
+            JSONObject bubble = c.getJSONObject("bubble");
+            int gain = 0;
+            if (bubble != null) {
+                if (assistOnly) {
+                    gain = takeBubble(bubble, "assist");
+                } else {
+                    gain = takeBubble(bubble, "assist");
+                    if (gain <= 0) {
+                        gain = takeBubble(bubble, "normal");
+                    }
+                }
+            }
+            if (gain > 0) {
+                addFavorPoint(userData, key, c.getString("charId"), gain);
+                com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
+                charDelta.put(key, c);
+                ArknightsApplication.LOGGER.info("[building] 收取信赖 charInstId={} +{}", instId, gain);
+            }
+            userDao.setUserData(account.getUid(), userData);
+        }
+        JSONObject modified = new JSONObject(true);
+        modified.put("building", buildingForDelta(building));
+        JSONObject troopDelta = new JSONObject(true);
+        troopDelta.put("chars", charDelta);
+        modified.put("troop", troopDelta);
+        JSONObject playerDataDelta = new JSONObject(true);
         com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
@@ -7498,9 +7932,6 @@ public class building {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/gainAssistIntimacy charInstId="
                 + jsonBody.getString("charInstId"));
-        if (!checkAccount(secret)) {
-            return createError(secret, response);
-        }
         if (jsonBody.get("charInstId") == null) {
             JSONObject bad = new JSONObject(true);
             bad.put("statusCode", 400);
@@ -7508,7 +7939,7 @@ public class building {
             bad.put("message", "\"charInstId\" is required");
             return bad;
         }
-        return gainIntimacy(secret, jsonBody, request, response);
+        return gainIntimacyInternal(secret, jsonBody, request, response, true);
     }
 
     @PostMapping(value = {"/changeBGM"}, produces = {"application/json;charset=UTF-8"})

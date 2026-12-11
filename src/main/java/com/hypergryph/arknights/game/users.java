@@ -409,6 +409,7 @@ public class users {
             checkInHistory.add(0);
             int medalC;
             JSONObject medalCJ = new JSONObject();
+            userData.getJSONObject("status").put("lastCheckInTs", ts);
             if (showCount < 2001) {
                 medalC = 1;
                 JSONArray inner_1 = new JSONArray();

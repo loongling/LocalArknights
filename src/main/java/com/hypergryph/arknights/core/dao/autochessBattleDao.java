@@ -208,4 +208,20 @@ public class autochessBattleDao {
                 "DELETE p FROM `autochessBattlePlayer` p JOIN `autochessBattle` b ON p.`sceneId` = b.`sceneId` WHERE b.`expireTs` < ?", now);
         return ArknightsApplication.jdbcTemplate.update("DELETE FROM `autochessBattle` WHERE `expireTs` < ?", now);
     }
+
+    /** 对局开始：state 0 → 1 */
+    public static int startBattle(String sceneId) {
+        String sql = "UPDATE `autochessBattle` SET `state` = 1 WHERE `sceneId` = ? AND `state` = 0";
+        return ArknightsApplication.jdbcTemplate.update(sql, sceneId);
+    }
+
+    /** 该玩家最近一场已结算对局（按 endTs 倒序），没有返回 null */
+    public static Map<String, Object> queryLatestFinished(long uid) {
+        String sql = "SELECT b.* FROM `autochessBattle` b "
+                + "JOIN `autochessBattlePlayer` p ON p.`sceneId` = b.`sceneId` "
+                + "WHERE p.`uid` = ? AND b.`state` = 2 "
+                + "ORDER BY b.`endTs` DESC LIMIT 1";
+        List<Map<String, Object>> rows = ArknightsApplication.jdbcTemplate.queryForList(sql, uid);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
 }

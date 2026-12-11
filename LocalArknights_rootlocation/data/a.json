@@ -17391,18 +17391,31 @@
     }
   },
   "event": {
-    "building": 1795204800
+    "building": 1797019200
   },
   "gacha": {
     "limit": {},
     "attain": {},
+    "double": {},
     "newbee": {
       "cnt": 0,
       "poolId": "BOOT_0_1_3",
       "openFlag": 1
     },
-    "normal": {},
-    "single": {},
+    "normal": {
+      "SINGLE_80_0_1": {
+        "cnt": 111,
+        "avail": true,
+        "maxCnt": 10,
+        "rarity": 4
+      }
+    },
+    "single": {
+      "SINGLE_80_0_1": {
+        "singleEnsureCnt": 15,
+        "singleEnsureUse": false
+      }
+    },
     "special": {},
     "fesClassic": {}
   },
@@ -17417,7 +17430,7 @@
         "rts": -1,
         "val": [
           [
-            20,
+            24,
             360
           ]
         ]
@@ -17428,7 +17441,7 @@
         "rts": -1,
         "val": [
           [
-            20,
+            24,
             1000
           ]
         ]
@@ -17439,7 +17452,7 @@
         "rts": -1,
         "val": [
           [
-            20,
+            24,
             2000
           ]
         ]
@@ -17877,7 +17890,8 @@
       }
     },
     "rewardPerm": [],
-    "supplement": 1
+    "supplement": 1,
+    "supplementWeek": 1796587200
   },
   "share": {
     "shareMissions": {}
@@ -20682,6 +20696,50 @@
         "potentialRank": 0,
         "defaultSkillIndex": -1
       },
+      "301": {
+        "exp": 0,
+        "skin": "char_301_cutter#1",
+        "equip": {
+          "uniequip_001_cutter": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_cutter": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_301_cutter",
+        "instId": 301,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_cutter_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_cutter_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796950368,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
       "302": {
         "exp": 0,
         "skin": "char_302_glaze#1",
@@ -21720,6 +21778,67 @@
         "potentialRank": 0,
         "defaultSkillIndex": -1
       },
+      "1033": {
+        "exp": 0,
+        "skin": "char_1033_swire2#1",
+        "equip": {
+          "uniequip_001_swire2": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_swire2": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          },
+          "uniequip_003_swire2": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          },
+          "uniequip_004_swire2": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_1033_swire2",
+        "instId": 1033,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_swire2_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_swire2_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_swire2_3",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796950368,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
       "1036": {
         "exp": 0,
         "skin": "char_1036_fang2#1",
@@ -22002,6 +22121,50 @@
         "potentialRank": 0,
         "defaultSkillIndex": -1
       },
+      "4015": {
+        "exp": 0,
+        "skin": "char_4015_spuria#1",
+        "equip": {
+          "uniequip_001_spuria": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_spuria": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_4015_spuria",
+        "instId": 4015,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_spuria_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_spuria_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796918262,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
       "4026": {
         "exp": 0,
         "skin": "char_4026_vulpis#1",
@@ -22264,6 +22427,50 @@
         "potentialRank": 0,
         "defaultSkillIndex": -1
       },
+      "4081": {
+        "exp": 0,
+        "skin": "char_4081_warmy#1",
+        "equip": {
+          "uniequip_001_warmy": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_warmy": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_4081_warmy",
+        "instId": 4081,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_warmy_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_warmy_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796919406,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
       "4083": {
         "exp": 0,
         "skin": "char_4083_chimes#1",
@@ -22303,6 +22510,57 @@
         "voiceLan": "JP",
         "favorPoint": 0,
         "evolvePhase": 0,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
+      "4087": {
+        "exp": 0,
+        "skin": "char_4087_ines#1",
+        "equip": {
+          "uniequip_001_ines": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_ines": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_4087_ines",
+        "instId": 4087,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_ines_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_ines_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_ines_3",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796919411,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
         "mainSkillLvl": 1,
         "potentialRank": 0,
         "defaultSkillIndex": -1
@@ -22358,6 +22616,50 @@
         "voiceLan": "JP",
         "favorPoint": 0,
         "evolvePhase": 0,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
+      "4105": {
+        "exp": 0,
+        "skin": "char_4105_almond#1",
+        "equip": {
+          "uniequip_001_almond": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_almond": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_4105_almond",
+        "instId": 4105,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_almond_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_almond_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796918551,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
         "mainSkillLvl": 1,
         "potentialRank": 0,
         "defaultSkillIndex": -1
@@ -22558,6 +22860,57 @@
           }
         ],
         "gainTime": 1795174285,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
+      "4152": {
+        "exp": 0,
+        "skin": "char_4152_morphs#1",
+        "equip": {
+          "uniequip_001_morphs": {
+            "hide": 1,
+            "level": 1,
+            "locked": 0
+          },
+          "uniequip_002_morphs": {
+            "hide": 1,
+            "level": 1,
+            "locked": 1
+          }
+        },
+        "level": 1,
+        "charId": "char_4152_morphs",
+        "instId": 4152,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_morphs_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_morphs_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_morphs_3",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796950368,
         "starMark": 0,
         "voiceLan": "JP",
         "favorPoint": 0,
@@ -22926,6 +23279,39 @@
         "potentialRank": 0,
         "defaultSkillIndex": -1
       },
+      "4240": {
+        "exp": 0,
+        "skin": "char_4240_roland#1",
+        "equip": {},
+        "level": 1,
+        "charId": "char_4240_roland",
+        "instId": 4240,
+        "skills": [
+          {
+            "state": 0,
+            "unlock": 1,
+            "skillId": "skchr_roland_1",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          },
+          {
+            "state": 0,
+            "unlock": 0,
+            "skillId": "skchr_roland_2",
+            "specializeLevel": 0,
+            "completeUpgradeTime": -1
+          }
+        ],
+        "gainTime": 1796918262,
+        "starMark": 0,
+        "voiceLan": "JP",
+        "favorPoint": 0,
+        "evolvePhase": 0,
+        "currentEquip": null,
+        "mainSkillLvl": 1,
+        "potentialRank": 0,
+        "defaultSkillIndex": -1
+      },
       "4245": {
         "exp": 0,
         "skin": "char_4245_alga#1",
@@ -23213,6 +23599,9 @@
       "char_340_shwaz": {
         "favorPoint": 0
       },
+      "char_4087_ines": {
+        "favorPoint": 0
+      },
       "char_4245_alga": {
         "favorPoint": 0
       },
@@ -23345,6 +23734,9 @@
       "char_298_susuro": {
         "favorPoint": 0
       },
+      "char_301_cutter": {
+        "favorPoint": 0
+      },
       "char_328_cammou": {
         "favorPoint": 0
       },
@@ -23370,6 +23762,9 @@
         "favorPoint": 0
       },
       "char_4079_haini": {
+        "favorPoint": 0
+      },
+      "char_4081_warmy": {
         "favorPoint": 0
       },
       "char_4098_vvana": {
@@ -23417,6 +23812,9 @@
       "char_502_nblade": {
         "favorPoint": 0
       },
+      "char_1033_swire2": {
+        "favorPoint": 0
+      },
       "char_1039_thorn2": {
         "favorPoint": 0
       },
@@ -23432,6 +23830,9 @@
       "char_4006_melnte": {
         "favorPoint": 0
       },
+      "char_4015_spuria": {
+        "favorPoint": 0
+      },
       "char_4026_vulpis": {
         "favorPoint": 0
       },
@@ -23444,6 +23845,9 @@
       "char_4083_chimes": {
         "favorPoint": 0
       },
+      "char_4105_almond": {
+        "favorPoint": 0
+      },
       "char_4107_vrdant": {
         "favorPoint": 0
       },
@@ -23454,6 +23858,9 @@
         "favorPoint": 0
       },
       "char_4140_lasher": {
+        "favorPoint": 0
+      },
+      "char_4152_morphs": {
         "favorPoint": 0
       },
       "char_4178_alanna": {
@@ -23472,6 +23879,9 @@
         "favorPoint": 0
       },
       "char_4228_closur": {
+        "favorPoint": 0
+      },
+      "char_4240_roland": {
         "favorPoint": 0
       }
     },
@@ -23562,16 +23972,6 @@
     "curSquadCount": 4
   },
   "tshop": {
-    "shop_act56side": {
-      "coin": 0,
-      "info": [
-        {
-          "id": "act56side_2",
-          "count": 0
-        }
-      ],
-      "progressInfo": {}
-    },
     "sandbox_1": {
       "coin": 0,
       "info": [],
@@ -24581,12 +24981,12 @@
     },
     "character": {
       "char_133_mm": {
-        "count": 3,
+        "count": 4,
         "charInstId": 133,
         "classicCount": 0
       },
       "char_199_yak": {
-        "count": 10,
+        "count": 12,
         "charInstId": 199,
         "classicCount": 0
       },
@@ -24596,17 +24996,17 @@
         "classicCount": 0
       },
       "char_118_yuki": {
-        "count": 10,
+        "count": 11,
         "charInstId": 118,
         "classicCount": 0
       },
       "char_121_lava": {
-        "count": 10,
+        "count": 12,
         "charInstId": 121,
         "classicCount": 0
       },
       "char_123_fang": {
-        "count": 31,
+        "count": 32,
         "charInstId": 123,
         "classicCount": 0
       },
@@ -24621,17 +25021,17 @@
         "classicCount": 0
       },
       "char_236_rope": {
-        "count": 8,
+        "count": 10,
         "charInstId": 236,
         "classicCount": 0
       },
       "char_283_midn": {
-        "count": 14,
+        "count": 15,
         "charInstId": 283,
         "classicCount": 0
       },
       "char_284_spot": {
-        "count": 15,
+        "count": 22,
         "charInstId": 284,
         "classicCount": 0
       },
@@ -24646,7 +25046,7 @@
         "classicCount": 0
       },
       "char_487_bobb": {
-        "count": 1,
+        "count": 2,
         "charInstId": 487,
         "classicCount": 0
       },
@@ -24686,7 +25086,7 @@
         "classicCount": 0
       },
       "char_124_kroos": {
-        "count": 16,
+        "count": 20,
         "charInstId": 124,
         "classicCount": 0
       },
@@ -24701,27 +25101,27 @@
         "classicCount": 0
       },
       "char_190_clour": {
-        "count": 4,
+        "count": 5,
         "charInstId": 190,
         "classicCount": 0
       },
       "char_192_falco": {
-        "count": 14,
+        "count": 21,
         "charInstId": 192,
         "classicCount": 0
       },
       "char_196_sunbr": {
-        "count": 4,
+        "count": 7,
         "charInstId": 196,
         "classicCount": 0
       },
       "char_208_melan": {
-        "count": 11,
+        "count": 13,
         "charInstId": 208,
         "classicCount": 0
       },
       "char_212_ansel": {
-        "count": 8,
+        "count": 12,
         "charInstId": 212,
         "classicCount": 0
       },
@@ -24731,7 +25131,7 @@
         "classicCount": 0
       },
       "char_253_greyy": {
-        "count": 13,
+        "count": 14,
         "charInstId": 253,
         "classicCount": 0
       },
@@ -24741,38 +25141,43 @@
         "classicCount": 0
       },
       "char_281_popka": {
-        "count": 8,
+        "count": 11,
         "charInstId": 281,
         "classicCount": 0
       },
       "char_282_catap": {
-        "count": 16,
+        "count": 22,
         "charInstId": 282,
         "classicCount": 0
       },
       "char_289_gyuki": {
-        "count": 9,
+        "count": 10,
         "charInstId": 289,
         "classicCount": 0
       },
       "char_290_vigna": {
-        "count": 11,
+        "count": 13,
         "charInstId": 290,
         "classicCount": 0
       },
       "char_302_glaze": {
-        "count": 4,
+        "count": 5,
         "charInstId": 302,
         "classicCount": 0
       },
       "char_337_utage": {
-        "count": 6,
+        "count": 7,
         "charInstId": 337,
         "classicCount": 0
       },
       "char_340_shwaz": {
         "count": 1,
         "charInstId": 340,
+        "classicCount": 0
+      },
+      "char_4087_ines": {
+        "count": 1,
+        "charInstId": 4087,
         "classicCount": 0
       },
       "char_4245_alga": {
@@ -24811,17 +25216,17 @@
         "classicCount": 0
       },
       "char_110_deepcl": {
-        "count": 12,
+        "count": 14,
         "charInstId": 110,
         "classicCount": 0
       },
       "char_120_hibisc": {
-        "count": 8,
+        "count": 10,
         "charInstId": 120,
         "classicCount": 0
       },
       "char_122_beagle": {
-        "count": 6,
+        "count": 8,
         "charInstId": 122,
         "classicCount": 0
       },
@@ -24871,17 +25276,17 @@
         "classicCount": 0
       },
       "char_181_flower": {
-        "count": 5,
+        "count": 7,
         "charInstId": 181,
         "classicCount": 0
       },
       "char_183_skgoat": {
-        "count": 7,
+        "count": 9,
         "charInstId": 183,
         "classicCount": 0
       },
       "char_185_frncat": {
-        "count": 6,
+        "count": 9,
         "charInstId": 185,
         "classicCount": 0
       },
@@ -24906,12 +25311,12 @@
         "classicCount": 0
       },
       "char_209_ardign": {
-        "count": 6,
+        "count": 8,
         "charInstId": 209,
         "classicCount": 0
       },
       "char_210_stward": {
-        "count": 8,
+        "count": 9,
         "charInstId": 210,
         "classicCount": 0
       },
@@ -24926,17 +25331,17 @@
         "classicCount": 0
       },
       "char_237_gravel": {
-        "count": 7,
+        "count": 8,
         "charInstId": 237,
         "classicCount": 0
       },
       "char_240_wyvern": {
-        "count": 18,
+        "count": 21,
         "charInstId": 240,
         "classicCount": 0
       },
       "char_258_podego": {
-        "count": 6,
+        "count": 7,
         "charInstId": 258,
         "classicCount": 0
       },
@@ -24946,22 +25351,22 @@
         "classicCount": 0
       },
       "char_271_spikes": {
-        "count": 8,
+        "count": 9,
         "charInstId": 271,
         "classicCount": 0
       },
       "char_272_strong": {
-        "count": 5,
+        "count": 6,
         "charInstId": 272,
         "classicCount": 0
       },
       "char_277_sqrrel": {
-        "count": 4,
+        "count": 5,
         "charInstId": 277,
         "classicCount": 0
       },
       "char_278_orchid": {
-        "count": 15,
+        "count": 18,
         "charInstId": 278,
         "classicCount": 0
       },
@@ -24976,12 +25381,17 @@
         "classicCount": 0
       },
       "char_298_susuro": {
-        "count": 3,
+        "count": 5,
         "charInstId": 298,
         "classicCount": 0
       },
+      "char_301_cutter": {
+        "count": 1,
+        "charInstId": 301,
+        "classicCount": 0
+      },
       "char_328_cammou": {
-        "count": 4,
+        "count": 7,
         "charInstId": 328,
         "classicCount": 0
       },
@@ -24996,7 +25406,7 @@
         "classicCount": 0
       },
       "char_347_jaksel": {
-        "count": 6,
+        "count": 8,
         "charInstId": 347,
         "classicCount": 0
       },
@@ -25016,13 +25426,18 @@
         "classicCount": 0
       },
       "char_4041_chnut": {
-        "count": 4,
+        "count": 5,
         "charInstId": 4041,
         "classicCount": 0
       },
       "char_4079_haini": {
         "count": 1,
         "charInstId": 4079,
+        "classicCount": 0
+      },
+      "char_4081_warmy": {
+        "count": 1,
+        "charInstId": 4081,
         "classicCount": 0
       },
       "char_4098_vvana": {
@@ -25066,12 +25481,12 @@
         "classicCount": 0
       },
       "char_452_bstalk": {
-        "count": 7,
+        "count": 9,
         "charInstId": 452,
         "classicCount": 0
       },
       "char_469_indigo": {
-        "count": 8,
+        "count": 9,
         "charInstId": 469,
         "classicCount": 0
       },
@@ -25081,7 +25496,7 @@
         "classicCount": 0
       },
       "char_484_robrta": {
-        "count": 1,
+        "count": 3,
         "charInstId": 484,
         "classicCount": 0
       },
@@ -25098,6 +25513,11 @@
       "char_502_nblade": {
         "count": 1,
         "charInstId": 502,
+        "classicCount": 0
+      },
+      "char_1033_swire2": {
+        "count": 1,
+        "charInstId": 1033,
         "classicCount": 0
       },
       "char_1039_thorn2": {
@@ -25121,8 +25541,13 @@
         "classicCount": 0
       },
       "char_4006_melnte": {
-        "count": 1,
+        "count": 2,
         "charInstId": 4006,
+        "classicCount": 0
+      },
+      "char_4015_spuria": {
+        "count": 1,
+        "charInstId": 4015,
         "classicCount": 0
       },
       "char_4026_vulpis": {
@@ -25136,13 +25561,18 @@
         "classicCount": 0
       },
       "char_4062_totter": {
-        "count": 7,
+        "count": 9,
         "charInstId": 4062,
         "classicCount": 0
       },
       "char_4083_chimes": {
         "count": 1,
         "charInstId": 4083,
+        "classicCount": 0
+      },
+      "char_4105_almond": {
+        "count": 1,
+        "charInstId": 4105,
         "classicCount": 0
       },
       "char_4107_vrdant": {
@@ -25165,6 +25595,11 @@
         "charInstId": 4140,
         "classicCount": 0
       },
+      "char_4152_morphs": {
+        "count": 1,
+        "charInstId": 4152,
+        "classicCount": 0
+      },
       "char_4178_alanna": {
         "count": 7,
         "charInstId": 4178,
@@ -25176,7 +25611,7 @@
         "classicCount": 0
       },
       "char_4208_wintim": {
-        "count": 9,
+        "count": 12,
         "charInstId": 4208,
         "classicCount": 0
       },
@@ -25193,6 +25628,11 @@
       "char_4228_closur": {
         "count": 2,
         "charInstId": 4228,
+        "classicCount": 0
+      },
+      "char_4240_roland": {
+        "count": 4,
+        "charInstId": 4240,
         "classicCount": 0
       }
     }
@@ -25229,9 +25669,9 @@
   },
   "status": {
     "ap": 638,
-    "exp": 1040,
-    "uid": 10000003,
-    "gold": 109997993,
+    "exp": 1256,
+    "uid": 10000000,
+    "gold": 110032994,
     "flags": {
       "init": 1,
       "obt/guide/train/tr_01": 1,
@@ -25300,47 +25740,49 @@
       "obt/main/level_main_03-07_end": 1,
       "obt/main/level_main_03-08_beg": 1,
       "obt/main/level_main_03-08_end": 1,
+      "obt/main/level_main_04-01_beg": 1,
+      "obt/main/level_main_04-01_end": 1,
       "obt/guide/equip/uniequip_intro": 1,
       "Obt/Roguelike/RO1/level_rogue1_entry": 1,
       "Obt/Roguelike/RO5/level_rogue5_entry": 1,
       "Obt/Roguelike/RO6/level_rogue6_entry": 1,
-      "activities/act46side/level_act46side_entry": 1,
       "activities/act55side/level_act55side_entry": 1,
       "activities/autochess/Guide/guide_auto_chess_deploy_home_with_assist": 1
     },
     "level": 6,
-    "maxAp": 91,
+    "maxAp": 166,
     "avatar": {
       "id": "avatar_special_80",
       "type": "ICON"
     },
     "resume": "",
     "avatarId": "0",
-    "hggShard": 137,
-    "lggShard": 4160,
+    "hggShard": 170,
+    "lggShard": 5880,
     "nickName": "龙灵",
     "progress": 0,
     "secretary": "char_002_amiya",
-    "iosDiamond": 471,
+    "iosDiamond": 472,
     "nickNumber": "0001",
     "registerTs": 1791599176,
     "serverName": "泰拉",
-    "gachaTicket": 4,
+    "gachaTicket": 0,
     "socialPoint": 160,
     "classicShard": 0,
-    "diamondShard": 9827619,
-    "lastOnlineTs": 1796305400,
+    "diamondShard": 9763819,
+    "lastOnlineTs": 1796950443,
     "apLimitUpFlag": 0,
-    "lastApAddTime": 1793932411,
-    "lastRefreshTs": 1796305400,
-    "androidDiamond": 471,
+    "lastApAddTime": 1796950414,
+    "lastCheckInTs": 1796950360,
+    "lastRefreshTs": 1796950443,
+    "androidDiamond": 472,
     "friendNumLimit": 115,
     "practiceTicket": 999,
-    "recruitLicense": 67,
+    "recruitLicense": 70,
     "tenGachaTicket": 0,
     "secretarySkinId": "char_002_amiya#1",
     "buyApRemainTimes": 10,
-    "mainStageProgress": "main_04-01",
+    "mainStageProgress": "main_04-02",
     "classicGachaTicket": 3,
     "instantFinishTicket": 6,
     "classicTenGachaTicket": 0,
@@ -25350,7 +25792,7 @@
   },
   "ticket": {},
   "checkIn": {
-    "showCount": 20,
+    "showCount": 24,
     "canCheckIn": 0,
     "newbiePackage": {
       "open": false,
@@ -25380,6 +25822,10 @@
       0,
       0,
       0,
+      0,
+      0,
+      0,
+      0,
       0
     ],
     "newbieChooseGP": {
@@ -25387,7 +25833,7 @@
         "stopSale": 1792785599
       }
     },
-    "checkInRewardIndex": 20
+    "checkInRewardIndex": 24
   },
   "deepSea": {
     "logs": {},
@@ -25567,24 +26013,6 @@
   },
   "dungeon": {
     "stages": {
-      "act56side_st01": {
-        "state": 0,
-        "stageId": "act56side_st01",
-        "noCostCnt": 0,
-        "startTimes": 0,
-        "completeTimes": 0,
-        "practiceTimes": 0,
-        "hasBattleReplay": 0
-      },
-      "act46side_tr01": {
-        "state": 0,
-        "stageId": "act46side_tr01",
-        "noCostCnt": 0,
-        "startTimes": 0,
-        "completeTimes": 0,
-        "practiceTimes": 0,
-        "hasBattleReplay": 0
-      },
       "tr_01": {
         "state": 3,
         "stageId": "tr_01",
@@ -25723,6 +26151,15 @@
       "tr_s_1": {
         "state": 0,
         "stageId": "tr_s_1",
+        "noCostCnt": 1,
+        "startTimes": 0,
+        "completeTimes": 0,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
+      "tr_s_2": {
+        "state": 0,
+        "stageId": "tr_s_2",
         "noCostCnt": 1,
         "startTimes": 0,
         "completeTimes": 0,
@@ -27305,6 +27742,15 @@
         "practiceTimes": 0,
         "hasBattleReplay": 0
       },
+      "easy_04-01": {
+        "state": 3,
+        "stageId": "easy_04-01",
+        "noCostCnt": 1,
+        "startTimes": 1,
+        "completeTimes": 1,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
       "main_00-01": {
         "state": 3,
         "stageId": "main_00-01",
@@ -27674,8 +28120,17 @@
         "hasBattleReplay": 0
       },
       "main_04-01": {
-        "state": 0,
+        "state": 3,
         "stageId": "main_04-01",
+        "noCostCnt": 1,
+        "startTimes": 1,
+        "completeTimes": 1,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
+      "main_04-02": {
+        "state": 0,
+        "stageId": "main_04-02",
         "noCostCnt": 1,
         "startTimes": 0,
         "completeTimes": 0,
@@ -28979,6 +29434,15 @@
         "practiceTimes": 0,
         "hasBattleReplay": 0
       },
+      "main_04-01#f#": {
+        "state": 0,
+        "stageId": "main_04-01#f#",
+        "noCostCnt": 1,
+        "startTimes": 0,
+        "completeTimes": 0,
+        "practiceTimes": 0,
+        "hasBattleReplay": 0
+      },
       "act17side_ex01": {
         "state": 0,
         "stageId": "act17side_ex01",
@@ -29480,55 +29944,55 @@
     "missions": {
       "SUB": {
         "sub_1": {
-          "state": 2,
+          "state": 3,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
         },
         "sub_2": {
-          "state": 1,
+          "state": 3,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
         },
         "sub_3": {
-          "state": 1,
+          "state": 3,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
         },
         "sub_4": {
-          "state": 1,
+          "state": 3,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
         },
         "sub_5": {
-          "state": 1,
+          "state": 3,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
         },
         "sub_6": {
-          "state": 1,
+          "state": 3,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
@@ -29552,7 +30016,7 @@
           ]
         },
         "sub_9": {
-          "state": 1,
+          "state": 2,
           "progress": [
             {
               "value": 0,
@@ -29561,7 +30025,7 @@
           ]
         },
         "sub_10": {
-          "state": 1,
+          "state": 2,
           "progress": [
             {
               "value": 0,
@@ -29652,6 +30116,321 @@
         },
         "sub_20": {
           "state": 1,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_94": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_95": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_97": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_98": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_99": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_100": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "sub_101": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_102": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_103": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_104": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_105": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_106": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_110": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_112": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_113": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_114": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_135": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_138": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_139": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10025": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10026": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10027": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10028": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10029": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10030": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10031": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10032": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10033": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10034": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10035": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10036": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10037": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10038": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10039": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        },
+        "sub_10040": {
+          "state": 2,
           "progress": [
             {
               "value": 0,
@@ -29950,7 +30729,7 @@
           ]
         },
         "main_35": {
-          "state": 2,
+          "state": 3,
           "progress": [
             {
               "value": 1,
@@ -29958,27 +30737,7 @@
             }
           ]
         },
-        "main_37": {
-          "state": 2,
-          "progress": [
-            {
-              "value": 1,
-              "target": 1
-            }
-          ]
-        },
-        "main_38": {
-          "state": 2,
-          "progress": [
-            {
-              "value": 1,
-              "target": 1
-            }
-          ]
-        }
-      },
-      "DAILY": {
-        "daily_7101": {
+        "main_36": {
           "state": 2,
           "progress": [
             {
@@ -29987,8 +30746,46 @@
             }
           ]
         },
+        "main_37": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "main_38": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
+        "main_39": {
+          "state": 2,
+          "progress": [
+            {
+              "value": 0,
+              "target": 1
+            }
+          ]
+        }
+      },
+      "DAILY": {
+        "daily_7101": {
+          "state": 3,
+          "progress": [
+            {
+              "value": 1,
+              "target": 1
+            }
+          ]
+        },
         "daily_7102": {
-          "state": 1,
+          "state": 2,
           "progress": [
             {
               "value": 0,
@@ -30290,7 +31087,7 @@
           "state": 2,
           "progress": [
             {
-              "value": 1,
+              "value": 2,
               "target": 2
             }
           ]
@@ -30636,7 +31433,7 @@
           "state": 2,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 10
             }
           ]
@@ -65767,7 +66564,7 @@
           "state": 1,
           "progress": [
             {
-              "value": 0,
+              "value": 1,
               "target": 1
             }
           ]
@@ -65996,11 +66793,13 @@
       "main_32": 1,
       "main_33": 1,
       "main_34": 0,
-      "main_35": 0,
-      "main_37": 0,
-      "main_38": 0,
-      "sub_g_1": 0,
-      "sub_g_2": 1,
+      "main_35": 1,
+      "main_36": 0,
+      "main_37": 1,
+      "main_38": 1,
+      "main_39": 0,
+      "sub_g_1": 1,
+      "sub_g_2": 0,
       "act10sre": 0,
       "act11sre": 0,
       "act12sre": 0,
@@ -66035,6 +66834,18 @@
       "act42sre": 0,
       "act43sre": 0,
       "act44sre": 0,
+      "sub_g_27": 0,
+      "sub_g_28": 0,
+      "sub_g_29": 0,
+      "sub_g_30": 0,
+      "sub_g_31": 0,
+      "sub_g_32": 1,
+      "sub_g_33": 0,
+      "sub_g_34": 0,
+      "sub_g_35": 0,
+      "sub_g_36": 0,
+      "sub_g_37": 0,
+      "sub_g_38": 0,
       "act12side": 0,
       "act13side": 0,
       "act14side": 0,
@@ -66098,6 +66909,8 @@
       "act5d1day_7": 0,
       "act5d1day_8": 0,
       "act5d1day_9": 0,
+      "sub_g_10005": 0,
+      "sub_g_10006": 0,
       "act1bossrush": 0,
       "act1mainbuff": 0,
       "act2bossrush": 0,
@@ -66111,6 +66924,10 @@
       "act6bossrush": 0,
       "newguide_g_1": 1,
       "newguide_g_2": 1,
+      "newguide_g_3": 0,
+      "newguide_g_4": 0,
+      "newguide_g_5": 0,
+      "newguide_g_6": 0,
       "act1autochess": 0,
       "act1vhalfidle": 0,
       "act2autochess": 0,
@@ -66128,10 +66945,9 @@
       "openseverTaskGroup2": 0,
       "permanent_main_3_One_Day_More": 0,
       "permanent_main_2_Abnormal_Spectrum": 0,
-      "permanent_main_1_Dissociative_Recombination": 0,
-      "act56side": 0
+      "permanent_main_1_Dissociative_Recombination": 0
     },
-    "lastDailyReset": 1796241600,
+    "lastDailyReset": 1796932800,
     "missionRewards": {
       "rewards": {
         "DAILY": {
@@ -66162,10 +66978,10 @@
           "reward_weekly_413": 0
         }
       },
-      "dailyPoint": 0,
+      "dailyPoint": 1,
       "weeklyPoint": 0
     },
-    "lastWeeklyReset": 1795982400,
+    "lastWeeklyReset": 1796587200,
     "pinnedSpecialOperator": "char_4195_radian"
   },
   "recruit": {
@@ -66795,15 +67611,6 @@
       }
     },
     "CHECKIN_VIDEO": {},
-    "TYPE_ACT46SIDE": {
-      "act46sre": {
-        "coin": 0,
-        "game": null,
-        "favorList": [],
-        "outerOpen": false,
-        "monoStages": {}
-      }
-    },
     "TYPE_ACT55SIDE": {
       "act55side": {
         "coin": 0,
@@ -66874,7 +67681,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "9": {
         "ap": 8640000,
@@ -66898,7 +67705,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "10": {
         "ap": 8640000,
@@ -66922,7 +67729,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "17": {
         "ap": 8640000,
@@ -66946,7 +67753,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "103": {
         "ap": 8640000,
@@ -66970,7 +67777,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "108": {
         "ap": 8640000,
@@ -66983,13 +67790,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_108_silent",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795175227
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "109": {
         "ap": 8640000,
@@ -67002,13 +67814,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_109_fmout",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "110": {
         "ap": 8640000,
@@ -67021,13 +67838,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_110_deepcl",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "112": {
         "ap": 8640000,
@@ -67051,7 +67873,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "117": {
         "ap": 8640000,
@@ -67064,13 +67886,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_117_myrrh",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "118": {
         "ap": 8640000,
@@ -67083,13 +67910,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_118_yuki",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "120": {
         "ap": 8640000,
@@ -67113,7 +67945,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "121": {
         "ap": 8640000,
@@ -67137,7 +67969,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "122": {
         "ap": 8640000,
@@ -67150,13 +67982,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_122_beagle",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "123": {
         "ap": 8640000,
@@ -67169,13 +68006,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_123_fang",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "124": {
         "ap": 8640000,
@@ -67188,13 +68030,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_124_kroos",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "126": {
         "ap": 8640000,
@@ -67207,13 +68054,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_126_shotst",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "128": {
         "ap": 8640000,
@@ -67226,13 +68078,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_128_plosis",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "130": {
         "ap": 8640000,
@@ -67245,13 +68102,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_130_doberm",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "133": {
         "ap": 8640000,
@@ -67264,13 +68126,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_133_mm",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "134": {
         "ap": 8640000,
@@ -67294,7 +68161,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "137": {
         "ap": 8640000,
@@ -67307,13 +68174,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_137_brownb",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "140": {
         "ap": 8640000,
@@ -67326,13 +68198,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_140_whitew",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795175227
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "141": {
         "ap": 8640000,
@@ -67345,13 +68222,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_141_nights",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "149": {
         "ap": 8640000,
@@ -67364,13 +68246,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_149_scave",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "150": {
         "ap": 8640000,
@@ -67383,13 +68270,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_150_snakek",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "151": {
         "ap": 8640000,
@@ -67402,13 +68294,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_151_myrtle",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "172": {
         "ap": 8640000,
@@ -67432,7 +68329,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "181": {
         "ap": 8640000,
@@ -67445,13 +68342,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_181_flower",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "183": {
         "ap": 8640000,
@@ -67464,13 +68366,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_183_skgoat",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "185": {
         "ap": 8640000,
@@ -67483,13 +68390,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_185_frncat",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "187": {
         "ap": 8640000,
@@ -67513,7 +68425,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174850
+        "lastApAddTime": 1796950446
       },
       "190": {
         "ap": 8640000,
@@ -67526,13 +68438,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_190_clour",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "192": {
         "ap": 8640000,
@@ -67545,13 +68462,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_192_falco",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "196": {
         "ap": 8640000,
@@ -67564,13 +68486,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_196_sunbr",
         "workTime": 0,
         "roomSlotId": "slot_24",
-        "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "changeScale": 25,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "197": {
         "ap": 8640000,
@@ -67594,7 +68521,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "198": {
         "ap": 8640000,
@@ -67618,7 +68545,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174839
+        "lastApAddTime": 1796950446
       },
       "199": {
         "ap": 8640000,
@@ -67631,13 +68558,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_199_yak",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "202": {
         "ap": 8640000,
@@ -67661,7 +68593,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "206": {
         "ap": 8640000,
@@ -67685,7 +68617,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "208": {
         "ap": 8640000,
@@ -67698,13 +68630,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_208_melan",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "209": {
         "ap": 8640000,
@@ -67717,13 +68654,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_209_ardign",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "210": {
         "ap": 8640000,
@@ -67736,13 +68678,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_210_stward",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "211": {
         "ap": 8640000,
@@ -67766,7 +68713,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "212": {
         "ap": 8640000,
@@ -67779,13 +68726,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_212_ansel",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "213": {
         "ap": 8640000,
@@ -67809,7 +68761,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "222": {
         "ap": 8640000,
@@ -67833,7 +68785,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "225": {
         "ap": 8640000,
@@ -67857,7 +68809,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "235": {
         "ap": 8640000,
@@ -67870,13 +68822,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_235_jesica",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "236": {
         "ap": 8640000,
@@ -67889,13 +68846,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_236_rope",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "237": {
         "ap": 8640000,
@@ -67908,13 +68870,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_237_gravel",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "240": {
         "ap": 8640000,
@@ -67927,13 +68894,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_240_wyvern",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "253": {
         "ap": 8640000,
@@ -67946,13 +68918,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_253_greyy",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "258": {
         "ap": 8640000,
@@ -67965,13 +68942,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_258_podego",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "263": {
         "ap": 8640000,
@@ -67995,7 +68977,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "264": {
         "ap": 8640000,
@@ -68019,7 +69001,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "271": {
         "ap": 8640000,
@@ -68032,13 +69014,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_271_spikes",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "272": {
         "ap": 8640000,
@@ -68051,13 +69038,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_272_strong",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "277": {
         "ap": 8640000,
@@ -68081,7 +69073,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "278": {
         "ap": 8640000,
@@ -68094,13 +69086,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_278_orchid",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "281": {
         "ap": 8640000,
@@ -68113,13 +69110,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_281_popka",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "282": {
         "ap": 8640000,
@@ -68132,13 +69134,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_282_catap",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "283": {
         "ap": 8640000,
@@ -68151,13 +69158,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_283_midn",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "284": {
         "ap": 8640000,
@@ -68170,13 +69182,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_284_spot",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "285": {
         "ap": 8640000,
@@ -68200,7 +69217,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "289": {
         "ap": 8640000,
@@ -68213,16 +69230,21 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_289_gyuki",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "290": {
-        "ap": 8580000,
+        "ap": 8520000,
         "index": 0,
         "bubble": {
           "assist": {
@@ -68232,13 +69254,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_290_vigna",
-        "workTime": 600,
+        "workTime": 1200,
         "roomSlotId": "slot_32",
         "changeScale": -100,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "291": {
         "ap": 8640000,
@@ -68262,7 +69289,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "297": {
         "ap": 8640000,
@@ -68275,13 +69302,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_297_hamoni",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "298": {
         "ap": 8640000,
@@ -68294,13 +69326,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_298_susuro",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "301": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_301_cutter",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "302": {
         "ap": 8640000,
@@ -68313,13 +69374,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_302_glaze",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "328": {
         "ap": 8640000,
@@ -68332,13 +69398,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_328_cammou",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "337": {
         "ap": 8640000,
@@ -68351,13 +69422,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_337_utage",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "340": {
         "ap": 8640000,
@@ -68381,7 +69457,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "341": {
         "ap": 8640000,
@@ -68394,13 +69470,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_341_sntlla",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "343": {
         "ap": 8640000,
@@ -68424,7 +69505,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "347": {
         "ap": 8640000,
@@ -68437,13 +69518,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_347_jaksel",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "381": {
         "ap": 8640000,
@@ -68456,13 +69542,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_381_bubble",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "393": {
         "ap": 8640000,
@@ -68475,13 +69566,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_393_toledo",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "420": {
         "ap": 8640000,
@@ -68505,7 +69601,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "421": {
         "ap": 8640000,
@@ -68518,13 +69614,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_421_crow",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795175227
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "440": {
         "ap": 8640000,
@@ -68537,13 +69638,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_440_pinecn",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "445": {
         "ap": 8640000,
@@ -68556,13 +69662,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_445_wscoot",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "446": {
         "ap": 8640000,
@@ -68575,13 +69686,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_446_aroma",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "452": {
         "ap": 8640000,
@@ -68594,13 +69710,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_452_bstalk",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "469": {
         "ap": 8640000,
@@ -68613,13 +69734,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_469_indigo",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "479": {
         "ap": 8640000,
@@ -68643,7 +69769,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "484": {
         "ap": 8640000,
@@ -68656,13 +69782,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_484_robrta",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "487": {
         "ap": 8640000,
@@ -68675,13 +69806,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_487_bobb",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "491": {
         "ap": 8640000,
@@ -68694,13 +69830,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_491_humus",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "493": {
         "ap": 8640000,
@@ -68713,13 +69854,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_493_firwhl",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "497": {
         "ap": 8640000,
@@ -68732,13 +69878,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_497_ctable",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "500": {
         "ap": 8640000,
@@ -68762,7 +69913,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "501": {
         "ap": 8640000,
@@ -68786,7 +69937,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "502": {
         "ap": 8640000,
@@ -68810,7 +69961,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "503": {
         "ap": 8640000,
@@ -68834,7 +69985,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "1022": {
         "ap": 8640000,
@@ -68847,13 +69998,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_1022_flwr2",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "1033": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_1033_swire2",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "1036": {
         "ap": 8640000,
@@ -68866,13 +70046,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_1036_fang2",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "1039": {
         "ap": 8640000,
@@ -68885,13 +70070,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_1039_thorn2",
         "workTime": 0,
         "roomSlotId": "slot_25",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "1041": {
         "ap": 8640000,
@@ -68904,13 +70094,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_1041_angel2",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "1051": {
         "ap": 8640000,
@@ -68923,13 +70118,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_1051_headb2",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "2013": {
         "ap": 8640000,
@@ -68953,7 +70153,7 @@
         "roomSlotId": "",
         "changeScale": 0,
         "privateRooms": [],
-        "lastApAddTime": 1795174697
+        "lastApAddTime": 1796950446
       },
       "4006": {
         "ap": 8640000,
@@ -68966,13 +70166,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4006_melnte",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "4015": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_4015_spuria",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4026": {
         "ap": 8640000,
@@ -68985,13 +70214,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4026_vulpis",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795175277
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4032": {
         "ap": 8640000,
@@ -69004,13 +70238,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4032_provs",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4041": {
         "ap": 8640000,
@@ -69023,13 +70262,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4041_chnut",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4052": {
         "ap": 8640000,
@@ -69042,13 +70286,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4052_surfer",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4062": {
         "ap": 8640000,
@@ -69061,13 +70310,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4062_totter",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4079": {
         "ap": 8640000,
@@ -69080,13 +70334,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4079_haini",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "4081": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_4081_warmy",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4083": {
         "ap": 8640000,
@@ -69099,13 +70382,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4083_chimes",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "4087": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_4087_ines",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4098": {
         "ap": 8640000,
@@ -69118,13 +70430,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4098_vvana",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "4105": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_4105_almond",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4107": {
         "ap": 8640000,
@@ -69137,13 +70478,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4107_vrdant",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4109": {
         "ap": 8640000,
@@ -69156,13 +70502,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4109_baslin",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4122": {
         "ap": 8640000,
@@ -69175,13 +70526,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4122_grabds",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4130": {
         "ap": 8640000,
@@ -69194,13 +70550,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4130_luton",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4140": {
         "ap": 8640000,
@@ -69213,13 +70574,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4140_lasher",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "4152": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_4152_morphs",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4178": {
         "ap": 8640000,
@@ -69232,13 +70622,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4178_alanna",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4187": {
         "ap": 8640000,
@@ -69251,13 +70646,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4187_graceb",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4203": {
         "ap": 8640000,
@@ -69270,13 +70670,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4203_kichi",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4208": {
         "ap": 8640000,
@@ -69289,13 +70694,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4208_wintim",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4211": {
         "ap": 8640000,
@@ -69308,13 +70718,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4211_snhunt",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4212": {
         "ap": 8640000,
@@ -69327,13 +70742,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4212_nasti",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4222": {
         "ap": 8640000,
@@ -69346,13 +70766,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4222_taraxa",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4225": {
         "ap": 8640000,
@@ -69365,13 +70790,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4225_tanya",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4228": {
         "ap": 8640000,
@@ -69384,13 +70814,42 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4228_closur",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
+      },
+      "4240": {
+        "ap": 8640000,
+        "index": -1,
+        "bubble": {
+          "assist": {
+            "ts": 0,
+            "add": -1
+          },
+          "normal": {
+            "ts": 0,
+            "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
+          }
+        },
+        "charId": "char_4240_roland",
+        "workTime": 0,
+        "roomSlotId": "",
+        "changeScale": 0,
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4245": {
         "ap": 8640000,
@@ -69403,13 +70862,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4245_alga",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       },
       "4247": {
         "ap": 8640000,
@@ -69422,13 +70886,18 @@
           "normal": {
             "ts": 0,
             "add": -1
+          },
+          "private": {
+            "ts": 0,
+            "add": -1
           }
         },
         "charId": "char_4247_oxi",
         "workTime": 0,
         "roomSlotId": "",
         "changeScale": 0,
-        "lastApAddTime": 1795174697
+        "privateRooms": [],
+        "lastApAddTime": 1796950446
       }
     },
     "music": {
@@ -69925,7 +71394,7 @@
             "inUse": true,
             "lastShowTs": 0,
             "lastVisitTs": 1793336525,
-            "lastUpdateSpTs": 1794795874
+            "lastUpdateSpTs": 1796950446
           },
           "processPoint": 0,
           "receiveStock": [],
@@ -69934,9 +71403,9 @@
             "search": 0
           },
           "expiredReward": 0,
-          "lastUpdateTime": 1795174697,
+          "lastUpdateTime": 1796950446,
           "startApCounter": {},
-          "completeWorkTime": 1795174697
+          "completeWorkTime": 1796950446
         }
       },
       "PRIVATE": {
@@ -69960,38 +71429,7 @@
             "rate": {},
             "limit": 0,
             "point": {},
-            "speed": 0.31,
-            "apCost": {
-              "all": 0,
-              "self": {},
-              "single": {}
-            },
-            "manuLines": {},
-            "orderBuff": [],
-            "orderWtBuff": [],
-            "speGoldOrder": {
-              "activated": false
-            },
-            "violatedInfo": {
-              "cntBuff": [],
-              "orderChecker": []
-            }
-          },
-          "state": 0,
-          "stock": [],
-          "apCost": 0,
-          "strategy": "O_GOLD",
-          "stockLimit": 6,
-          "presetQueue": [],
-          "lastUpdateTime": 1795174797
-        },
-        "slot_24": {
-          "buff": {
-            "tgw": [],
-            "rate": {},
-            "limit": 0,
-            "point": {},
-            "speed": 0.31,
+            "speed": 0,
             "apCost": {
               "all": 0,
               "self": {},
@@ -70010,9 +71448,9 @@
           },
           "next": {
             "order": 1,
-            "speed": 1.31,
-            "maxPoint": 3601,
-            "processPoint": 3601
+            "speed": 1,
+            "maxPoint": 3600,
+            "processPoint": 2749
           },
           "state": 1,
           "stock": [],
@@ -70024,8 +71462,143 @@
           "strategy": "O_GOLD",
           "stockLimit": 6,
           "presetQueue": [],
-          "lastUpdateTime": 1795174697,
-          "completeWorkTime": 1795177446
+          "lastUpdateTime": 1796950446,
+          "completeWorkTime": 1796953195
+        },
+        "slot_24": {
+          "buff": {
+            "tgw": [],
+            "rate": {},
+            "limit": 0,
+            "point": {},
+            "speed": 0.3,
+            "apCost": {
+              "all": 0,
+              "self": {},
+              "single": {}
+            },
+            "manuLines": {},
+            "orderBuff": [],
+            "orderWtBuff": [],
+            "speGoldOrder": {
+              "activated": false
+            },
+            "violatedInfo": {
+              "cntBuff": [],
+              "orderChecker": []
+            }
+          },
+          "state": 0,
+          "stock": [
+            {
+              "buff": [],
+              "gain": {
+                "id": "4001",
+                "type": "GOLD",
+                "count": 1000
+              },
+              "type": "O_GOLD",
+              "instId": 1,
+              "delivery": [
+                {
+                  "id": "3003",
+                  "type": "MATERIAL",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "buff": [],
+              "gain": {
+                "id": "4001",
+                "type": "GOLD",
+                "count": 1000
+              },
+              "type": "O_GOLD",
+              "instId": 2,
+              "delivery": [
+                {
+                  "id": "3003",
+                  "type": "MATERIAL",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "buff": [],
+              "gain": {
+                "id": "4001",
+                "type": "GOLD",
+                "count": 1000
+              },
+              "type": "O_GOLD",
+              "instId": 3,
+              "delivery": [
+                {
+                  "id": "3003",
+                  "type": "MATERIAL",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "buff": [],
+              "gain": {
+                "id": "4001",
+                "type": "GOLD",
+                "count": 1000
+              },
+              "type": "O_GOLD",
+              "instId": 4,
+              "delivery": [
+                {
+                  "id": "3003",
+                  "type": "MATERIAL",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "buff": [],
+              "gain": {
+                "id": "4001",
+                "type": "GOLD",
+                "count": 1000
+              },
+              "type": "O_GOLD",
+              "instId": 5,
+              "delivery": [
+                {
+                  "id": "3003",
+                  "type": "MATERIAL",
+                  "count": 2
+                }
+              ]
+            },
+            {
+              "buff": [],
+              "gain": {
+                "id": "4001",
+                "type": "GOLD",
+                "count": 1000
+              },
+              "type": "O_GOLD",
+              "instId": 6,
+              "delivery": [
+                {
+                  "id": "3003",
+                  "type": "MATERIAL",
+                  "count": 2
+                }
+              ]
+            }
+          ],
+          "apCost": 0,
+          "strategy": "O_GOLD",
+          "stockLimit": 6,
+          "presetQueue": [],
+          "lastUpdateTime": 1796950446,
+          "completeWorkTime": 0
         }
       },
       "ELEVATOR": {
@@ -70034,6 +71607,9 @@
       },
       "WORKSHOP": {
         "slot_32": {
+          "buff": {
+            "speed": 0
+          },
           "state": 0,
           "presetQueue": [],
           "lastUpdateTime": 1793268975,
@@ -70133,7 +71709,7 @@
           "formulaId": "1",
           "presetQueue": [],
           "processPoint": 0,
-          "lastUpdateTime": 1795174765,
+          "lastUpdateTime": 1796950446,
           "completeWorkTime": -1,
           "outputSolutionCnt": 0,
           "remainSolutionCnt": 0
@@ -70167,7 +71743,7 @@
           "formulaId": "1",
           "presetQueue": [],
           "processPoint": 0,
-          "lastUpdateTime": 1795174699,
+          "lastUpdateTime": 1796950446,
           "completeWorkTime": -1,
           "outputSolutionCnt": 0,
           "remainSolutionCnt": 0
@@ -70183,11 +71759,11 @@
     ],
     "status": {
       "labor": {
-        "value": 20,
+        "value": 130,
         "maxValue": 130,
         "buffSpeed": 0,
         "processPoint": 0,
-        "lastUpdateTime": 1795174697
+        "lastUpdateTime": 1796950446
       },
       "workshop": {
         "bonus": {},
@@ -70395,7 +71971,8 @@
         "completeConstructTime": -1
       }
     },
-    "diyPresetSolutions": {}
+    "diyPresetSolutions": {},
+    "localBuildingFavor": {}
   },
   "carousel": {
     "furnitureShop": {
@@ -71018,11 +72595,11 @@
     "selected": "tm_rhodes_day"
   },
   "inventory": {
-    "2001": 423,
+    "2001": 453,
     "2002": 96,
-    "2003": 160,
-    "2004": 99334,
-    "3003": 147,
+    "2003": 190,
+    "2004": 99358,
+    "3003": 162,
     "3105": 1,
     "3112": 22,
     "3113": 6,
@@ -71035,13 +72612,13 @@
     "3251": 10002,
     "3252": 1000,
     "3301": 208,
-    "3302": 25,
-    "3303": 8,
+    "3302": 30,
+    "3303": 13,
     "3401": 1590,
     "4006": 148,
     "7001": 5,
-    "30011": 0,
-    "30012": 0,
+    "30011": 1,
+    "30012": 1,
     "30013": 1,
     "30021": 32,
     "30022": 8,
@@ -71058,31 +72635,32 @@
     "30053": 1,
     "30054": 99997,
     "30061": 2026,
-    "30062": 2000,
+    "30062": 2001,
     "30063": 1,
-    "30073": 1,
+    "30073": 2,
     "30083": 1,
     "30093": 1,
     "30103": 2,
     "30165": 99995,
     "31033": 2,
+    "31073": 1,
     "31093": 1,
-    "31103": 10,
+    "31103": 11,
     "31114": 99999,
-    "p_char_133_mm": 2,
-    "p_char_199_yak": 6,
+    "p_char_133_mm": 3,
+    "p_char_199_yak": 8,
     "p_char_010_chen": 1,
-    "p_char_118_yuki": 6,
-    "p_char_121_lava": 10,
-    "p_char_123_fang": 29,
+    "p_char_118_yuki": 7,
+    "p_char_121_lava": 12,
+    "p_char_123_fang": 30,
     "p_char_197_poca": 0,
     "p_char_225_haak": 2,
-    "p_char_236_rope": 4,
-    "p_char_283_midn": 7,
-    "p_char_284_spot": 10,
+    "p_char_236_rope": 6,
+    "p_char_283_midn": 8,
+    "p_char_284_spot": 17,
     "p_char_421_crow": 0,
     "p_char_4247_oxi": 0,
-    "p_char_487_bobb": 0,
+    "p_char_487_bobb": 1,
     "char_4230_mcnist": 1,
     "mod_unlock_token": 3,
     "p_char_002_amiya": 0,
@@ -71092,24 +72670,25 @@
     "p_char_109_fmout": 3,
     "p_char_112_siege": 0,
     "p_char_117_myrrh": 5,
-    "p_char_124_kroos": 13,
+    "p_char_124_kroos": 17,
     "p_char_134_ifrit": 0,
     "p_char_149_scave": 2,
-    "p_char_190_clour": 0,
-    "p_char_192_falco": 11,
-    "p_char_196_sunbr": 3,
-    "p_char_208_melan": 10,
-    "p_char_212_ansel": 8,
+    "p_char_190_clour": 1,
+    "p_char_192_falco": 18,
+    "p_char_196_sunbr": 6,
+    "p_char_208_melan": 12,
+    "p_char_212_ansel": 12,
     "p_char_222_bpipe": 1,
-    "p_char_253_greyy": 7,
+    "p_char_253_greyy": 8,
     "p_char_263_skadi": 0,
-    "p_char_281_popka": 5,
-    "p_char_282_catap": 10,
-    "p_char_289_gyuki": 8,
-    "p_char_290_vigna": 6,
-    "p_char_302_glaze": 3,
-    "p_char_337_utage": 3,
+    "p_char_281_popka": 8,
+    "p_char_282_catap": 16,
+    "p_char_289_gyuki": 9,
+    "p_char_290_vigna": 8,
+    "p_char_302_glaze": 4,
+    "p_char_337_utage": 4,
     "p_char_340_shwaz": 0,
+    "p_char_4087_ines": 0,
     "p_char_4245_alga": 4,
     "p_char_446_aroma": 0,
     "p_char_491_humus": 1,
@@ -71117,9 +72696,9 @@
     "p_char_1022_flwr2": 0,
     "p_char_1036_fang2": 1,
     "p_char_108_silent": 0,
-    "p_char_110_deepcl": 5,
-    "p_char_120_hibisc": 8,
-    "p_char_122_beagle": 6,
+    "p_char_110_deepcl": 7,
+    "p_char_120_hibisc": 10,
+    "p_char_122_beagle": 8,
     "p_char_126_shotst": 1,
     "p_char_128_plosis": 2,
     "p_char_130_doberm": 2,
@@ -71129,39 +72708,41 @@
     "p_char_150_snakek": 1,
     "p_char_151_myrtle": 4,
     "p_char_172_svrash": 0,
-    "p_char_181_flower": 1,
-    "p_char_183_skgoat": 1,
-    "p_char_185_frncat": 5,
+    "p_char_181_flower": 3,
+    "p_char_183_skgoat": 3,
+    "p_char_185_frncat": 8,
     "p_char_187_ccheal": 0,
     "p_char_198_blackd": 0,
     "p_char_202_demkni": 1,
     "p_char_206_gnosis": 0,
-    "p_char_209_ardign": 5,
-    "p_char_210_stward": 6,
+    "p_char_209_ardign": 7,
+    "p_char_210_stward": 7,
     "p_char_211_adnach": 0,
     "p_char_213_mostma": 0,
     "p_char_235_jesica": 3,
-    "p_char_237_gravel": 2,
-    "p_char_240_wyvern": 12,
-    "p_char_258_podego": 2,
+    "p_char_237_gravel": 3,
+    "p_char_240_wyvern": 15,
+    "p_char_258_podego": 3,
     "p_char_264_f12yin": 0,
-    "p_char_271_spikes": 4,
-    "p_char_272_strong": 1,
-    "p_char_277_sqrrel": 4,
-    "p_char_278_orchid": 12,
+    "p_char_271_spikes": 5,
+    "p_char_272_strong": 2,
+    "p_char_277_sqrrel": 5,
+    "p_char_278_orchid": 15,
     "p_char_285_medic2": 0,
     "p_char_291_aglina": 0,
     "p_char_297_hamoni": 0,
-    "p_char_298_susuro": 2,
-    "p_char_328_cammou": 3,
+    "p_char_298_susuro": 4,
+    "p_char_301_cutter": 0,
+    "p_char_328_cammou": 6,
     "p_char_341_sntlla": 0,
     "p_char_343_tknogi": 1,
-    "p_char_347_jaksel": 2,
+    "p_char_347_jaksel": 4,
     "p_char_381_bubble": 3,
     "p_char_393_toledo": 1,
     "p_char_4032_provs": 0,
-    "p_char_4041_chnut": 3,
+    "p_char_4041_chnut": 4,
     "p_char_4079_haini": 0,
+    "p_char_4081_warmy": 0,
     "p_char_4098_vvana": 1,
     "p_char_4130_luton": 5,
     "p_char_4203_kichi": 0,
@@ -71170,34 +72751,39 @@
     "p_char_4225_tanya": 0,
     "p_char_440_pinecn": 5,
     "p_char_445_wscoot": 1,
-    "p_char_452_bstalk": 3,
-    "p_char_469_indigo": 4,
+    "p_char_452_bstalk": 5,
+    "p_char_469_indigo": 5,
     "p_char_479_sleach": 0,
-    "p_char_484_robrta": 0,
+    "p_char_484_robrta": 2,
     "p_char_493_firwhl": 0,
     "p_char_497_ctable": 0,
+    "p_char_1033_swire2": 0,
     "p_char_1039_thorn2": 0,
     "p_char_1041_angel2": 0,
     "p_char_1051_headb2": 0,
     "p_char_2013_cerber": 0,
-    "p_char_4006_melnte": 0,
+    "p_char_4006_melnte": 1,
+    "p_char_4015_spuria": 0,
     "p_char_4026_vulpis": 0,
     "p_char_4052_surfer": 1,
-    "p_char_4062_totter": 1,
+    "p_char_4062_totter": 3,
     "p_char_4083_chimes": 0,
+    "p_char_4105_almond": 0,
     "p_char_4107_vrdant": 10,
     "p_char_4109_baslin": 0,
     "p_char_4122_grabds": 1,
     "p_char_4140_lasher": 0,
+    "p_char_4152_morphs": 0,
     "p_char_4178_alanna": 0,
     "p_char_4187_graceb": 0,
-    "p_char_4208_wintim": 4,
+    "p_char_4208_wintim": 7,
     "p_char_4211_snhunt": 1,
     "p_char_4222_taraxa": 0,
-    "p_char_4228_closur": 1
+    "p_char_4228_closur": 1,
+    "p_char_4240_roland": 3
   },
   "pushFlags": {
-    "status": 1796305145,
+    "status": 1796919034,
     "hasClues": 0,
     "hasGifts": 0,
     "hasFreeLevelGP": 0,
@@ -71548,7 +73134,7 @@
     "ap_supply_lt_80": {
       "23": {
         "ts": 1796384571,
-        "count": 5
+        "count": 7
       }
     },
     "ap_supply_lt_120": {
@@ -72245,10 +73831,13 @@
         ]
       }
     },
-    "lastRefreshTs": 1795832776,
+    "lastRefreshTs": 1796437576,
     "sweepMaxKills": {},
     "campaignTotalFee": 1200,
     "campaignCurrentFee": 0
+  },
+  "exgachadata": {
+    "NORM": 13
   },
   "limitedBuff": {
     "inventory": {},
@@ -77844,11 +79433,6 @@
       "act54side": {
         "rts": -1,
         "stories": []
-      },
-      "act56side": {
-        "rts": -1,
-        "stories": [
-        ]
       }
     }
   },
@@ -77874,6 +79458,7 @@
     "checkIn": {
       "groupId": "new_login_g_1",
       "history": [
+        0,
         0,
         0,
         0,
@@ -77913,7 +79498,7 @@
     }
   },
   "periodicShop": {
-    "weeklyResetAt": 1795968000,
+    "weeklyResetAt": 1796572800,
     "monthlyResetAt": 202612
   },
   "templateTrap": {
@@ -78691,7 +80276,7 @@
         "farmCoin": 0,
         "protectTs": -1,
         "trophyNum": 0,
-        "versionId": "V3_1_1",
+        "versionId": "V3_1",
         "chessSquad": {
           "chess_char_1_01_a": {
             "skin": "char_4207_branch#2",
@@ -80436,7 +82021,7 @@
     },
     "globalBan": false,
     "skinSelect": "ac_n_initial",
-    "latestVersion": "V3_1_1",
+    "latestVersion": "V3_1",
     "trainingModeFin": {
       "mode_training_2": 1
     }
@@ -80551,8 +82136,8 @@
     "trainingModeFin": {}
   },
   "localMonthlySub": {
-    "lastGrantTs": 1796287310,
-    "lastGrantDay": 20261203
+    "lastGrantTs": 1796950360,
+    "lastGrantDay": 20261211
   },
   "collectionReward": {
     "team": {}

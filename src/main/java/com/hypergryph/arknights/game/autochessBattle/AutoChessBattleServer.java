@@ -117,14 +117,125 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         }
     }
 
+
+    /**
+     * 生成 op302（玩家状态 / 波次下发）。
+     *
+     * 结构（110 帧实抓包反推，见笔记 §34.104）：
+     * <pre>
+     * [u8 uidIndex][u8 kind][u8 round][u64 ts]
+     * [u16 玩家数]
+     * 玩家块 × N，每块 14 字节：
+     *   uidIndex | gameFinish | 1 | shopLv | 0 | hp | state | streak1 | streak2 | bool9 | 0 | 0 | 0 | 0
+     * [u16 0]
+     * [u16 len + "enemy_xxx"]     ← kind=3 进攻波次时的敌人 id
+     * </pre>
+     *
+     * @param selfIndex 接收者的 uidIndex（1..N）
+     * @param kind      2=装备入池 3=进攻波次 4=休整 5=机变 6=最终领袖轮 7=Boss轮
+     * @param round     回合号（1..14）
+     * @param players   本局玩家（按对局内顺序，index 从 1 开始）
+     * @param enemyKey  本波敌人 id（kind=3/6/7 用，可为 null）
+     */
+    static ByteBuf build302(int selfIndex, int kind, int round,
+                            java.util.List<AutoChessBattleContext.Player> players, String enemyKey) {
+        int n = players == null ? 0 : Math.min(4, players.size());
+        ByteBuf p = Unpooled.buffer(64 + n * 14);
+        p.writeByte(selfIndex);
+        p.writeByte(kind);
+        p.writeByte(round);
+        p.writeLong(System.currentTimeMillis() / 1000L);   // u64 大端时间戳
+        p.writeShort(n);
+        for (int i = 0; i < n; i++) {
+            AutoChessBattleContext.Player pl = players.get(i);
+            p.writeByte(i + 1);                 // uidIndex
+            p.writeByte(0);                     // gameFinish
+            p.writeByte(1);                     // 常量 1（实抓包 156/156 恒 1）
+            p.writeByte(pl == null ? 1 : Math.max(1, pl.shopLv));   // shopLv 1..6
+            p.writeByte(0);                     // 填充
+            p.writeByte(pl == null ? 25 : (pl.hp > 0 ? pl.hp : 25)); // hp：PRTS 初始 18~28
+            p.writeByte(pl != null && pl.dead ? 4 : 2);             // state 2=存活 4=淘汰
+            p.writeByte(0);                     // streak1
+            p.writeByte(0);                     // streak2
+            p.writeByte(0);                     // bool9
+            p.writeByte(0);                     // 填充
+            p.writeByte(0);                     // +11（kind!=7 恒 0）
+            p.writeByte(0);                     // +12
+            p.writeByte(0);                     // +13
+        }
+        p.writeShort(0);                        // 尾部 u16 0（39/39 帧恒为 0）
+        if (enemyKey != null && !enemyKey.isEmpty()) {
+            byte[] b = enemyKey.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            p.writeShort(b.length);
+            p.writeBytes(b);
+        }
+        return p;
+    }
+
+    /** 是否自动推波次：server.autochess.autoWave（默认 false） */
+    static boolean autoWave() {
+        try {
+            JSONObject server = ArknightsApplication.serverConfig == null ? null
+                    : ArknightsApplication.serverConfig.getJSONObject("server");
+            JSONObject ac = server == null ? null : server.getJSONObject("autochess");
+            return ac != null && ac.getBooleanValue("autoWave");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 每场对局当前回合：teamId → round */
+    static final Map<String, Integer> ROUNDS = new ConcurrentHashMap<>();
+
+    /** 推一帧 302（kind=3 进攻波次），round 取当前值 */
+    static void pushWave(ChannelHandlerContext ctx, String teamId, String uid,
+                         AutoChessBattleContext.Ctx bc, int round) {
+        int selfIndex = 1;
+        java.util.List<AutoChessBattleContext.Player> players =
+                bc == null ? new java.util.ArrayList<>() : bc.players;
+        for (int i = 0; i < players.size(); i++) {
+            if (players.get(i) != null && uid != null && uid.equals(players.get(i).uidStr)) {
+                selfIndex = i + 1;
+                break;
+            }
+        }
+        String modeId = bc == null ? "mode_multi_funny" : bc.modeId;
+        java.util.Map<String, Object> wave = waveOf(modeId, round);
+        String enemyKey = null;
+        if (wave != null && wave.get("levelId") != null) {
+            String levelId = String.valueOf(wave.get("levelId"));
+            int slash = levelId.lastIndexOf('/');
+            enemyKey = slash >= 0 ? levelId.substring(slash + 1) : levelId;
+        }
+        ByteBuf p = build302(selfIndex, 3, round, players, enemyKey);
+        broadcast(teamId, ctx, AutoChessProtocol.STEP, p);
+        ArknightsApplication.LOGGER.info("[autochess][battle] 推送 302 round={} kind=3 self={} enemy={} team={}",
+                round, selfIndex, enemyKey, teamId);
+    }
+
+    /** 该模式该回合的战场配置（来自 autochessWave 表；查不到返回 null） */
+    static java.util.Map<String, Object> waveOf(String modeId, int round) {
+        try {
+            java.util.List<java.util.Map<String, Object>> rows =
+                    com.hypergryph.arknights.core.dao.autochessWaveDao.listByRound(modeId, round);
+            return rows.isEmpty() ? null : rows.get(0);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] 查波次配置失败 mode={} round={}: {}",
+                    modeId, round, e.toString());
+            return null;
+        }
+    }
+
     /** 最小可用 300：1 名玩家、空编队；回放文件缺失时的兜底 */
-    static ByteBuf buildAllState(String uid, String mode, String stage, String boss) {
+    static ByteBuf buildAllState(String uid, String mode, String stage, String boss, int stageSeed) {
         ByteBuf p = Unpooled.buffer(256);
         AutoChessProtocol.writeStr(p, mode);
         AutoChessProtocol.writeStr(p, stage);
         AutoChessProtocol.writeStr(p, boss);
         AutoChessProtocol.writeStr(p, "");
-        p.writeInt((int) (System.currentTimeMillis() / 1000L));
+        // stageSeed：客户端据此决定抽哪张地图，必须是 createBattle 时生成的那个种子
+        // （原来写的是当前时间戳，会导致每次进入地图都不一样/与实际对局不符）
+        p.writeInt(stageSeed != 0 ? stageSeed : (int) (System.currentTimeMillis() / 1000L));
         p.writeByte(1);
         p.writeShort(0);
         p.writeShort(1);
@@ -340,7 +451,27 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                             send(ctx, AutoChessProtocol.ALL_STATE, buildAllState(uid,
                                     bc == null ? "mode_multi_funny" : bc.modeId,
                                     bc == null ? "act3autochess_m01" : bc.stageId,
-                                    bc == null ? "boss_1" : bc.bossId));
+                                    bc == null ? "boss_1" : bc.bossId,
+                                    bc == null ? 0 : bc.stageSeed));
+                        }
+                        // 300 之后按抓包顺序推第一波 302（开关控制）
+                        if (autoWave() && teamId != null) {
+                            ROUNDS.put(teamId, 1);
+                            pushWave(ctx, teamId, uid, bc, 1);
+                        }
+                    }
+                    case AutoChessProtocol.ROUND_NEXT -> {       // 376：客户端回合推进
+                        int next = ROUNDS.getOrDefault(teamId, 1) + 1;
+                        ROUNDS.put(teamId, next);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 收到 376 回合推进 → round={} uid={} team={}",
+                                next, uid, teamId);
+                        if (autoWave() && teamId != null) {
+                            AutoChessBattleContext.Ctx bc2 = null;
+                            try {
+                                bc2 = AutoChessBattleContext.resolve(Long.parseLong(uid));
+                            } catch (Exception ignored) {
+                            }
+                            pushWave(ctx, teamId, uid, bc2, next);
                         }
                     }
                     // 唯一的三对「请求→应答」：327→328 走位、319→320 确认、378→379 结算

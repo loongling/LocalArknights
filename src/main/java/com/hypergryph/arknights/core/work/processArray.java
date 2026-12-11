@@ -1170,6 +1170,9 @@ public class processArray {
             case "4003" -> 0;
             case "7003" -> 1;
             case "7004" -> 2;
+            // 中坚寻访凭证记在 status.classicGachaTicket / classicTenGachaTicket（官服存档实测）
+            case "classic_gacha" -> 4;
+            case "classic_gacha_10" -> 5;
             default -> 3;
         };
     }
@@ -1211,10 +1214,22 @@ public class processArray {
         }
         else if (type == 3) {
             JSONObject consumable = userData.getJSONObject("consumable");
-            JSONObject A = consumable.getJSONObject(id);
+            JSONObject A = consumable == null ? null : consumable.getJSONObject(id);
             JSONObject TKT = getInnerObject(A);
+            if (TKT == null) {
+                // 桶不存在或只是空壳（"id": {}）—— 按「数量不足」处理，不能 NPE
+                return false;
+            }
             int counts = TKT.getInteger("count");
             return counts >= count;
+        }
+        else if (type == 4) {
+            // 单抽中坚凭证：status.classicGachaTicket
+            return status.getIntValue("classicGachaTicket") >= count;
+        }
+        else if (type == 5) {
+            // 十连中坚凭证：status.classicTenGachaTicket
+            return status.getIntValue("classicTenGachaTicket") >= count;
         }
         return false;
     }
@@ -1240,8 +1255,12 @@ public class processArray {
         else if (type == 3) {
             int dropCount = parsePullCount(id);
             JSONObject consumable = userData.getJSONObject("consumable");
-            JSONObject A = consumable.getJSONObject(id);
+            JSONObject A = consumable == null ? null : consumable.getJSONObject(id);
             JSONObject TKT = getInnerObject(A);
+            if (TKT == null) {
+                // 空桶/不存在：没有可扣的票，直接原样返回（checkIsEnough 已经拦过正常流程）
+                return userData;
+            }
             int counts = TKT.getInteger("count");
             long ts  = TKT.getLong("ts");
             int me = getInnerNumber(A);
@@ -1261,6 +1280,16 @@ public class processArray {
                 userData.getJSONObject("consumable").put(id, TKTc);
                 return userData;
             }
+        }
+        else if (type == 4) {
+            userData.getJSONObject("status").put("classicGachaTicket",
+                    Math.max(0, status.getIntValue("classicGachaTicket") - count));
+            return userData;
+        }
+        else if (type == 5) {
+            userData.getJSONObject("status").put("classicTenGachaTicket",
+                    Math.max(0, status.getIntValue("classicTenGachaTicket") - count));
+            return userData;
         }
         return userData;
     }

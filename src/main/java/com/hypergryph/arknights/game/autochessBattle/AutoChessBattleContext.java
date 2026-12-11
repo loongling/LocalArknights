@@ -30,6 +30,10 @@ public final class AutoChessBattleContext {
         public String secretary = "char_002_amiya";
         public String skin = "char_002_amiya#1";
         public String bandId = "";
+        /** op302 玩家块字段：目标生命值（PRTS 初始 18~28）、商店等级、是否已淘汰 */
+        public int hp = 25;
+        public int shopLv = 1;
+        public boolean dead = false;
     }
 
     /** 一局的对战上下文 */
@@ -38,6 +42,9 @@ public final class AutoChessBattleContext {
         public String modeId = "mode_multi_funny";
         public String stageId = "act3autochess_m01";
         public String bossId = "";
+        /** 对局号与地图种子：来自 autochessBattle 表，op300 的 stageSeed 字段用它 */
+        public String sceneId;
+        public int stageSeed;
         public final List<Player> players = new ArrayList<>();
     }
 
@@ -70,6 +77,25 @@ public final class AutoChessBattleContext {
                     ctx.bossId = String.valueOf(b);
                 }
             }
+            // 对局号与地图种子在 autochessBattle 表（房间表没有），用于 op300 的 stageSeed
+            try {
+                Map<String, Object> battle =
+                        com.hypergryph.arknights.core.dao.autochessBattleDao.queryByTeam(teamId);
+                if (battle != null) {
+                    Object sc = battle.get("sceneId");
+                    ctx.sceneId = sc == null ? null : String.valueOf(sc);
+                    Object seed = battle.get("stageSeed");
+                    if (seed instanceof Number) {
+                        ctx.stageSeed = ((Number) seed).intValue();
+                    }
+                    Object sm = battle.get("stageId");
+                    if (sm != null && !String.valueOf(sm).isEmpty()) {
+                        ctx.stageId = String.valueOf(sm);
+                    }
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autochess][battle] 读对局种子失败 team=" + teamId);
+            }
             List<Map<String, Object>> rows = autochessRoomDao.queryPlayers(teamId);
             if (rows != null) {
                 for (Map<String, Object> r : rows) {
@@ -97,6 +123,7 @@ public final class AutoChessBattleContext {
             }
             ArknightsApplication.LOGGER.info("[autochess][battle] 登记本局上下文 team=" + teamId
                     + " mode=" + ctx.modeId + " stage=" + ctx.stageId + " boss=" + ctx.bossId
+                    + " scene=" + ctx.sceneId + " seed=" + ctx.stageSeed
                     + " 玩家=" + ctx.players.size() + " " + sb);
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("[autochess][battle] 登记本局上下文失败 team=" + teamId, e);

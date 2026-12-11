@@ -21,7 +21,7 @@
         "time": 3
     },
     "database": {
-        "host": "10.60.116.201",
+        "host": "::1",
         "port": 3306,
         "dbname": "arknights",
         "user": "ark",

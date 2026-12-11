@@ -173,6 +173,20 @@ public class ArknightsApplication {
             LOGGER.info("社区服务数据库不存在，已生成");
         }
 
+        // 卫戍协议波次配置（每回合战场/Boss）：表不存在就建，空表则从 activity_table 导入
+        if(userDao.tableExists("autochessWave").isEmpty()) {
+            autochessWaveDao.insertTable();
+            LOGGER.info("卫戍协议波次数据库不存在，已生成");
+        }
+        try {
+            int seeded = autochessWaveDao.seedFromActivityTable();
+            if (seeded > 0) {
+                LOGGER.info("卫戍协议波次配置已导入 " + seeded + " 条");
+            }
+        } catch (Exception e) {
+            LOGGER.warn("卫戍协议波次配置导入失败: " + e);
+        }
+
         getTimestamp();
         LOGGER.info("服务端更新日志:");
         LOGGER.info("启动完成! 如果需要获取帮助,请输入 \"help\"");
