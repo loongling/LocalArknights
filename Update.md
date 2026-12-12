@@ -1,3 +1,83 @@
+# v0.6.3.0 Beta
+
+本版把「模组解锁任务」从“只能补满”改成**按真实战斗数据推进**，并修正了 v0.6.2.7 里几处口径。
+
+## 新增
+
+1. **模组任务录制器** `core/function/checkBattleEquipUlk.java`
+   - 在 `/quest/battleFinish` 解密战斗数据后调用，按 `uniequip_table.missionList` 的模板推进
+     `user.equipment.missions.<missionId>.value`（不超过 `target`）
+   - 已覆盖全部 22 种模板：
+
+     | 模板族 | 数据源 |
+     |---|---|
+     | `EquipmentDamageTotal` / `BattleCharDamage` | `extraBattleInfo.OUTPUT_DAMAGE_TOTAL,<id>`（无该键时回退 `charList[6]` 1~3 槽）|
+     | `EquipmentCharKilled` / `BattleCharKilled` / `CharKilledStage` | `extraBattleInfo.KILL_COUNT,<id>` |
+     | `EquipmentSkillCast` / `Battle` / **`Stage`** | `skillTrigStats`，按 **charId+skillId** 分别计数 |
+     | `EquipmentDeployTotal` / `DeployStage` | `charStats` 的 `SPAWN` / `extraBattleInfo.SPAWN,` |
+     | `EquipmentEventTotal` / `BattleMore` / `StageMore` / `StageKill` | `extraBattleInfo` 的 `DEATHDETAIL,<charId>,<enemyTag或enemyId>`、`SIMPLE,*,fall_down` |
+     | `EquipmentElementBurst` | `charList[inst][5]`（`CharAdvancedStats.outputEpBreakCnt`）的第 `elemType-1` 槽；缺失时回退 `OUTOUT_EP_BREAK_CNT,<id>` |
+     | `EquipmentSquadNum` / `SquadPro` / `SquadProEx` / `SquadPos` / `SquadNoAnyDead` | `idList`（排除 `token_`）+ `charStats.DEAD` + `character_table` 的 `profession`/`position` |
+
+   - **解析不出的模板一律不推进**（返回 0）
+   - 累计型模板（元素破条、部署次数、伤害总量）按**实际次数**推进，不再是“达标 +1”
+
+2. **模组任务增量下发**（与官服一致）
+   - 官服 `/quest/battleFinish` 的 `playerDataDelta.modified.equipment.missions` 只带**变化的那几条**，
+     实测连续三场为 `3/5 → 4/5 → 5/5`
+   - 本版同样只下发变化项：`{"equipment":{"missions":{"<id>":{"value":N,"target":M}}}}`，
+     不再推整个 `equipment` 节点（986 条约 40KB）
+
+3. **默认存档补齐 986 条模组任务占位**
+   - `data/defaultSyncData.json` 的 `equipment.missions` 由空改为 986 条 `{"value": 0, "target": N}`，
+     `target` 按模板解析（`paramList[0]` 是 `char_` 前缀时取 `paramList[1]`，否则取 `paramList[0]`）
+   - 老账号由 `/account/syncData` 的 `charBuild.repairEquipMissions` 补齐，**只建占位、不覆盖已有进度**
+
+## 修正
+
+4. **`repairEquipMissions` 不再把任务标满**：原先写 `value = target`（等价于全部完成），
+   与“按真实战绩推进”冲突，改为只写 `value = 0` 占位
+5. **`EquipmentSkillCastStage` 参数顺序**：真实参数是 `[星级, 关卡, skillId, 次数, charId]`，
+   原先按 `[次数, charId]` 解析会把关卡 id 当成干员、把星级当成次数，导致任务永远算错
+6. **元素破条槽序**：`charList[5]` 是 `CharAdvancedStats.outputEpBreakCnt`（长 5），
+   索引为 `elemType - 1`（0=SANITY 神经、1=WATER 侵蚀、2=FIRE 灼燃、3=DARK 凋亡、4=ANGER），
+   与 `Torappu.Battle.ElementType` 枚举一致；实测 `main_04-02` 一场中
+   裂响 `[5]=[0,4,0,0,0]`（侵蚀→槽 1）、`char_1042_phatm2` `[5]=[1,0,0,0,0]`（神经→槽 0）
+7. **元素破条与元素伤害是两条独立记录**：那一场两人 `[6][5]`（ELEMENT 伤害）都是 0，
+   所以不能用 `[6][5]` 反推断破条次数，代码里也没有混用
+
+## 已知边界
+
+- 模组任务进度**不可回溯补发**：`equipment.missions` 在旧存档里没有历史记录，
+  战斗明细也从未落库，只能从本版上线后新打的战斗开始累计
+
+---
+
+# v0.6.2.7 Beta
+
+## 新增/修复
+
+1. 理智补给（`/user/useItem`、`/user/useItems`）：理智恢复值改为以 `item_table.apSupplies[itemId].ap` 为准
+   （表里没有才回退 itemId 里的数字）；限时药剂（`hasTs`）按 `consumable.<id>.<inst>.ts` 判过期
+   （该字段是**绝对到期时间**，发放时写 `now + 14 天`，不是入库时间）；批量使用前先对每一项做只读预校验，
+   任一项无效则整批不扣
+2. 记录修复（`/retro/getRetroTrailReward`）：原先**完全不校验进度**，任何 `retroId`+`rewardId` 都能直接领奖。现按 `retro_table` 核算：只统计「表里有定义 + 属该 retro 的 zone + 非纯剧情 + 在 `stageValidInfo` 开放期内」的关卡；普通关 `state≥2` 按实际星数计 2/3，突袭（`FOUR_STAR`）需 `state=3` 且其 `unlockCondition` 指向的普通关也 3 星才额外 +1；累计星数需达到 `trailRewardList.starCount` 才发奖。另校验复刻区块 `startTime` 已到、奖励配置不缺失不重复
+3. 剿灭作战：`/campaignV2/getExMissionReward` 原先是个空壳（直接返回 `result:0` + 空 `items`，从不发奖），现按 `campaign_table.campaignMissions` 实现——门槛取 `param[0]`（常规规模），判定依据是「当前开放且非小规模」委托里的**单图最大歼灭数**（不跨图累加），领取后写 `missions.<id>=1` 并把 `breakFeeAdd` 计入 `campaignTotalFee`（周上限），与直接发玉分开记账；`/getBreakReward` 增加账号级锁并在锁内重读存档（避免并发把同一档奖励发两次），且只有**该图全部档位都领取后**才推进 `CompleteBreakReward`
+4. 训练室与专精（`/building/upgradeSpecialization`）：原先只校验技能、材料与满专精，**不校验训练室等级** —— 1 级训练室也能开 3 级专精。现按 `building_data.trainingData.phases` 取「房间等级 → `specSkillLvlLimit`」上限，目标专精等级（当前+1）不得超过它。同时训练会话开始绑定`targetLevel` 与开训时的 `evolvePhase`，结算时若干员形态已变则放弃结算、保留进度，不会把专精加到错误形态上
+   另外三处一起修了：换教官前先按**旧教官**速度结算这段时间（原来直接改 `lastUpdateTime`，进度被吞）；`processPoint` 不再 `round` 抹成 0（保留不足 1 点的进度）；教官心情（`building.chars[].ap`）耗尽时剩余时段**不再套用教官加速**，退回基础 1.0
+5. 模组解锁与升级（`/charBuild/unlockEquipment` / `upgradeEquipment` / `setEquipment`）：`unlockEquipment` 原先只校验「槽存在 + 未解锁」，**完全不看解锁条件** —— 1 级、0 信赖的干员也能解锁高级模组。现按 `uniequip_table.equipDict` 校验归属（`charId`）、精英阶段（`unlockEvolvePhase`，形如 `"PHASE_2"`，复用 `ArknightsApplication.getCharPhase`）、等级（`unlockLevel`）、信赖（`unlockFavors`，是按模组等级分的对象，解锁取 `"1"` 档）。另外 `consumeEquipCost` 原来对 `itemCost` 里同一 id 的多条**逐条校验逐条扣**（各要 30、你有 50 → 两条都过、扣成负数），改为先合并求和再统一核对扣除；`upgradeEquipment` 原有的「必须已解锁 + `targetLevel == 当前+1`」防跳级保持不变
+   另外补上了**发放侧按批次保存**：`processArray` 的 T==5 原来只要已有该 id 就合并进那个槽位并保留旧 `ts`，导致新到的一批跟着旧批次提前过期。现按 `ts` 找同批次槽位合并，找不到就新开一个槽位（键在该 itemId 桶内取空闲值，避免与已有批次撞键覆盖）
+   顺带把 `/charBuild/boostPotential` 补上了校验（它原来**完全不校验**）：按 `retro_table.retroTrailList.<retroId>.fullPotentialItemId → relatedChar` 限定「活动潜能只能用于指定干员」（35 条活动潜能全部核对一致），扣减前校验持有数量（指定干员信物 1 件 / 通用信物 4 件，原来缺物品会把背包扣成负数），并要求 `targetRank == 当前 + 1`（原来可以从 0 直接跳到 6）
+
+## 仍有的问题
+
+1. 模组任务进度：`/charBuild/unlockEquipment` 目前校验归属/精英/等级/信赖，但**不校验模组任务**（`uniequip_table.missionList` 986 条）。原因是我们 `defaultSyncData` 里没有 `uniequip` 节点，没有可读的进度位置；需要官服存档里 `uniequip` 的真实结构才能补
+2. 训练室「教官位留空时不再把学员挪到教官位」未改：`charInstIdList` 的索引映射与上游完全一致（`[0]=trainer, [1]=trainee`），没有抓包确认顺序前不敢交换
+3. 记录修复的发放侧：家具包「只补缺少的数量」与「活动潜能只作用于指定干员」未特化，仍走 `processArray.handleUserDataChange` 的通用发放
+4. 理智补给「批次到期时间不同则分开保存」未实现：发放侧所有理智药共用一个槽位，按 ts 戳区分批次需要改发放逻辑
+
+---
+
 # v0.6.2.6 Beta
 
 ## 修复（第四阶段 bug 单，按摘要 01~09 顺序）

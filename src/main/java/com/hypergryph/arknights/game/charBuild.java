@@ -595,13 +595,45 @@ public class charBuild {
                 return UserSyncData;
             } else {
                 UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                if (itemId.indexOf("_char_") != -1) {
-                    UserSyncData.getJSONObject("inventory").put(itemId, UserSyncData.getJSONObject("inventory").getIntValue(itemId) - 1);
-                } else {
-                    UserSyncData.getJSONObject("inventory").put(itemId, UserSyncData.getJSONObject("inventory").getIntValue(itemId) - 4);
+                JSONObject bpChar = UserSyncData.getJSONObject("troop").getJSONObject("chars")
+                        .getJSONObject(String.valueOf(charInstId));
+                if (bpChar == null) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "没有这个干员: " + charInstId);
+                    return bad;
                 }
+                // 活动潜能只能给指定干员用
+                String owner = potentialOwnerOf(itemId);
+                String bpCharId = bpChar.getString("charId");
+                if (owner != null && bpCharId != null && !owner.equals(bpCharId)) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "该潜能道具只能用于 " + owner + "，不能用于 " + bpCharId);
+                    ArknightsApplication.LOGGER.info("[charBuild] boostPotential 拒绝：{} 属于 {}，目标 {}",
+                            itemId, owner, bpCharId);
+                    return bad;
+                }
+                // 持有数量（缺物品时原来会把背包扣成负数）
+                int bpNeed = potentialCostOf(itemId);
+                int bpHave = UserSyncData.getJSONObject("inventory").getIntValue(itemId);
+                if (bpHave < bpNeed) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "潜能道具不足: " + itemId + " 需要 " + bpNeed + "，只有 " + bpHave);
+                    return bad;
+                }
+                // 不能跳级
+                int bpCurRank = bpChar.getIntValue("potentialRank");
+                if (targetRank != bpCurRank + 1) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "潜能等级不连续：当前 " + bpCurRank + "，请求 " + targetRank);
+                    return bad;
+                }
+                UserSyncData.getJSONObject("inventory").put(itemId, bpHave - bpNeed);
 
-                UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstId)).put("potentialRank", targetRank);
+                bpChar.put("potentialRank", targetRank);
         com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
                 userDao.setUserData(uid, UserSyncData);
                 JSONObject result = new JSONObject(true);
@@ -1251,6 +1283,20 @@ public class charBuild {
                     bad.put("error", "该模组已解锁");
                     return bad;
                 }
+                // 解锁条件：归属 / 精英阶段 / 等级 / 信赖
+                String condError = checkEquipUnlockConditions(unlockChar, unlockTarget, equipId);
+                if (condError == null) {
+                    condError = checkEquipMissions(UserSyncData,
+                            ArknightsApplication.uniequipTable == null ? null
+                                    : ArknightsApplication.uniequipTable.getJSONObject(equipId));
+                }
+                if (condError != null) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", condError);
+                    ArknightsApplication.LOGGER.info("[charBuild] unlockEquipment 拒绝 {}: {}", equipId, condError);
+                    return bad;
+                }
 
                 // 扣解锁消耗：uniequip_table.equipDict[equipId].itemCost["1"]
                 JSONObject invDelta = new JSONObject(true);
@@ -1436,6 +1482,327 @@ public class charBuild {
         return result;
     }
 
+    /**
+     * 模组解锁条件：归属、精英阶段、等级、信赖。
+     *
+     * <p>数据来自 {@code uniequip_table.equipDict}（{@code ArknightsApplication.uniequipTable} 就是这个字典）：
+     * {@code charId} / {@code unlockEvolvePhase} / {@code unlockLevel} / {@code unlockFavors}。
+     *
+     * @return 不满足时的原因；满足返回 null
+     */
+    static String checkEquipUnlockConditions(JSONObject charData, JSONObject activeNode, String equipId) {
+        JSONObject dict = ArknightsApplication.uniequipTable;
+        JSONObject def = dict == null || equipId == null ? null : dict.getJSONObject(equipId);
+        if (def == null) {
+            return "找不到该模组的配置: " + equipId;
+        }
+        String belong = def.getString("charId");
+        String charId = charData == null ? null : charData.getString("charId");
+        if (belong != null && charId != null && !belong.equals(charId)) {
+            return "该模组不属于此干员: " + equipId + " 属于 " + belong;
+        }
+        String phaseText = def.getString("unlockEvolvePhase");
+        int needPhase = 0;
+        if (phaseText != null && !phaseText.isEmpty()) {
+            try {
+                needPhase = ArknightsApplication.getCharPhase(phaseText);
+            } catch (NumberFormatException e) {
+                needPhase = 0;
+            }
+        }
+        int havePhase = activeNode != null && activeNode.containsKey("evolvePhase")
+                ? activeNode.getIntValue("evolvePhase")
+                : (charData == null ? 0 : charData.getIntValue("evolvePhase"));
+        if (havePhase < needPhase) {
+            return "精英阶段不足：需要精" + needPhase + "，当前精" + havePhase;
+        }
+        int needLevel = def.getIntValue("unlockLevel");
+        int haveLevel = activeNode != null && activeNode.containsKey("level")
+                ? activeNode.getIntValue("level")
+                : (charData == null ? 0 : charData.getIntValue("level"));
+        if (needLevel > 0 && haveLevel < needLevel) {
+            return "等级不足：需要 " + needLevel + " 级，当前 " + haveLevel + " 级";
+        }
+        int needFavor = favorRequiredFor(def, 1);
+        int haveFavor = charData == null ? 0 : charData.getIntValue("favorPoint");
+        if (needFavor > 0 && haveFavor < needFavor) {
+            return "信赖不足：需要 " + needFavor + "，当前 " + haveFavor;
+        }
+        return null;
+    }
+
+    /**
+     * {@code unlockFavors} 是按模组等级分的对象（如 {@code {"1":0,"2":2732,"3":10070}}），
+     * 取目标等级那一档；缺省或非对象时按 0。
+     */
+    static int favorRequiredFor(JSONObject equipDef, int targetLevel) {
+        if (equipDef == null) {
+            return 0;
+        }
+        Object raw = equipDef.get("unlockFavors");
+        if (raw instanceof JSONObject favors) {
+            return Math.max(0, favors.getIntValue(String.valueOf(targetLevel)));
+        }
+        if (raw instanceof Number number) {
+            return Math.max(0, number.intValue());
+        }
+        return 0;
+    }
+
+    /** 合并同名材料（itemCost 里同一 id 可能分多条，必须先求和再核对库存） */
+    private static java.util.Map<String, Integer> mergeCostItems(JSONArray cost) {
+        java.util.Map<String, Integer> merged = new java.util.LinkedHashMap<>();
+        if (cost == null) {
+            return merged;
+        }
+        for (int i = 0; i < cost.size(); i++) {
+            JSONObject item = cost.getJSONObject(i);
+            if (item == null) {
+                continue;
+            }
+            String id = item.getString("id");
+            if (id == null) {
+                continue;
+            }
+            merged.merge(id, Math.max(0, item.getIntValue("count")), Integer::sum);
+        }
+        return merged;
+    }
+
+    /** config.json 的 char.disableEquipUlk：true 表示关闭模组解锁任务门槛 */
+    static boolean disableEquipUlk() {
+        try {
+            JSONObject cfg = ArknightsApplication.serverConfig;
+            JSONObject ch = cfg == null ? null : cfg.getJSONObject("char");
+            return ch != null && ch.getBooleanValue("disableEquipUlk");
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** uniequip_table.missionList 的懒加载缓存（ArknightsApplication.uniequipTable 只有 equipDict） */
+    private static JSONObject UNIEQUIP_MISSIONS_CACHE = null;
+
+    static synchronized JSONObject uniequipMissionTable() {
+        if (UNIEQUIP_MISSIONS_CACHE != null) {
+            return UNIEQUIP_MISSIONS_CACHE;
+        }
+        JSONObject out = new JSONObject();
+        try {
+            String path = System.getProperty("user.dir") + "/data/excel/uniequip_table.json";
+            JSONObject table = JSONObject.parseObject(new String(
+                    java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            JSONObject missions = table == null ? null : table.getJSONObject("missionList");
+            if (missions != null) {
+                out = missions;
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[charBuild] 读取 uniequip_table.missionList 失败: {}", e.toString());
+        }
+        UNIEQUIP_MISSIONS_CACHE = out;
+        return out;
+    }
+
+    /**
+     * 一个模组任务的目标值（用于写入 {@code target}）。
+     * {@code paramList[0]} 是 charId 时取 {@code paramList[1]}，否则取 {@code paramList[0]}；都不是数字则 1。
+     */
+    static int missionTargetOf(JSONObject missionDef) {
+        JSONArray params = missionDef == null ? null : missionDef.getJSONArray("paramList");
+        if (params == null || params.isEmpty()) {
+            return 1;
+        }
+        String first = params.getString(0);
+        String candidate = first;
+        if (first != null && first.startsWith("char_")) {
+            candidate = params.getString(1);
+        }
+        if (candidate != null) {
+            try {
+                int v = Integer.parseInt(candidate.trim());
+                if (v > 0) {
+                    return v;
+                }
+            } catch (NumberFormatException ignored) {
+                // 落到下面的默认值
+            }
+        }
+        return 1;
+    }
+
+    /**
+     * 把所有「带解锁任务的模组」的任务补进 {@code equipment.missions}，按已完成写入（value = target）。
+     *
+     * <p>不覆盖已有记录（保留真实进度），因此可反复调用。
+     *
+     * @return 本次新增的任务条数
+     */
+    public static int repairEquipMissions(JSONObject userData) {
+        if (userData == null) {
+            return 0;
+        }
+        JSONObject dict = ArknightsApplication.uniequipTable;
+        if (dict == null || dict.isEmpty()) {
+            return 0;
+        }
+        JSONObject missionsDef = uniequipMissionTable();
+        if (missionsDef.isEmpty()) {
+            return 0;
+        }
+        JSONObject equipment = userData.getJSONObject("equipment");
+        if (equipment == null) {
+            equipment = new JSONObject(true);
+            userData.put("equipment", equipment);
+        }
+        JSONObject tracked = equipment.getJSONObject("missions");
+        if (tracked == null) {
+            tracked = new JSONObject(true);
+            equipment.put("missions", tracked);
+        }
+        int added = 0;
+        for (String equipId : new java.util.ArrayList<>(dict.keySet())) {
+            JSONObject def = dict.getJSONObject(equipId);
+            if (def == null || !def.getBooleanValue("hasUnlockMission")) {
+                continue;
+            }
+            JSONArray list = def.getJSONArray("missionList");
+            if (list == null) {
+                continue;
+            }
+            for (int i = 0; i < list.size(); i++) {
+                String missionId = list.getString(i);
+                if (missionId == null || tracked.getJSONObject(missionId) != null) {
+                    continue;      // 已有记录：保留玩家真实进度
+                }
+                int target = missionTargetOf(missionsDef.getJSONObject(missionId));
+                JSONObject record = new JSONObject(true);
+                // 只建「0/target」占位，真实进度由 checkBattleEquipUlk 按战斗推进；
+                // 绝不写 value=target，否则会把所有模组任务一上来就标满
+                record.put("value", 0);
+                record.put("target", target);
+                tracked.put(missionId, record);
+                added++;
+            }
+        }
+        // 配置 char.disableEquipUlk = true 时，关闭模组解锁任务门槛：
+        // 把 target 写成与 value 相同（不改 value），任务即视为达标，解锁不再被拦
+        if (disableEquipUlk()) {
+            int relaxed = 0;
+            for (String mid : new java.util.ArrayList<>(tracked.keySet())) {
+                JSONObject r = tracked.getJSONObject(mid);
+                if (r == null) {
+                    continue;
+                }
+                int v = r.getIntValue("value");
+                if (r.getIntValue("target") != v) {
+                    r.put("target", v);
+                    relaxed++;
+                }
+            }
+            if (relaxed > 0) {
+                ArknightsApplication.LOGGER.info("[charBuild] char.disableEquipUlk=true，{} 条模组任务 target 已对齐 value",
+                        relaxed);
+            }
+            added += relaxed;
+        }
+        if (added > 0) {
+            ArknightsApplication.LOGGER.info("[charBuild] 模组任务补齐 {} 条（共 {} 条）", added, tracked.size());
+        }
+        return added;
+    }
+
+    /**
+     * 模组解锁任务是否已完成。
+     *
+     * <p>进度在 {@code user.equipment.missions.<missionId> = {value, target}}（官服存档实测）。
+     * 若存档里一个相关任务记录都没有（本服尚未累积模组任务进度），返回 null 不拦截，
+     * 否则会把所有带任务的模组永久锁死。
+     *
+     * @return 未完成原因；通过或无法判定时返回 null
+     */
+    static String checkEquipMissions(JSONObject userData, JSONObject equipDef) {
+        if (equipDef == null || !equipDef.getBooleanValue("hasUnlockMission")) {
+            return null;
+        }
+        com.alibaba.fastjson.JSONArray missions = equipDef.getJSONArray("missionList");
+        if (missions == null || missions.isEmpty()) {
+            return null;
+        }
+        JSONObject equipment = userData == null ? null : userData.getJSONObject("equipment");
+        JSONObject tracked = equipment == null ? null : equipment.getJSONObject("missions");
+        java.util.List<String> unfinished = new java.util.ArrayList<>();
+        int known = 0;
+        for (int i = 0; i < missions.size(); i++) {
+            String missionId = missions.getString(i);
+            if (missionId == null) {
+                continue;
+            }
+            JSONObject record = tracked == null ? null : tracked.getJSONObject(missionId);
+            if (record == null) {
+                continue;                 // 没有记录 → 未追踪
+            }
+            known++;
+            int value = record.getIntValue("value");
+            int target = record.getIntValue("target");
+            if (target > 0 && value < target) {
+                unfinished.add(missionId + " " + value + "/" + target);
+            }
+        }
+        if (known == 0) {
+            ArknightsApplication.LOGGER.info("[charBuild] 模组 {} 的任务进度尚未追踪，暂不拦截解锁",
+                    equipDef.getString("uniEquipId"));
+            return null;
+        }
+        if (!unfinished.isEmpty()) {
+            return "模组任务未完成: " + String.join("，", unfinished);
+        }
+        return null;
+    }
+
+    /**
+     * 潜能道具指定的干员：活动潜能的权威映射在
+     * {@code uniequip_table.retroTrailList.<retroId>.relatedFullPotentialItemId → relatedChar}；
+     * 没有该映射时退化为 id 里的 {@code _char_<xxx>} 段。都不匹配返回 null（表示不限干员）。
+     */
+    static String potentialOwnerOf(String itemId) {
+        if (itemId == null || itemId.isEmpty()) {
+            return null;
+        }
+        JSONObject uniequipTable = ArknightsApplication.uniequipTable;
+        // ArknightsApplication.uniequipTable 是 equipDict，所以活动表要从别处取
+        JSONObject retroTable = ArknightsApplication.retroTable;
+        JSONObject trails = retroTable == null ? null : retroTable.getJSONObject("retroTrailList");
+        if (trails != null) {
+            for (String retroId : trails.keySet()) {
+                JSONObject trail = trails.getJSONObject(retroId);
+                if (trail == null) {
+                    continue;
+                }
+                String mapped = trail.getString("relatedFullPotentialItemId");
+                if (mapped == null || mapped.isEmpty()) {
+                    // 实测 retro_table.retroTrailList 里真正带道具 id 的是 fullPotentialItemId
+                    mapped = trail.getString("fullPotentialItemId");
+                }
+                String relatedChar = trail.getString("relatedChar");
+                if (itemId.equals(mapped) && relatedChar != null && relatedChar.startsWith("char_")) {
+                    return relatedChar;
+                }
+            }
+        }
+        int at = itemId.indexOf("_char_");
+        if (at >= 0) {
+            String suffix = itemId.substring(at + 1);      // 保留 "char_"
+            return suffix.startsWith("char_") ? suffix : "char_" + suffix;
+        }
+        return uniequipTable == null ? null : null;
+    }
+
+    /** 潜能道具单次消耗数量：指定干员的信物 1 件，通用信物 4 件 */
+    static int potentialCostOf(String itemId) {
+        return itemId != null && itemId.indexOf("_char_") >= 0 ? 1 : 4;
+    }
+
     private String consumeEquipCost(JSONObject UserSyncData, String equipId, int level,
                                     JSONObject invDelta, JSONObject statDelta) {
         JSONObject equipDict = ArknightsApplication.uniequipTable;
@@ -1448,36 +1815,41 @@ public class charBuild {
         if (cost == null || cost.isEmpty()) {
             return "模组表里没有第 " + level + " 级的消耗";
         }
-        // 先整体校验再扣，避免扣一半失败
+        // 先把同一 id 的多条合并，再统一核对，避免「各自够、合计不够」扣成负数
+        int goldNeed = 0;
+        java.util.Map<String, Integer> materialNeed = new java.util.LinkedHashMap<>();
         for (int i = 0; i < cost.size(); i++) {
             JSONObject item = cost.getJSONObject(i);
+            if (item == null) {
+                continue;
+            }
             String id = item.getString("id");
-            int need = item.getIntValue("count");
             String type = item.getString("type");
+            int need = Math.max(0, item.getIntValue("count"));
             if ("GOLD".equals(type) || "4001".equals(id)) {
-                if (UserSyncData.getJSONObject("status").getIntValue("gold") < need) {
-                    return "龙门币不足（需要 " + need + "）";
-                }
-            } else {
-                if (UserSyncData.getJSONObject("inventory").getIntValue(id) < need) {
-                    return "材料不足: " + id + " 需要 " + need;
-                }
+                goldNeed += need;
+            } else if (id != null) {
+                materialNeed.merge(id, need, Integer::sum);
             }
         }
-        for (int i = 0; i < cost.size(); i++) {
-            JSONObject item = cost.getJSONObject(i);
-            String id = item.getString("id");
-            int need = item.getIntValue("count");
-            String type = item.getString("type");
-            if ("GOLD".equals(type) || "4001".equals(id)) {
-                int left = UserSyncData.getJSONObject("status").getIntValue("gold") - need;
-                UserSyncData.getJSONObject("status").put("gold", left);
-                statDelta.put("gold", left);
-            } else {
-                int left = UserSyncData.getJSONObject("inventory").getIntValue(id) - need;
-                UserSyncData.getJSONObject("inventory").put(id, left);
-                invDelta.put(id, left);
+        if (goldNeed > 0 && UserSyncData.getJSONObject("status").getIntValue("gold") < goldNeed) {
+            return "龙门币不足（需要 " + goldNeed + "）";
+        }
+        for (java.util.Map.Entry<String, Integer> e : materialNeed.entrySet()) {
+            int have = UserSyncData.getJSONObject("inventory").getIntValue(e.getKey());
+            if (have < e.getValue()) {
+                return "材料不足: " + e.getKey() + " 需要 " + e.getValue() + "，只有 " + have;
             }
+        }
+        if (goldNeed > 0) {
+            int left = UserSyncData.getJSONObject("status").getIntValue("gold") - goldNeed;
+            UserSyncData.getJSONObject("status").put("gold", left);
+            statDelta.put("gold", left);
+        }
+        for (java.util.Map.Entry<String, Integer> e : materialNeed.entrySet()) {
+            int left = UserSyncData.getJSONObject("inventory").getIntValue(e.getKey()) - e.getValue();
+            UserSyncData.getJSONObject("inventory").put(e.getKey(), left);
+            invDelta.put(e.getKey(), left);
         }
         return null;
     }

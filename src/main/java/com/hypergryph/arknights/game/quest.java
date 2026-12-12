@@ -276,6 +276,17 @@ public class quest {
 
         String battleId = BattleData.getString("battleId");
         String stageId = /*resolveBattleStage(battleId);*/ battleId;
+
+        // 模组解锁任务：按这场战斗的真实数据推进（解析不出的模板一律不推进）
+        // 变化项收集到 equipMissionDelta，末尾作为 playerDataDelta.modified.equipment 下发（与官服一致）
+        JSONObject equipMissionDelta = new JSONObject(true);
+        try {
+            com.hypergryph.arknights.core.function.checkBattleEquipUlk
+                    .record(UserSyncData, BattleData, equipMissionDelta);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[battleFinish] 推进模组任务失败 uid={}: {}", uid, e.toString());
+        }
+
         JSONObject stage_table = stageId == null ? null : stageTable.getJSONObject(stageId);
         if (stage_table == null) {
             ArknightsApplication.LOGGER.warn("[battleFinish] 找不到战斗记录 battleId={}（stageId={}）", battleId, stageId);
@@ -441,6 +452,12 @@ public class quest {
         //      状态型任务/见习任务可能只靠重算推进，也必须让客户端看到）
         JSONObject modifiedDelta = playerDataDelta.getJSONObject("modified");
         MissionHelper.syncAndPutDelta(UserSyncData, modifiedDelta, missionSnap);
+        // 模组任务变化项（只发变化的那几条，不推整个 equipment 节点）
+        if (equipMissionDelta.containsKey("missions")) {
+            modifiedDelta.put("equipment", equipMissionDelta);
+            ArknightsApplication.LOGGER.info("[battleFinish] 下发模组任务增量: {}",
+                    equipMissionDelta.getJSONObject("missions").keySet());
+        }
         result.put("playerDataDelta", playerDataDelta);
         UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("completeTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1);
 

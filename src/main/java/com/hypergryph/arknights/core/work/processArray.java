@@ -794,6 +794,41 @@ public class processArray {
             }
         }
         else if(T == 5) {
+            boolean timeLimited = "AP_SUPPLY".equalsIgnoreCase(type == null ? "" : type.trim())
+                    || (id != null && id.startsWith("ap_supply"));
+            long batchTs = defaultConsumableTs(id, type);
+            JSONObject bucket = consumable.getJSONObject(id);
+            if (timeLimited && bucket != null) {
+                // 同 ts 视为同一批次，可合并；否则新开槽位，避免新批次继承旧的到期时间
+                for (String key : new ArrayList<>(bucket.keySet())) {
+                    JSONObject slot = bucket.getJSONObject(key);
+                    if (slot != null && slot.getLongValue("ts") == batchTs) {
+                        slot.put("count", slot.getIntValue("count") + count);
+                        user.getJSONObject("consumable").put(id, bucket);
+                        ArknightsApplication.LOGGER.info(
+                                "[consumable] {} 合并到同批次 {}（ts={}），总数 {}", id, key, batchTs,
+                                slot.getIntValue("count"));
+                        return user;
+                    }
+                }
+                // 在该 itemId 的桶内取一个空闲键，避免与已有批次撞键（nextItemNumber 是全局的，会撞）
+                int newInst = 1;
+                for (String key : bucket.keySet()) {
+                    try {
+                        newInst = Math.max(newInst, Integer.parseInt(key) + 1);
+                    } catch (NumberFormatException ignored) {
+                        // 非数字键不影响
+                    }
+                }
+                JSONObject slot = new JSONObject();
+                slot.put("count", count);
+                slot.put("ts", batchTs);
+                bucket.put(String.valueOf(newInst), slot);
+                user.getJSONObject("consumable").put(id, bucket);
+                ArknightsApplication.LOGGER.info("[consumable] {} 新批次槽位 {}（ts={}，已有 {} 个批次）",
+                        id, newInst, batchTs, bucket.size());
+                return user;
+            }
             if (isExist(id, consumable)){
                 JSONObject A = consumable.getJSONObject(id);
                 JSONObject B = getInnerObject(A);

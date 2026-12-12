@@ -276,6 +276,129 @@ public class retro {
      * 奖励定义在 {@code retro_table.retroTrailList[retroId].trailRewardList}
      * （{trailRewardId, starCount, rewardItem:{id,count,type}}）。
      */
+    /** 取 retro_table 里某字典下的某 id 定义 */
+    private static JSONObject tableDef(JSONObject table, String dictName, String id) {
+        if (table == null || id == null) {
+            return null;
+        }
+        JSONObject dict = table.getJSONObject(dictName);
+        return dict == null ? null : dict.getJSONObject(id);
+    }
+
+    /** 复刻区块是否已开放（retroActList.<id>.startTime 已到） */
+    static boolean isRetroBlockOpen(JSONObject table, String retroId, long now) {
+        JSONObject act = tableDef(table, "retroActList", retroId);
+        return act != null
+                && retroId.equals(act.getString("retroId"))
+                && act.getLongValue("startTime") > 0
+                && act.getLongValue("startTime") <= now;
+    }
+
+    /** 关卡是否在记录修复的开放期内（stageValidInfo.startTs/endTs） */
+    private static boolean stageInRepairWindow(JSONObject table, String stageId, long now) {
+        JSONObject period = tableDef(table, "stageValidInfo", stageId);
+        if (period == null) {
+            return false;
+        }
+        Long start = period.getLong("startTs");
+        Long end = period.getLong("endTs");
+        if (start == null || start > now) {
+            return false;
+        }
+        return end == null || end == -1L || now <= end;
+    }
+
+    /** 存档里该关的星级（2..4 有效，其余 0） */
+    private static int recordedStars(JSONObject dungeon, String stageId) {
+        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
+        JSONObject record = stages == null ? null : stages.getJSONObject(stageId);
+        if (record == null) {
+            return 0;
+        }
+        String recorded = record.getString("stageId");
+        if (recorded != null && !stageId.equals(recorded)) {
+            return 0;
+        }
+        long state = record.getLongValue("state");
+        return state >= 2 && state <= 4 ? (int) state : 0;
+    }
+
+    /** 本次计入集合：表里有定义 + 属该 retro 的 zone + 非纯剧情 + 在开放期内 */
+    static java.util.Set<String> eligibleRepairStages(JSONObject table, String retroId,
+                                                      JSONObject trailDef, long now) {
+        java.util.Set<String> eligible = new java.util.LinkedHashSet<>();
+        JSONArray listed = trailDef == null ? null : trailDef.getJSONArray("stageList");
+        JSONObject zoneToRetro = table == null ? null : table.getJSONObject("zoneToRetro");
+        if (listed == null || zoneToRetro == null) {
+            return eligible;
+        }
+        for (int i = 0; i < listed.size(); i++) {
+            String stageId = listed.getString(i);
+            if (stageId == null) {
+                continue;
+            }
+            JSONObject stage = tableDef(table, "stageList", stageId);
+            if (stage == null || !stageId.equals(stage.getString("stageId"))) {
+                continue;
+            }
+            if (!retroId.equals(zoneToRetro.getString(stage.getString("zoneId")))) {
+                continue;
+            }
+            if (stage.getBooleanValue("isStoryOnly")) {
+                continue;
+            }
+            if (!stageInRepairWindow(table, stageId, now)) {
+                continue;
+            }
+            eligible.add(stageId);
+        }
+        return eligible;
+    }
+
+    /** 突袭关「前置已三星」：unlockCondition 里 COMPLETE 指向的普通关也在集合内且 3 星 */
+    private static boolean challengeBaseCleared(JSONObject challenge, JSONObject dungeon,
+                                                java.util.Set<String> eligible) {
+        JSONArray conditions = challenge.getJSONArray("unlockCondition");
+        String selfId = challenge.getString("stageId");
+        if (conditions == null || selfId == null) {
+            return false;
+        }
+        for (int i = 0; i < conditions.size(); i++) {
+            JSONObject cond = conditions.getJSONObject(i);
+            if (cond == null || !"COMPLETE".equals(cond.getString("completeState"))) {
+                continue;
+            }
+            String base = cond.getString("stageId");
+            if (base != null && !selfId.equals(base) && eligible.contains(base)
+                    && recordedStars(dungeon, base) >= 3) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** 本次记录修复累计星数（用于和 trailRewardList.starCount 比较） */
+    static int earnedTrailStars(JSONObject table, String retroId, JSONObject trailDef,
+                                JSONObject dungeon, long now) {
+        java.util.Set<String> eligible = eligibleRepairStages(table, retroId, trailDef, now);
+        int total = 0;
+        for (String stageId : eligible) {
+            JSONObject stage = tableDef(table, "stageList", stageId);
+            if (stage == null) {
+                continue;
+            }
+            int stars = recordedStars(dungeon, stageId);
+            String difficulty = stage.getString("difficulty");
+            if ("NORMAL".equals(difficulty) && stars >= 2) {
+                total += Math.min(stars, 3);
+            } else if ("FOUR_STAR".equals(difficulty) && stars >= 3
+                    && challengeBaseCleared(stage, dungeon, eligible)) {
+                total += 1;
+            }
+        }
+        return total;
+    }
+
     @PostMapping(value = {"/getRetroTrailReward"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject getRetroTrailReward(@RequestHeader(value = "secret", required = false) String secret,
                                           @RequestBody(required = false) JSONObject jsonBody,
@@ -299,9 +422,18 @@ public class retro {
         if (rewardDefs != null) {
             for (int i = 0; i < rewardDefs.size(); i++) {
                 JSONObject d = rewardDefs.getJSONObject(i);
-                if (d != null && rewardId.equals(d.getString("trailRewardId"))) {
+                if (d == null || d.getString("trailRewardId") == null) {
+                    result.put("result", 1);
+                    result.put("error", "足迹奖励配置不完整: " + retroId);
+                    return result;
+                }
+                if (rewardId.equals(d.getString("trailRewardId"))) {
+                    if (rewardDef != null) {
+                        result.put("result", 1);
+                        result.put("error", "足迹奖励配置重复: " + rewardId);
+                        return result;
+                    }
                     rewardDef = d;
-                    break;
                 }
             }
         }
@@ -340,6 +472,22 @@ public class retro {
         if (got.getIntValue(rewardId) == 1) {
             result.put("result", 1);
             result.put("error", "该足迹奖励已领取");
+            return result;
+        }
+
+        // 记录修复：先按表校验区块开放与累计星数，够了才发奖
+        long rewardNow = ArknightsApplication.getTimestamp();
+        if (!isRetroBlockOpen(table, retroId, rewardNow)) {
+            result.put("result", 1);
+            result.put("error", "该复刻区块尚未开放: " + retroId);
+            return result;
+        }
+        int needStars = rewardDef.getIntValue("starCount");
+        int haveStars = earnedTrailStars(table, retroId, trailDef,
+                userData.getJSONObject("dungeon"), rewardNow);
+        if (needStars > 0 && haveStars < needStars) {
+            result.put("result", 1);
+            result.put("error", "记录修复进度不足: " + haveStars + "/" + needStars);
             return result;
         }
 

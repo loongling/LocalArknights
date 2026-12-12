@@ -186,6 +186,9 @@ public class ArknightsApplication {
         } catch (Exception e) {
             LOGGER.warn("卫戍协议波次配置导入失败: " + e);
         }
+        if (ArknightsApplication.serverConfig.getJSONObject("char").getBoolean("disableEquipUlk")) {
+            LOGGER.warn("警告，检测到已开启模组解锁条件全解锁，请注意此操作不可逆");
+        }
 
         getTimestamp();
         LOGGER.info("服务端更新日志:");

@@ -251,6 +251,16 @@ public class account {
                 LOGGER.warn("[syncData] 修复默认基础模组失败: " + e.toString());
             }
             try {
+                // 模组解锁任务：本服没有战斗内指标累积器，按已完成补齐（不覆盖已有记录）
+                int missionFixed = com.hypergryph.arknights.game.charBuild.repairEquipMissions(UserSyncData);
+                if (missionFixed > 0) {
+                    userDao.setUserData(uid, UserSyncData);
+                    LOGGER.info("[syncData] 补齐了 " + missionFixed + " 条模组任务记录");
+                }
+            } catch (Exception e) {
+                LOGGER.warn("[syncData] 补齐模组任务记录失败: " + e.toString());
+            }
+            try {
                 int skinFixed = com.hypergryph.arknights.core.work.processArray.repairBuildinSkins(UserSyncData);
                 if (skinFixed > 0) {
                     boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);

@@ -39,6 +39,76 @@ public class campaignV2 {
         return userData.getJSONObject("campaignsV2");
     }
 
+    /** 账号级锁：同一 uid 的剿灭领取串行，避免并发把同一档奖励发两次 */
+    private static final java.util.concurrent.ConcurrentHashMap<Long, Object> USER_LOCKS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    private static Object lockOf(long uid) {
+        return USER_LOCKS.computeIfAbsent(uid, k -> new Object());
+    }
+
+    /** 当前开放的剿灭委托 id 集合（campaignsV2.open 里的字符串与数组元素） */
+    static java.util.Set<String> openCampaignStages(JSONObject userData) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<>();
+        JSONObject camp = stateOf(userData);
+        JSONObject open = camp == null ? null : camp.getJSONObject("open");
+        if (open == null) {
+            return out;
+        }
+        for (String key : open.keySet()) {
+            Object value = open.get(key);
+            if (value instanceof String text) {
+                if (!text.isEmpty()) {
+                    out.add(text);
+                }
+            } else if (value instanceof JSONArray array) {
+                for (int i = 0; i < array.size(); i++) {
+                    String item = array.getString(i);
+                    if (item != null && !item.isEmpty()) {
+                        out.add(item);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 单图最高歼灭数：只统计「当前开放 + 常规规模」的委托，取各图 {@code maxKills} 的最大值。
+     * 不跨图累加（额外任务要求的是单次作战歼灭数）。
+     */
+    static int maxSingleStageKills(JSONObject userData) {
+        JSONObject camp = stateOf(userData);
+        JSONObject instances = camp == null ? null : camp.getJSONObject("instances");
+        if (instances == null) {
+            return 0;
+        }
+        java.util.Set<String> open = openCampaignStages(userData);
+        JSONObject campaignsNode = campaignTable().getJSONObject("campaigns");
+        int best = 0;
+        for (String stageId : instances.keySet()) {
+            if (!open.isEmpty() && !open.contains(stageId)) {
+                continue;
+            }
+            JSONObject cfg = campaignsNode == null ? null : campaignsNode.getJSONObject(stageId);
+            if (cfg != null && cfg.getBooleanValue("isSmallScale")) {
+                continue;      // 小规模委托不计入额外任务
+            }
+            JSONObject one = instances.getJSONObject(stageId);
+            if (one == null) {
+                continue;
+            }
+            best = Math.max(best, one.getIntValue("maxKills"));
+        }
+        return best;
+    }
+
+    /** 额外任务的门槛（常规规模 = param[0]） */
+    static int exMissionRequirement(JSONObject missionDef) {
+        JSONArray param = missionDef == null ? null : missionDef.getJSONArray("param");
+        return param == null || param.isEmpty() ? 0 : Math.max(0, param.getIntValue(0));
+    }
+
     private static JSONObject instanceOf(JSONObject userData, String stageId) {
         JSONObject camp = stateOf(userData);
         if (camp == null) {
@@ -648,6 +718,17 @@ public class campaignV2 {
             err.put("playerDataDelta", emptyDelta());
             return err;
         }
+        long uidForLock = accounts.get(0).getUid();
+        synchronized (lockOf(uidForLock)) {
+        // 锁内重读：并发请求可能已经改过 rewardStatus
+        accounts = userDao.queryAccountBySecret(secret);
+        if (accounts == null || accounts.isEmpty()) {
+            JSONObject err = new JSONObject(true);
+            err.put("result", 1);
+            err.put("items", new JSONArray());
+            err.put("playerDataDelta", emptyDelta());
+            return err;
+        }
         Account account = accounts.get(0);
         JSONObject userData = JSONObject.parseObject(account.getUser());
         String stageId = body == null ? null : body.getString("stageId");
@@ -727,9 +808,24 @@ public class campaignV2 {
         result.put("result", 0);
         result.put("items", items);
         result.put("playerDataDelta", delta);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteBreakReward", 1);
+        // 「完成」判定：该图所有档位都已领取（且档位表数量对得上）才推进任务
+        boolean allClaimed = rewardStatus != null && !rewardStatus.isEmpty()
+                && (ladders == null || rewardStatus.size() >= ladders.size());
+        if (allClaimed) {
+            for (int i = 0; i < rewardStatus.size(); i++) {
+                if (rewardStatus.getIntValue(i) != 1) {
+                    allClaimed = false;
+                    break;
+                }
+            }
+        }
+        if (allClaimed) {
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteBreakReward", 1);
+            ArknightsApplication.LOGGER.info("[campaignV2] {} 全部档位已领取，标记完成", stageId);
+        }
         userDao.setUserData(account.getUid(), userData);
         return result;
+        }
     }
 
     @PostMapping(value = {"/getExMissionReward"}, produces = {"application/json;charset=UTF-8"})
@@ -738,11 +834,93 @@ public class campaignV2 {
                                          HttpServletRequest request) {
         ArknightsApplication.LOGGER.info("[campaignV2] getExMissionReward body={}",
                 body == null ? "{}" : body.toJSONString());
-        JSONObject result = new JSONObject(true);
-        result.put("result", 0);
-        result.put("items", new JSONArray());
-        result.put("playerDataDelta", emptyDelta());
-        return result;
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts == null || accounts.isEmpty()) {
+            JSONObject err = new JSONObject(true);
+            err.put("result", 1);
+            err.put("items", new JSONArray());
+            err.put("playerDataDelta", emptyDelta());
+            return err;
+        }
+        long uid = accounts.get(0).getUid();
+        synchronized (lockOf(uid)) {
+            accounts = userDao.queryAccountBySecret(secret);
+            if (accounts == null || accounts.isEmpty()) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("items", new JSONArray());
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            String missionId = body == null ? null : body.getString("missionId");
+
+            JSONObject missionsDef = campaignTable().getJSONObject("campaignMissions");
+            JSONObject def = missionId == null || missionsDef == null ? null
+                    : missionsDef.getJSONObject(missionId);
+            if (def == null) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("error", "未知的额外任务: " + missionId);
+                err.put("items", new JSONArray());
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+
+            JSONObject camp = stateOf(userData);
+            if (camp == null) {
+                camp = new JSONObject(true);
+                userData.put("campaignsV2", camp);
+            }
+            JSONObject missions = camp.getJSONObject("missions");
+            if (missions == null) {
+                missions = new JSONObject(true);
+                camp.put("missions", missions);
+            }
+            // 官服存档里「已领取」是 2（0=未达成 / 1=可领取 / 2=已领取），兼容历史写成 1 的数据
+            if (missions.getIntValue(missionId) >= 1) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("error", "该额外任务已领取: " + missionId);
+                err.put("items", new JSONArray());
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+
+            int need = exMissionRequirement(def);
+            int best = maxSingleStageKills(userData);
+            if (need > 0 && best < need) {
+                ArknightsApplication.LOGGER.info("[campaignV2] {} 拒绝：需要单次 {} 歼灭，当前最高 {}",
+                        missionId, need, best);
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("error", "歼灭数不足: " + best + "/" + need);
+                err.put("items", new JSONArray());
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            missions.put(missionId, 2);      // 与官服一致：2 = 已领取
+            // 额外任务的奖励是「提高每周合成玉获取上限」，与直接发放合成玉分开记账
+            int feeAdd = def.getIntValue("breakFeeAdd");
+            if (feeAdd > 0) {
+                camp.put("campaignTotalFee", camp.getIntValue("campaignTotalFee") + feeAdd);
+            }
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[campaignV2] 额外任务 {} 领取：单图最高 {} / 门槛 {}，周上限 +{}",
+                    missionId, best, need, feeAdd);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("campaignsV2", camp);
+            JSONObject delta = new JSONObject(true);
+            delta.put("modified", modified);
+            delta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("items", new JSONArray());
+            result.put("playerDataDelta", delta);
+            return result;
+        }
     }
 
     @PostMapping(value = {"/**"}, produces = {"application/json;charset=UTF-8"})

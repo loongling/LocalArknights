@@ -57,6 +57,9 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 "user"://用户名
 "password"://密码
 },
+"char": {
+"disableEquipUlk": false //无条件解锁所有组件(只是不用完成任务)注意此操作不可逆
+},
 "yostar": {
 "mailer": {
 "enable": //是否启用国际版邮件发送

@@ -6273,6 +6273,9 @@ public class building {
                     trainerCharId = tc.getString("charId");
                 }
             }
+            // 换教官前先按「旧教官」的速度把这段时间结算掉，否则这段进度会被按新速度计价或直接吞掉
+            advanceTraining(userData, node, now);
+
             double buffSpeed = trainingBuffSpeed(trainerCharId);
             buff.put("speed", buffSpeed);
 
@@ -7276,6 +7279,30 @@ public class building {
         return base;
     }
 
+    /**
+     * 训练速度：平时用开训时算好的 {@code trainee.speed}；
+     * 但教官心情（{@code building.chars[<instId>].ap}）耗尽时，剩余时段不再套用教官加速，退回基础 1.0。
+     */
+    static double trainingSpeedOf(JSONObject userData, JSONObject node, JSONObject trainee) {
+        double stored = Math.max(0.01, trainee == null ? 0.01 : trainee.getDoubleValue("speed"));
+        JSONObject trainer = node == null ? null : node.getJSONObject("trainer");
+        int trainerInstId = trainer == null ? -1 : trainer.getIntValue("charInstId");
+        if (trainerInstId <= 0) {
+            return stored;
+        }
+        try {
+            JSONObject building = userData == null ? null : userData.getJSONObject("building");
+            JSONObject bchars = building == null ? null : building.getJSONObject("chars");
+            JSONObject bc = bchars == null ? null : bchars.getJSONObject(String.valueOf(trainerInstId));
+            if (bc != null && bc.getLongValue("ap") <= 0) {
+                return 1.0;      // 心情耗尽：不享受教官加速
+            }
+        } catch (Exception ignored) {
+            // 存档结构异常时按原速度处理
+        }
+        return stored;
+    }
+
     private static boolean advanceTraining(JSONObject userData, JSONObject node, long now) {
         JSONObject trainee = node.getJSONObject("trainee");
         if (trainee == null || trainee.getIntValue("state") != 1) {
@@ -7290,11 +7317,12 @@ public class building {
         if (elapsed > 600) {
             elapsed = 600;              // 离线补算上限 10 分钟
         }
-        double speed = Math.max(0.01, trainee.getDoubleValue("speed"));
+        double speed = trainingSpeedOf(userData, node, trainee);
         double left = trainee.getDoubleValue("processPoint") - elapsed * speed;
         node.put("lastUpdateTime", now);
         if (left > 0) {
-            trainee.put("processPoint", (long) Math.round(left));
+            // 不足 1 点也要保留（直接 round 会抹成 0，看起来像训练已完成）
+            trainee.put("processPoint", Math.max(1L, Math.round(left)));
             return true;
         }
         return finishTraining(userData, node);
@@ -7311,6 +7339,49 @@ public class building {
         return trainingDone;
     }
 
+    /** building_data.trainingData.phases 的懒加载缓存 */
+    private static JSONArray TRAINING_PHASES_CACHE = null;
+
+    static synchronized JSONArray trainingDataPhases() {
+        if (TRAINING_PHASES_CACHE != null) {
+            return TRAINING_PHASES_CACHE;
+        }
+        try {
+            String path = System.getProperty("user.dir") + "/data/excel/building_data.json";
+            JSONObject table = JSONObject.parseObject(new String(
+                    java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            JSONObject trainingData = table == null ? null : table.getJSONObject("trainingData");
+            JSONArray phases = trainingData == null ? null : trainingData.getJSONArray("phases");
+            TRAINING_PHASES_CACHE = phases == null ? new JSONArray() : phases;
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] 读取 trainingData.phases 失败: {}", e.toString());
+            TRAINING_PHASES_CACHE = new JSONArray();
+        }
+        return TRAINING_PHASES_CACHE;
+    }
+
+    /**
+     * 训练室等级对应的可专精等级上限。
+     * 表：{@code building_data.trainingData.phases[level-1].specSkillLvlLimit}（1/2/3 级 → 1/2/3）。
+     * 表缺失时退化为「上限 = 等级」。
+     */
+    static int specSkillLimitOfRoomLevel(int roomLevel) {
+        int level = Math.max(1, roomLevel);
+        try {
+            JSONArray phases = trainingDataPhases();
+            if (phases != null && level - 1 < phases.size()) {
+                JSONObject phase = phases.getJSONObject(level - 1);
+                if (phase != null && phase.containsKey("specSkillLvlLimit")) {
+                    return phase.getIntValue("specSkillLvlLimit");
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] 读取 trainingData.phases 失败: {}", e.toString());
+        }
+        return level;
+    }
+
     private static boolean doFinishTraining(JSONObject userData, JSONObject node) {
         JSONObject trainee = node.getJSONObject("trainee");
         if (trainee == null) {
@@ -7321,6 +7392,13 @@ public class building {
         JSONObject troop = userData.getJSONObject("troop");
         JSONObject troopChars = troop == null ? null : troop.getJSONObject("chars");
         JSONObject tc = troopChars == null || charInstId <= 0 ? null : troopChars.getJSONObject(String.valueOf(charInstId));
+        if (tc != null && trainee.containsKey("evolvePhase")
+                && tc.getIntValue("evolvePhase") != trainee.getIntValue("evolvePhase")) {
+            // 开训后换了形态：不结算，保留进度等玩家重新开训
+            ArknightsApplication.LOGGER.info("[building] 结算放弃：charInstId={} 形态 {} → {}（开训时绑定的形态已变）",
+                    charInstId, trainee.getIntValue("evolvePhase"), tc.getIntValue("evolvePhase"));
+            return false;
+        }
         if (tc != null) {
             JSONArray skills = tc.getJSONArray("skills");
             if (skills != null && skillIndex >= 0 && skillIndex < skills.size()) {
@@ -7412,6 +7490,22 @@ public class building {
             bad.put("error", "该技能已经满专精（专精等级 " + curLevel + "）");
             return bad;
         }
+        // 训练室等级限制：目标专精等级（当前+1）不能超过本房间等级允许的上限
+        int targetLevel = curLevel + 1;
+        JSONObject roomSlots = building.getJSONObject("roomSlots");
+        JSONObject roomSlot = roomSlots == null ? null : roomSlots.getJSONObject(slotId);
+        int roomLevel = roomSlot == null ? 0 : roomSlot.getIntValue("level");
+        int levelLimit = specSkillLimitOfRoomLevel(roomLevel);
+        if (targetLevel > levelLimit) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "训练室等级不足：目标专精 " + targetLevel + " 级需要 "
+                    + targetLevel + " 级训练室，当前 " + roomLevel + " 级（上限 " + levelLimit + "）");
+            ArknightsApplication.LOGGER.info("[building] upgradeSpecialization 拒绝：{} 训练室 {} 级上限 {}，目标 {}",
+                    slotId, roomLevel, levelLimit, targetLevel);
+            return bad;
+        }
+
         JSONObject cond = conds.getJSONObject(curLevel);
         int lvlUpTime = cond.getIntValue("lvlUpTime");
         JSONArray costs = cond.getJSONArray("levelUpCost");
@@ -7450,6 +7544,9 @@ public class building {
         long now = ArknightsApplication.getTimestamp();
         trainee.put("state", 1);
         trainee.put("targetSkill", skillIndex);
+        trainee.put("targetLevel", targetLevel);
+        // 绑定开训时的干员形态：之后换形态不允许照常结算
+        trainee.put("evolvePhase", tc.getIntValue("evolvePhase"));
         trainee.put("processPoint", lvlUpTime);
         trainee.put("speed", 1.0 + buffSpeed);
         node.put("state", 1);

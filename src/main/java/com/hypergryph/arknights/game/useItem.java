@@ -126,6 +126,24 @@ public class useItem {
             return bad;
         }
 
+        // 先整体预校验（只读），任一项无效就整批拒绝，不做部分扣除
+        long nowTs = ArknightsApplication.getTimestamp();
+        for (int i = 0; i < list.size(); i++) {
+            JSONObject one = list.getJSONObject(i);
+            if (one == null) {
+                continue;
+            }
+            String err = validateUse(UserSyncData, one.getString("itemId"),
+                    one.getString("instId"), one.getIntValue("cnt"), nowTs);
+            if (err != null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", err);
+                LOGGER.info("[useItems] 预校验失败，整批不扣: {}", err);
+                return bad;
+            }
+        }
+
         JSONArray outItems = new JSONArray();
         JSONObject mergedConsumable = new JSONObject(true);
         JSONObject mergedStatus = new JSONObject(true);
@@ -179,6 +197,98 @@ public class useItem {
         return result;
     }
 
+
+    /** item_table.json 的 apSupplies（懒加载缓存） */
+    private static volatile JSONObject apSuppliesCache = null;
+
+    static JSONObject apSuppliesOf() {
+        JSONObject cached = apSuppliesCache;
+        if (cached != null) {
+            return cached;
+        }
+        JSONObject supplies = new JSONObject();
+        try {
+            String path = System.getProperty("user.dir") + "/data/excel/item_table.json";
+            JSONObject table = JSONObject.parseObject(new String(
+                    java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            JSONObject ap = table == null ? null : table.getJSONObject("apSupplies");
+            if (ap != null) {
+                supplies = ap;
+            }
+        } catch (Exception e) {
+            LOGGER.warn("[useItem] 读取 apSupplies 失败: {}", e.toString());
+        }
+        apSuppliesCache = supplies;
+        return supplies;
+    }
+
+    /**
+     * 这件道具能恢复多少理智：以 {@code apSupplies[itemId].ap} 为准，
+     * 表里查不到才退回 itemId 里的数字（ap_supply_lt_60 → 60）。非理智药返回 0。
+     */
+    static int apRestoreOf(String itemId) {
+        if (itemId == null) {
+            return 0;
+        }
+        JSONObject def = apSuppliesOf().getJSONObject(itemId);
+        if (def != null) {
+            return Math.max(0, def.getIntValue("ap"));
+        }
+        Matcher m = AP_SUPPLY.matcher(itemId);
+        if (m.find()) {
+            try {
+                return Math.max(0, Integer.parseInt(m.group(1)));
+            } catch (NumberFormatException ignored) {
+                return 0;
+            }
+        }
+        return 0;
+    }
+
+    /** 该理智药是否限时（apSupplies.hasTs）；表里没有则按 false */
+    static boolean apSupplyHasTs(String itemId) {
+        JSONObject def = itemId == null ? null : apSuppliesOf().getJSONObject(itemId);
+        return def != null && def.getBooleanValue("hasTs");
+    }
+
+    /**
+     * 槽位是否已过期。
+     * 注意 {@code consumable.<id>.<inst>.ts} 存的是**绝对到期时间**（发放时写 now + 14 天），
+     * 不是入库时间，所以这里直接比较 {@code now >= ts}；{@code ts <= 0} 表示永不过期。
+     */
+    static boolean isExpiredSlot(JSONObject slot, long now) {
+        if (slot == null) {
+            return false;
+        }
+        long ts = slot.getLongValue("ts");
+        return ts > 0 && now >= ts;
+    }
+
+    /**
+     * 只读预校验：不修改任何状态，返回错误串（null 表示通过）。
+     * 供批量使用前统一校验，保证「任一项无效，整批不扣」。
+     */
+    static String validateUse(JSONObject UserSyncData, String itemId, String instId, int cnt, long now) {
+        if (itemId == null || instId == null) {
+            return "缺少 itemId / instId";
+        }
+        JSONObject consumable = UserSyncData.getJSONObject("consumable");
+        JSONObject stack = consumable == null ? null : consumable.getJSONObject(itemId);
+        JSONObject slot = stack == null ? null : stack.getJSONObject(instId);
+        if (slot == null) {
+            return "没有这个消耗品实例: " + itemId + "/" + instId;
+        }
+        int have = slot.getIntValue("count");
+        if (have < Math.max(1, cnt)) {
+            return "数量不足: 有 " + have + "，要用 " + Math.max(1, cnt);
+        }
+        if (apRestoreOf(itemId) > 0 && apSupplyHasTs(itemId) && isExpiredSlot(slot, now)) {
+            return "该理智药已过期: " + itemId + "/" + instId;
+        }
+        return null;
+    }
+
     public static JSONObject applyUseItem(JSONObject UserSyncData, String itemId, String instId, int cnt) {
         JSONObject out = new JSONObject(true);
         if (cnt <= 0) {
@@ -223,9 +333,14 @@ public class useItem {
         consumableDelta.put(itemId, itemStack);
         modified.put("consumable", consumableDelta);
 
-        Matcher matcher = AP_SUPPLY.matcher(itemId);
-        if (matcher.find()) {
-            int apGain = Integer.parseInt(matcher.group(1)) * cnt;
+        int apEach = apRestoreOf(itemId);
+        if (apEach > 0) {
+            if (apSupplyHasTs(itemId)
+                    && isExpiredSlot(slot, ArknightsApplication.getTimestamp())) {
+                out.put("error", "该理智药已过期: " + itemId);
+                return out;
+            }
+            int apGain = apEach * cnt;
             JSONObject status = UserSyncData.getJSONObject("status");
             // 吃药前先结算离线自然恢复，否则吃满后此前数小时的恢复会直接蒸发
             quest.settleNaturalAp(status, ArknightsApplication.getTimestamp());
