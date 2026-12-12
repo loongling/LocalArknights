@@ -64,6 +64,15 @@ public final class GPGoodGrant {
                             item.getString("type"), goodId, item.getString("id"),
                             item.getIntValue("count"));
                 }
+                if (processArray.isApSupply(item.getString("type"))) {
+                    // 从实际入账结果取增量，避免两次读时钟跨秒导致槽位或过期时间不一致。
+                    processArray.handleUserDataChange(item, userData, uid, i, echo);
+                    String id = item.getString("id");
+                    JSONObject delta = new JSONObject(true);
+                    delta.put(id, userData.getJSONObject("consumable").getJSONObject(id));
+                    ShopPurchase.mergeNode(modified, "consumable", delta);
+                    continue;
+                }
                 processArray.handleModifiedBuild(item, modified, userData, i);
                 // 第五个参数收集需要回给客户端的物品（干员的 charGet 就在里面）
                 processArray.handleUserDataChange(item, userData, uid, i, echo);
@@ -81,10 +90,9 @@ public final class GPGoodGrant {
             String cardId = good.getString("cardId");
             ShopPurchase.mergeNode(modified, "status",
                     MonthlyCard.planStatusDelta(userData, cardId, nowTs));
-            ShopPurchase.mergeNode(modified, "inventory",
-                    MonthlyCard.planInventoryDelta(userData, cardId, nowTs));
             long newEnd = MonthlyCard.activate(userData, nowTs);
-            MonthlyCard.grantDailyBonus(userData, cardId);
+            JSONArray daily = MonthlyCard.grantDailyBonus(userData, cardId);
+            ShopPurchase.mergeNode(modified, "consumable", processArray.grantedApSupplies(userData, daily));
             ArknightsApplication.LOGGER.info("[shop] uid={} 购买月卡 {}，到期 {}（剩余 {} 天）",
                     uid, goodId, newEnd, MonthlyCard.remainingDays(userData, nowTs));
         }

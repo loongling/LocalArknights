@@ -4,6 +4,8 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
 import com.hypergryph.arknights.core.dao.userDao;
+import com.hypergryph.arknights.core.dao.UserSnapshot;
+import com.hypergryph.arknights.core.function.MissionHelper;
 import com.hypergryph.arknights.core.pojo.Account;
 import com.hypergryph.arknights.core.work.processArray;
 import java.util.List;
@@ -21,11 +23,12 @@ import org.springframework.web.bind.annotation.RestController;
 public class campaignV2 {
 
     // 每周合成玉上限的初始值（只用于补老存档缺失字段，正常读 user.campaignsV2.campaignTotalFee）
-    private static final int DEFAULT_WEEKLY_CAP = 1200;
+    static final int DEFAULT_WEEKLY_CAP = 1200;
     // 每局奖励 / 分档（理智返还、合成玉）现在全部来自 data/battle/campaignRewards.json
     // uid → 正在打的关卡（battleFinish 只有 data，靠它找 stageId）
     private static final Map<Long, String> LAST_BATTLE = new ConcurrentHashMap<>();
     private static volatile JSONObject CAMPAIGN_TABLE = null;
+    private static volatile long CAMPAIGN_TABLE_TS;
 
 
     private static JSONObject emptyDelta() {
@@ -148,11 +151,11 @@ public class campaignV2 {
 
     /** campaign_table.json 缓存（破关档位 breakLadders 用） */
     private static JSONObject campaignTable() {
-        if (CAMPAIGN_TABLE != null) {
+        if (CAMPAIGN_TABLE != null && CAMPAIGN_TABLE_TS == ArknightsApplication.lastReloadTs) {
             return CAMPAIGN_TABLE;
         }
         synchronized (campaignV2.class) {
-            if (CAMPAIGN_TABLE != null) {
+            if (CAMPAIGN_TABLE != null && CAMPAIGN_TABLE_TS == ArknightsApplication.lastReloadTs) {
                 return CAMPAIGN_TABLE;
             }
             JSONObject t = new JSONObject(true);
@@ -165,6 +168,7 @@ public class campaignV2 {
                 ArknightsApplication.LOGGER.error("[campaignV2] 读取 campaign_table.json 失败: {}", e.toString());
             }
             CAMPAIGN_TABLE = t;
+            CAMPAIGN_TABLE_TS = ArknightsApplication.lastReloadTs;
             return t;
         }
     }
@@ -507,8 +511,8 @@ public class campaignV2 {
         if (entry != null) {
             entry.put("startTimes", entry.getIntValue("startTimes") + 1);
         }
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
         LAST_BATTLE.put(account.getUid(), stageId);
-        userDao.setUserData(account.getUid(), userData);
 
         JSONObject statusDelta = new JSONObject(true);
         statusDelta.put("ap", newAp);
@@ -539,7 +543,8 @@ public class campaignV2 {
         }
         Account account = accounts.get(0);
         JSONObject userData = JSONObject.parseObject(account.getUser());
-        String stageId = LAST_BATTLE.remove(account.getUid());
+        String pendingStage = LAST_BATTLE.get(account.getUid());
+        String stageId = pendingStage;
         int kills = 0;
         int completeState = 0;
         String dataHex = body == null ? null : body.getString("data");
@@ -577,7 +582,8 @@ public class campaignV2 {
         if (completeState == 3) {
             com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteCampaign", 1);
         }
-        userDao.setUserData(account.getUid(), userData);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
+        if (pendingStage != null) LAST_BATTLE.remove(account.getUid(), pendingStage);
         return result;
     }
 
@@ -632,7 +638,34 @@ public class campaignV2 {
             ((JSONObject) result.getJSONObject("playerDataDelta").getJSONObject("modified"))
                     .put("consumable", consDelta);
         }
-        userDao.setUserData(account.getUid(), userData);
+        return UserSnapshot.trySave(account, userData) ? result : UserSnapshot.conflict();
+    }
+
+    private static JSONObject rewardError(String message) {
+        JSONObject result = new JSONObject(true);
+        result.put("result", 1);
+        result.put("error", message);
+        result.put("items", new JSONArray());
+        result.put("playerDataDelta", emptyDelta());
+        return result;
+    }
+
+    private static Account rewardAccount(String secret) {
+        if (secret == null || secret.isBlank()) return null;
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts == null || accounts.size() != 1 || accounts.get(0).getBan() != 0) return null;
+        return accounts.get(0);
+    }
+
+    private static JSONObject saveReward(Account account, JSONObject user, JSONObject modified, JSONArray items) {
+        if (!UserSnapshot.trySave(account, user)) return UserSnapshot.conflict();
+        modified.put("campaignsV2", stateOf(user));
+        JSONObject delta = emptyDelta();
+        delta.put("modified", modified);
+        JSONObject result = new JSONObject(true);
+        result.put("result", 0);
+        result.put("items", items);
+        result.put("playerDataDelta", delta);
         return result;
     }
 
@@ -640,109 +673,42 @@ public class campaignV2 {
     public JSONObject getBreakReward(@RequestHeader(value = "secret", required = false) String secret,
                                      @RequestBody(required = false) JSONObject body,
                                      HttpServletRequest request) {
-        List<Account> accounts = userDao.queryAccountBySecret(secret);
-        if (accounts == null || accounts.isEmpty()) {
-            JSONObject err = new JSONObject(true);
-            err.put("result", 1);
-            err.put("items", new JSONArray());
-            err.put("playerDataDelta", emptyDelta());
-            return err;
-        }
-        Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        String stageId = body == null ? null : body.getString("stageId");
-        JSONArray indexList = body == null ? null : body.getJSONArray("indexList");
-        ArknightsApplication.LOGGER.info("[campaignV2] getBreakReward uid={} stage={} index={}", account.getUid(),
-                stageId, indexList);
-        JSONObject inst = stageId == null ? null : instanceOf(userData, stageId);
-        JSONArray rewardStatus = inst == null ? null : inst.getJSONArray("rewardStatus");
-        JSONObject stageCfg = null;
-        if (stageId != null) {
-            JSONObject campaignsNode = campaignTable().getJSONObject("campaigns");
-            if (campaignsNode != null) {
-                stageCfg = campaignsNode.getJSONObject(stageId);
-            }
-        }
-        JSONArray ladders = stageCfg == null ? null : stageCfg.getJSONArray("breakLadders");
-        int maxKills = inst == null ? 0 : inst.getIntValue("maxKills");
+        Account account = rewardAccount(secret);
+        if (account == null || body == null || !(body.get("stageId") instanceof String id)
+                || !(body.get("indexList") instanceof List<?>)) return rewardError("账户或档位请求无效");
+        JSONObject user = JSONObject.parseObject(account.getUser());
         JSONObject modified = new JSONObject(true);
-        JSONArray items = new JSONArray();
-        if (indexList != null) {
-            for (int i = 0; i < indexList.size(); i++) {
-                int idx = indexList.getIntValue(i);
-                if (rewardStatus == null || idx < 0 || idx >= rewardStatus.size()) {
-                    continue;
-                }
-                if (rewardStatus.getIntValue(idx) == 1) {
-                    continue;
-                }
-                if (ladders != null && idx < ladders.size()) {
-                    int need = ladders.getJSONObject(idx).getIntValue("killCnt");
-                    if (maxKills < need) {
-                        ArknightsApplication.LOGGER.info("[campaignV2] getBreakReward 拒绝：{} 第 {} 档需要 {} 击杀，当前最高 {}",
-                                stageId, idx, need, maxKills);
-                        continue;
-                    }
-                }
-                rewardStatus.set(idx, 1);
-                JSONArray got = new JSONArray();
-                if (ladders != null && idx < ladders.size()) {
-                    JSONArray rs = ladders.getJSONObject(idx).getJSONArray("rewards");
-                    if (rs != null) {
-                        for (int k = 0; k < rs.size(); k++) {
-                            JSONObject r = rs.getJSONObject(k);
-                            JSONObject one = new JSONObject(true);
-                            one.put("id", r.getString("id"));
-                            one.put("type", r.getString("type"));
-                            one.put("count", r.getIntValue("count"));
-                            got.add(one);
-                        }
-                    }
-                    // breakFeeAdd：领这一档会给「每周合成玉获取上限」加多少
-                    int feeAdd = ladders.getJSONObject(idx).getIntValue("breakFeeAdd");
-                    if (feeAdd > 0) {
-                        JSONObject campNode = stateOf(userData);
-                        if (campNode != null) {
-                            int oldTotal = campNode.getIntValue("campaignTotalFee");
-                            campNode.put("campaignTotalFee", oldTotal + feeAdd);
-                            ArknightsApplication.LOGGER.info("[campaignV2] {} 第 {} 档 breakFeeAdd={} 周上限 {} → {}",
-                                    stageId, idx, feeAdd, oldTotal, oldTotal + feeAdd);
-                        }
-                    }
-                }
-                grantItems(got, userData, modified);
-                for (int k = 0; k < got.size(); k++) {
-                    items.add(got.getJSONObject(k));
-                }
-            }
+        if (!stageUnlocked(user, id)) return rewardError("关卡未解锁");
+        String before = MissionHelper.snapshotMission(user);
+        JSONArray items;
+        try {
+            items = CampaignProgress.claimLadders(user, campaignTable(), id, body.getJSONArray("indexList"), modified,
+                    ArknightsApplication.getTimestamp());
+        } catch (IllegalArgumentException | ArithmeticException | com.alibaba.fastjson.JSONException e) {
+            return rewardError("无可领取档位或配置无效");
         }
-        JSONObject camp = stateOf(userData);
-        if (camp != null) {
-            modified.put("campaignsV2", camp);
-        }
-        JSONObject delta = new JSONObject(true);
-        delta.put("modified", modified);
-        delta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("result", 0);
-        result.put("items", items);
-        result.put("playerDataDelta", delta);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteBreakReward", 1);
-        userDao.setUserData(account.getUid(), userData);
-        return result;
+        if (user.getJSONObject("mission") != null) MissionHelper.syncAndPutDelta(user, modified, before);
+        return saveReward(account, user, modified, items);
     }
 
+    /** Local request contract: a single explicit missionId. A cap increase is not currency. */
     @PostMapping(value = {"/getExMissionReward"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject getExMissionReward(@RequestHeader(value = "secret", required = false) String secret,
                                          @RequestBody(required = false) JSONObject body,
                                          HttpServletRequest request) {
-        ArknightsApplication.LOGGER.info("[campaignV2] getExMissionReward body={}",
-                body == null ? "{}" : body.toJSONString());
-        JSONObject result = new JSONObject(true);
-        result.put("result", 0);
-        result.put("items", new JSONArray());
-        result.put("playerDataDelta", emptyDelta());
-        return result;
+        Account account = rewardAccount(secret);
+        if (account == null || body == null || !(body.get("missionId") instanceof String id)
+                || id.isBlank()) return rewardError("账户或任务请求无效");
+        JSONObject user = JSONObject.parseObject(account.getUser());
+        JSONObject camp = stateOf(user);
+        JSONObject open = camp == null ? null : camp.getJSONObject("open");
+        if (open == null || !stageUnlocked(user, open.getString("rotate"))) return rewardError("剿灭委托未解锁");
+        try {
+            CampaignProgress.claimExtra(camp, campaignTable(), id, ArknightsApplication.getTimestamp());
+        } catch (IllegalArgumentException | ArithmeticException | com.alibaba.fastjson.JSONException e) {
+            return rewardError("委托未达成、已领取或配置无效");
+        }
+        return saveReward(account, user, new JSONObject(true), new JSONArray());
     }
 
     @PostMapping(value = {"/**"}, produces = {"application/json;charset=UTF-8"})

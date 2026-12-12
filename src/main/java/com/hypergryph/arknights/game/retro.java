@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
 import com.hypergryph.arknights.core.dao.userDao;
+import com.hypergryph.arknights.core.dao.UserSnapshot;
 import com.hypergryph.arknights.core.pojo.Account;
 import java.time.DayOfWeek;
 import java.time.Instant;
@@ -34,6 +35,13 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/retro")
 public class retro {
+
+    private static JSONObject rejected(String message) {
+        JSONObject error = new JSONObject(true);
+        error.put("result", 1);
+        error.put("error", message);
+        return error;
+    }
 
     /** 读 retro_table 的解锁消耗（缺省 1） */
     private static int unlockCost() {
@@ -202,7 +210,7 @@ public class retro {
             return result;
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
-        if (accounts.size() != 1) {
+        if (secret == null || secret.isBlank() || accounts.size() != 1) {
             result.put("result", 2);
             result.put("error", "无法查询到此账户");
             return result;
@@ -218,11 +226,17 @@ public class retro {
         }
 
         JSONObject userData = JSONObject.parseObject(account.getUser());
+        if (!RetroProgress.blockOpen(ArknightsApplication.retroTable, retroId, ArknightsApplication.getTimestamp())) {
+            return rejected("复刻区块不存在或尚未开放");
+        }
         // 先结算周补给（跨周刷新 + 有缺口自动补满），再判断够不够解锁
         syncRetroWeekly(userData);
         JSONObject retroNode = retroNodeOf(userData);
         JSONObject block = retroNode.getJSONObject("block");
         JSONObject item = block.getJSONObject(retroId);
+        if (item != null && item.containsKey("open") && item.getIntValue("open") != 1) {
+            return rejected("该复刻区块尚未开放");
+        }
         if (item != null && item.getIntValue("locked") == 0) {
             result.put("result", 1);
             result.put("error", "该复刻区块已解锁");
@@ -242,7 +256,7 @@ public class retro {
         }
         item.put("locked", 0);
         item.put("open", 1);
-        userDao.setUserData(account.getUid(), userData);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
 
         // 响应与官服一致：只带 coin 与该 block
         JSONObject retroDelta = new JSONObject(true);
@@ -286,7 +300,7 @@ public class retro {
                 + "] /retro/getRetroTrailReward retroId=" + retroId + " rewardId=" + rewardId);
 
         JSONObject result = new JSONObject(true);
-        if (retroId == null || rewardId == null) {
+        if (retroId == null || retroId.isBlank() || rewardId == null || rewardId.isBlank()) {
             result.put("result", 1);
             result.put("error", "retroId / rewardId 不能为空");
             return result;
@@ -299,9 +313,10 @@ public class retro {
         if (rewardDefs != null) {
             for (int i = 0; i < rewardDefs.size(); i++) {
                 JSONObject d = rewardDefs.getJSONObject(i);
-                if (d != null && rewardId.equals(d.getString("trailRewardId"))) {
+                if (d == null || d.getString("trailRewardId") == null) return rejected("足迹奖励配置不完整");
+                if (rewardId.equals(d.getString("trailRewardId"))) {
+                    if (rewardDef != null) return rejected("足迹奖励配置重复");
                     rewardDef = d;
-                    break;
                 }
             }
         }
@@ -311,7 +326,7 @@ public class retro {
             return result;
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
-        if (accounts.size() != 1) {
+        if (secret == null || secret.isBlank() || accounts.size() != 1) {
             result.put("result", 2);
             result.put("error", "无法查询到此账户");
             return result;
@@ -327,101 +342,38 @@ public class retro {
         }
         JSONObject userData = JSONObject.parseObject(account.getUser());
         JSONObject retroNode = retroNodeOf(userData);
-        JSONObject trail = retroNode.getJSONObject("trail");
-        if (trail == null) {
-            trail = new JSONObject(true);
-            retroNode.put("trail", trail);
-        }
-        JSONObject got = trail.getJSONObject(retroId);
-        if (got == null) {
-            got = new JSONObject(true);
-            trail.put(retroId, got);
-        }
-        if (got.getIntValue(rewardId) == 1) {
-            result.put("result", 1);
-            result.put("error", "该足迹奖励已领取");
-            return result;
-        }
-
-        // 发奖
-        JSONObject rewardItem = rewardDef.getJSONObject("rewardItem");
-        JSONArray items = new JSONArray();
-        JSONObject troopDelta = null;
-        if (rewardItem != null) {
-            String type = rewardItem.getString("type");
-            String id = rewardItem.getString("id");
-            int count = Math.max(1, rewardItem.getIntValue("count"));
-            if ("CHAR".equals(type)) {
-                JSONArray charGets = com.hypergryph.arknights.core.work.processArray
-                        .grantChar(userData, id, count);
-                JSONObject item = new JSONObject(true);
-                item.put("type", "CHAR");
-                item.put("id", id);
-                item.put("count", count);
-                if (charGets != null && !charGets.isEmpty()) {
-                    item.put("charGet", charGets.getJSONObject(0));
-                }
-                items.add(item);
-                // 把新增干员带进增量
-                troopDelta = new JSONObject(true);
-                JSONObject charsDelta = new JSONObject(true);
-                JSONObject troop = userData.getJSONObject("troop");
-                if (charGets != null) {
-                    for (int i = 0; i < charGets.size(); i++) {
-                        JSONObject cg = charGets.getJSONObject(i);
-                        String instId = cg.getString("charInstId");
-                        if (instId != null && troop.getJSONObject("chars").getJSONObject(instId) != null) {
-                            charsDelta.put(instId, troop.getJSONObject("chars").getJSONObject(instId));
-                        }
-                    }
-                }
-                troopDelta.put("chars", charsDelta);
-            } else {
-                com.hypergryph.arknights.core.work.processArray
-                        .handleUserDataChange(rewardItem, userData, account.getUid(), 0);
-                JSONObject item = new JSONObject(true);
-                item.put("type", type);
-                item.put("id", id);
-                item.put("count", count);
-                items.add(item);
+        long now = ArknightsApplication.getTimestamp();
+        JSONObject block = retroNode.getJSONObject("block").getJSONObject(retroId);
+        JSONObject modified = new JSONObject(true);
+        JSONArray items;
+        try {
+            if (!RetroProgress.canClaim(table, retroId, trailDef, block, userData.getJSONObject("dungeon"),
+                    ModeRewards.amount(rewardDef.get("starCount")), now)) {
+                return rejected("复刻区块未解锁、足迹未开放或累计星数不足");
             }
-        }
-        got.put(rewardId, 1);
-        userDao.setUserData(account.getUid(), userData);
+            JSONObject got = ModeRewards.child(ModeRewards.child(retroNode, "trail"), retroId);
+            if (got.containsKey(rewardId) && ModeRewards.amount(got.get(rewardId)) != 0) {
+                return rejected("该足迹奖励已领取");
+            }
+            items = ModeRewards.grantTrail(rewardDef.getJSONObject("rewardItem"), trailDef, userData, modified, now);
+            got.put(rewardId, 1);
 
-        // 响应
-        JSONObject oneTrail = new JSONObject(true);
-        JSONObject trailDelta = new JSONObject(true);
-        trailDelta.put(retroId, new JSONObject(true));
-        // 把该 retro 下所有 reward 的领取状态一起带上（与抓包一致：全部 5 个字段）
-        JSONObject all = new JSONObject(true);
-        if (rewardDefs != null) {
+            JSONObject all = new JSONObject(true);
             for (int i = 0; i < rewardDefs.size(); i++) {
                 String rid = rewardDefs.getJSONObject(i).getString("trailRewardId");
-                all.put(rid, rid.equals(rewardId) ? 1 : got.getIntValue(rid));
+                all.put(rid, got.getIntValue(rid));
             }
+            ModeRewards.child(ModeRewards.child(modified, "retro"), "trail").put(retroId, all);
+        } catch (IllegalArgumentException | ArithmeticException | com.alibaba.fastjson.JSONException e) {
+            // All changes so far are local. Never commit an incomplete grant or expose save contents.
+            return rejected("足迹奖励不可领取或配置无效");
         }
-        trailDelta.put(retroId, all);
-        oneTrail.put("trail", trailDelta);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("retro", oneTrail);
-        if (troopDelta != null && !troopDelta.isEmpty()) {
-            modified.put("troop", troopDelta);
-        }
-        JSONObject statusDelta = new JSONObject(true);
-        JSONObject status = userData.getJSONObject("status");
-        statusDelta.put("hggShard", status.getIntValue("hggShard"));
-        statusDelta.put("lggShard", status.getIntValue("lggShard"));
-        modified.put("status", statusDelta);
-
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
         result.put("items", items);
         result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[retro] 领取足迹奖励 {} / {} → {}", retroId, rewardId,
-                items.toJSONString());
         return result;
     }
 }

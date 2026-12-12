@@ -46,6 +46,7 @@ public class ArknightsApplication {
     public static JSONObject roguelikeTable;
     public static JSONObject stageTable;
     public static JSONObject itemTable;
+    public static volatile JSONObject apSupplies = new JSONObject();
     public static JSONObject mainStage;
     /** 活动关卡解锁链（data/battle/stage.json 的 Activity 段 + 由 stage_table.unlockCondition 自动补全） */
     public static JSONObject activityStage;
@@ -585,7 +586,9 @@ public class ArknightsApplication {
         roguelikeTopicTable = readJsonLenient(System.getProperty("user.dir") + "/data/excel/roguelike_topic_table.json");
         roguelikeTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/roguelike_table.json");
         stageTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/stage_table.json").getJSONObject("stages");
-        itemTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/item_table.json").getJSONObject("items");
+        JSONObject itemData = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/item_table.json");
+        itemTable = itemData.getJSONObject("items");
+        apSupplies = itemData.getJSONObject("apSupplies");
         mainStage = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/battle/stage.json").getJSONObject("MainStage");
         activityStage = buildActivityStage();
         retroStage = buildRetroStage();

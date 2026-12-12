@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>com.hypergryph</groupId>
     <artifactId>hypergryph</artifactId>
-    <version>0.6.2.7-beta</version>
+    <version>0.6.2.8-beta</version>
     <name>hypergryph</name>
     <packaging>jar</packaging>
     <description>Arknights LocalServer</description>

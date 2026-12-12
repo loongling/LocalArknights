@@ -556,6 +556,12 @@ public class processArray {
                 return modified;
             }
         } else if(T == 5){
+            if (isApSupply(type)) {
+                // 预览不可提前修改存档；真正的入账仅由 handleUserDataChange 执行。
+                consumableChanged.put(id, apSupplyAfterGrant(consumable, id, count));
+                mergeNode(modified, "consumable", consumableChanged);
+                return modified;
+            }
             if (isExist(id, consumable)){
                 JSONObject A = consumable.getJSONObject(id);
                 JSONObject B = getInnerObject(A);
@@ -794,6 +800,14 @@ public class processArray {
             }
         }
         else if(T == 5) {
+            if (isApSupply(type)) {
+                if (consumable == null) {
+                    consumable = new JSONObject(true);
+                    user.put("consumable", consumable);
+                }
+                consumable.put(id, apSupplyAfterGrant(consumable, id, count));
+                return user;
+            }
             if (isExist(id, consumable)){
                 JSONObject A = consumable.getJSONObject(id);
                 JSONObject B = getInnerObject(A);
@@ -1028,10 +1042,73 @@ public class processArray {
         return 1;
     }
 
+    public static boolean isApSupply(String type) {
+        return type != null && "AP_SUPPLY".equalsIgnoreCase(type.trim());
+    }
+
+    /** 只投影本次实际发放的理智药，不能把它们预估为 inventory 中的普通材料。 */
+    public static JSONObject grantedApSupplies(JSONObject user, JSONArray grants) {
+        JSONObject delta = new JSONObject(true);
+        JSONObject consumable = user == null ? null : user.getJSONObject("consumable");
+        if (consumable != null && grants != null) {
+            for (int i = 0; i < grants.size(); i++) {
+                JSONObject entry = grants.getJSONObject(i);
+                if (entry == null || !isApSupply(entry.getString("type")) || entry.getIntValue("count") <= 0) {
+                    continue;
+                }
+                String id = entry.getString("id");
+                JSONObject stack = consumable.getJSONObject(id);
+                if (stack != null) {
+                    delta.put(id, stack);
+                }
+            }
+        }
+        return delta;
+    }
+
+    private static boolean timedApSupply(String id) {
+        JSONObject rules = ArknightsApplication.apSupplies;
+        JSONObject rule = rules == null ? null : rules.getJSONObject(id);
+        return rule == null || !Boolean.FALSE.equals(rule.get("hasTs"));
+    }
+
     public static long defaultConsumableTs(String id, String type) {
-        boolean timeLimited = "AP_SUPPLY".equalsIgnoreCase(type == null ? "" : type.trim())
-                || (id != null && id.startsWith("ap_supply"));
-        return timeLimited ? ArknightsApplication.getTimestamp() + 14L * 86400 : -1L;
+        // 表中只定义是否限时，未定义持续天数；沿用本项目的 14 天默认值。
+        boolean supply = isApSupply(type) || (id != null && id.startsWith("ap_supply"));
+        return supply && timedApSupply(id) ? ArknightsApplication.getTimestamp() + 14L * 86400 : -1L;
+    }
+
+    /** 只合并到期时刻完全相同的批次；不覆盖别的批次，也不延长旧药的有效期。 */
+    private static JSONObject apSupplyAfterGrant(JSONObject consumable, String id, int count) {
+        JSONObject old = consumable == null ? null : consumable.getJSONObject(id);
+        JSONObject stack = new JSONObject(true);
+        if (old != null) {
+            stack.putAll(old);
+        }
+        if (count <= 0) {
+            return stack;
+        }
+        long expires = defaultConsumableTs(id, "AP_SUPPLY");
+        for (String key : stack.keySet()) {
+            if (!(stack.get(key) instanceof JSONObject slot) || !(slot.get("ts") instanceof Number ts)
+                    || ts.longValue() != expires || !(slot.get("count") instanceof Number held)) {
+                continue;
+            }
+            long previous = held.longValue();
+            if (previous < 0 || previous > Integer.MAX_VALUE - count) {
+                continue;
+            }
+            JSONObject merged = new JSONObject(true);
+            merged.putAll(slot);
+            merged.put("count", (int) previous + count);
+            stack.put(key, merged);
+            return stack;
+        }
+        JSONObject added = new JSONObject(true);
+        added.put("count", count);
+        added.put("ts", expires);
+        stack.put(String.valueOf(nextItemNumber(consumable)), added);
+        return stack;
     }
 
     public static int repairConsumableTs(JSONObject user) {
@@ -1046,7 +1123,7 @@ public class processArray {
         int fixed = 0;
         long ts = ArknightsApplication.getTimestamp() + 14L * 86400;
         for (String id : new ArrayList<>(consumable.keySet())) {
-            if (!id.startsWith("ap_supply")) {
+            if (!id.startsWith("ap_supply") || !timedApSupply(id)) {
                 continue;
             }
             JSONObject bucket = consumable.getJSONObject(id);
@@ -1075,19 +1152,7 @@ public class processArray {
                 if (cnt <= 0) {
                     continue;
                 }
-                JSONObject bucket = consumable.getJSONObject(id);
-                if (bucket == null) {
-                    bucket = new JSONObject(true);
-                    consumable.put(id, bucket);
-                }
-                int slot = 1;
-                while (bucket.containsKey(String.valueOf(slot))) {
-                    slot++;
-                }
-                JSONObject entry = new JSONObject(true);
-                entry.put("count", cnt);
-                entry.put("ts", ts);
-                bucket.put(String.valueOf(slot), entry);
+                consumable.put(id, apSupplyAfterGrant(consumable, id, cnt));
                 fixed++;
                 ArknightsApplication.LOGGER.info("[syncData] 把 inventory 里的 {} ×{} 搬到 consumable", id, cnt);
             }

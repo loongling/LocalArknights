@@ -6,6 +6,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
 import com.hypergryph.arknights.core.dao.userDao;
+import com.hypergryph.arknights.core.dao.UserSnapshot;
 import com.hypergryph.arknights.core.pojo.Account;
 import org.springframework.web.bind.annotation.*;
 
@@ -50,6 +51,7 @@ public class building {
             JSONObject deleted = new JSONObject();
             result.put("ts", ts);
             JSONObject building = new JSONObject();
+            Set<Integer> beforeTraining = trainingStudents(userData.getJSONObject("building"));
             if (canCheckIn(userData.getJSONObject("event").getLong("building"), ArknightsApplication.getTimestamp())) {
                 userData.getJSONObject("event").put("building", getTomorrow4Am());
                 JSONObject rlv2 = userData.getJSONObject("rlv2");
@@ -100,11 +102,8 @@ public class building {
                 modified.put("building", building);
                 playerDataDelta.put("modified", modified);
                 result.put("playerDataDelta", playerDataDelta);
-                try {
-                    userDao.setUserData(account.getUid(), userData);
-                } catch (Exception e) {
-                    ArknightsApplication.LOGGER.error("[building/sync] 每日重置落库失败", e);
-                }
+                completedDelta(userData, beforeTraining, modified);
+                if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
                 ArknightsApplication.LOGGER.info("[building/sync] 每日重置已落库event.building={}",
                         userData.getJSONObject("event").getLong("building"));
                 return result;
@@ -150,13 +149,8 @@ public class building {
                 playerDataDelta.put("modified", modified);
                 result.put("playerDataDelta", playerDataDelta);
 
-                if (needSave) {
-                    try {
-                        userDao.setUserData(account.getUid(), userData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.error("[building/sync] 落库失败", e);
-                    }
-                }
+                completedDelta(userData, beforeTraining, modified);
+                if (needSave && !UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
                 return result;
             }
         }
@@ -245,6 +239,7 @@ public class building {
             return 10;
         }
     }
+    private static TrainingModifiers TRAINING;
     private static JSONObject BUILDING_CHAR_BUFFS;
     private static JSONObject BUILDING_BUFFS;
     private static double COMFORT_RECOVER_FACTOR = 25;
@@ -271,6 +266,17 @@ public class building {
             }
             JSONArray ids = slot.getJSONArray("charInstIds");
             if (ids == null) {
+                continue;
+            }
+            // Training slots carry roles; [-1, student] must not turn into [trainer].
+            if ("TRAINING".equals(slot.getString("roomId"))) {
+                for (int i = 0; i < ids.size(); i++) {
+                    Integer id = ids.getInteger(i);
+                    if (id == null || (id > 0 && chars != null && !chars.containsKey(String.valueOf(id)))) {
+                        ids.set(i, -1);
+                        changed = true;
+                    }
+                }
                 continue;
             }
             JSONArray kept = new JSONArray();
@@ -920,6 +926,13 @@ public class building {
                 }
             }
 
+            // TrainingSession handles active time and conditional costs, including
+            // the final partial interval and a mid-interval change of instructor.
+            if ("TRAINING".equals(roomType)) {
+                c.put("lastApAddTime", now);
+                if (TrainingSession.running(roomNode) <= 0) c.put("changeScale", 0);
+                continue;
+            }
             double rate = charApRate(roomNode, roomType, level);
             // 叠加干员技能的心情速率修正（每小时心情变化 × 100 单位/秒）
             double moodPerHour = charMoodRatePerHour(userData, key, roomType);
@@ -1003,6 +1016,7 @@ public class building {
             MANUFACT_FORMULAS = data.getJSONObject("manufactFormulas");
             WORKSHOP_FORMULAS = data.getJSONObject("workshopFormulas");
             DORM_DATA = data.getJSONObject("dormData");
+            TRAINING = TrainingModifiers.load(data);
             double factor = data.getDoubleValue("comfortManpowerRecoverFactor");
             COMFORT_RECOVER_FACTOR = factor > 0 ? factor : 25;
             try {
@@ -1745,7 +1759,9 @@ public class building {
             }
             // 其余房间按进驻干员技能刷 buff.speed（制造站已按配方 targets 单独处理）
             JSONObject builtNode = bucket.getJSONObject(slotId);
-            if (builtNode != null && ("TRAINING".equals(roomType) || "WORKSHOP".equals(roomType)
+            if (builtNode != null && "TRAINING".equals(roomType)) {
+                TrainingSession.refresh(userData, builtNode, TRAINING);
+            } else if (builtNode != null && ("WORKSHOP".equals(roomType)
                     || "HIRE".equals(roomType) || "MEETING".equals(roomType)
                     || "RECYCLE".equals(roomType))) {
                 applyRoomBuff(builtNode, userData, slots, slotId, roomType);
@@ -1838,7 +1854,11 @@ public class building {
         }
         java.util.LinkedHashMap<Integer, String> owner = new java.util.LinkedHashMap<>();
         int fixed = 0;
-        for (String slotId : new ArrayList<>(slots.keySet())) {
+        List<String> priority = new ArrayList<>(slots.keySet());
+        JSONObject training = TrainingSession.rooms(building);
+        if (training != null) priority.sort(java.util.Comparator.comparing(
+                id -> TrainingSession.running(training.getJSONObject(id)) <= 0));
+        for (String slotId : priority) {
             JSONObject slot = slots.getJSONObject(slotId);
             JSONArray ids = slot == null ? null : slot.getJSONArray("charInstIds");
             if (ids == null) {
@@ -3086,7 +3106,7 @@ public class building {
             r.put("lockQueue", lock);
         } else if ("TRAINING".equals(roomType)) {
             JSONObject buff = new JSONObject(true);
-            buff.put("speed", 0.15);
+            buff.put("speed", 0.0);
             buff.put("lvEx", new JSONObject(true));
             buff.put("lvCost", new JSONObject(true));
             buff.put("apCost", -100);
@@ -6138,10 +6158,17 @@ public class building {
             capacity = phases.getJSONObject(level - 1).getIntValue("maxStationedNum");
         }
 
+        boolean isTraining = "TRAINING".equals(roomId);
+        if (isTraining && (capacity != 2 || rawList == null || rawList.size() > 2)) {
+            return GrowthRules.error("训练室只支持协助位和训练位");
+        }
         List<Integer> wanted = new ArrayList<>();
         if (rawList != null) {
             for (int i = 0; i < rawList.size(); i++) {
+                if (isTraining && rawList.get(i) != null && !"-1".equals(rawList.getString(i))
+                        && GrowthRules.number(rawList.get(i)) < 0) return GrowthRules.error("无效干员编号");
                 Integer v = rawList.getInteger(i);
+                if (isTraining && v != null && v > 0 && wanted.contains(v)) return GrowthRules.error("不能同时任教和训练");
                 if (v != null && v > 0 && !wanted.contains(v)) {
                     wanted.add(v);
                 }
@@ -6155,7 +6182,7 @@ public class building {
 
         for (Integer instId : wanted) {
             if (!troopChars.containsKey(String.valueOf(instId))
-                    && !buildingChars.containsKey(String.valueOf(instId))) {
+                    && (isTraining || !buildingChars.containsKey(String.valueOf(instId)))) {
                 result.put("result", 1);
                 result.put("error", "unknown charInstId: " + instId);
                 return result;
@@ -6170,6 +6197,20 @@ public class building {
         java.util.Set<String> touchedSlots = new java.util.LinkedHashSet<>();
         java.util.Set<String> touchedTraining = new java.util.LinkedHashSet<>();
 
+        Set<Integer> beforeTraining = trainingStudents(building);
+        JSONObject trainingRooms = TrainingSession.rooms(building);
+        if (trainingRooms != null) {
+            for (String id : trainingRooms.keySet()) {
+                JSONObject room = trainingRooms.getJSONObject(id);
+                if (room == null) continue;
+                // Settle the old roster first. Never reset paid progress on a staff change.
+                if (advanceTraining(userData, room, now)) touchedTraining.add(id);
+                int student = TrainingSession.running(room);
+                if (student > 0 && (roomSlotId.equals(id)
+                        ? !isTraining || rawList.size() < 2 || GrowthRules.number(rawList.get(1)) != student
+                        : wanted.contains(student))) return GrowthRules.error("训练尚未结束，无法调离学员");
+            }
+        }
         JSONArray oldIds = slot.getJSONArray("charInstIds");
         
         if (!wanted.isEmpty()) {
@@ -6236,7 +6277,14 @@ public class building {
         JSONArray padded = new JSONArray();
         int size = capacity > 0 ? capacity : wanted.size();
         for (int i = 0; i < size; i++) {
-            padded.add(i < wanted.size() ? wanted.get(i) : -1);
+            int id = isTraining ? (i < rawList.size() ? GrowthRules.number(rawList.get(i)) : -1)
+                    : (i < wanted.size() ? wanted.get(i) : -1);
+            padded.add(id > 0 ? id : -1);
+            if (isTraining && id > 0) {
+                JSONObject member = buildingChars.getJSONObject(String.valueOf(id));
+                member.put("index", i);
+                charsDelta.put(String.valueOf(id), member.clone());
+            }
         }
         slot.put("charInstIds", padded);
         touchedSlots.add(roomSlotId);
@@ -6258,23 +6306,8 @@ public class building {
                 node = defaultRoomData("TRAINING", level, now);
                 bucket.put(roomSlotId, node);
             }
-            JSONObject buff = node.getJSONObject("buff");
-            if (buff == null) {
-                buff = new JSONObject(true);
-                node.put("buff", buff);
-            }
             int trainerId = padded.size() > 0 ? padded.getIntValue(0) : -1;
             int traineeId = padded.size() > 1 ? padded.getIntValue(1) : -1;
-
-            String trainerCharId = null;
-            if (trainerId > 0) {
-                JSONObject tc = troopChars.getJSONObject(String.valueOf(trainerId));
-                if (tc != null) {
-                    trainerCharId = tc.getString("charId");
-                }
-            }
-            double buffSpeed = trainingBuffSpeed(trainerCharId);
-            buff.put("speed", buffSpeed);
 
             JSONObject trainee = node.getJSONObject("trainee");
             if (trainee == null) {
@@ -6290,7 +6323,6 @@ public class building {
                 trainee.put("state", traineeId > 0 ? 3 : 0);
                 node.put("state", 0);
             }
-            trainee.put("speed", 1.0 + buffSpeed);
 
             JSONObject trainer = node.getJSONObject("trainer");
             if (trainer == null) {
@@ -6306,7 +6338,23 @@ public class building {
                     roomSlotId, trainerId, traineeId);
         }
 
-        userDao.setUserData(account.getUid(), userData);
+        trainingRooms = TrainingSession.rooms(building);
+        if (trainingRooms != null) {
+            for (String id : trainingRooms.keySet()) {
+                JSONObject room = trainingRooms.getJSONObject(id);
+                if (room == null) continue;
+                TrainingSession.refresh(userData, room, TRAINING);
+                for (String role : List.of("trainer", "trainee")) {
+                    JSONObject staff = room.getJSONObject(role);
+                    String member = staff == null ? null : staff.getString("charInstId");
+                    if (member != null && buildingChars.containsKey(member)) {
+                        charsDelta.put(member, buildingChars.getJSONObject(member).clone());
+                    }
+                }
+                touchedTraining.add(id);
+            }
+        }
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
 
         JSONObject slotsDelta = new JSONObject(true);
         for (String id : touchedSlots) {
@@ -6347,6 +6395,7 @@ public class building {
 
         JSONObject modified = new JSONObject(true);
         modified.put("building", buildingDelta);
+        completedDelta(userData, beforeTraining, modified);
 
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
@@ -7249,94 +7298,39 @@ public class building {
         return result;
     }
 
-    private static double trainingBuffSpeed(String trainerCharId) {
-        double base = 0.05;
-        if (trainerCharId == null || BUILDING_CHAR_BUFFS == null) {
-            return base;
-        }
-        JSONObject def = BUILDING_CHAR_BUFFS.getJSONObject(trainerCharId);
-        JSONArray groups = def == null ? null : def.getJSONArray("buffChar");
-        if (groups == null) {
-            return base;
-        }
-        for (int i = 0; i < groups.size(); i++) {
-            JSONObject g = groups.getJSONObject(i);
-            JSONArray buffData = g == null ? null : g.getJSONArray("buffData");
-            if (buffData == null) {
-                continue;
-            }
-            for (int k = 0; k < buffData.size(); k++) {
-                String buffId = buffData.getJSONObject(k).getString("buffId");
-                JSONObject b = BUILDING_BUFFS == null ? null : BUILDING_BUFFS.getJSONObject(buffId);
-                if (b != null && "TRAINING".equals(b.getString("roomType"))) {
-                    return base + 0.10;
-                }
+    private static Set<Integer> trainingStudents(JSONObject building) {
+        Set<Integer> students = new HashSet<>();
+        JSONObject rooms = TrainingSession.rooms(building);
+        if (rooms != null) {
+            for (String slot : rooms.keySet()) {
+                int id = TrainingSession.running(rooms.getJSONObject(slot));
+                if (id > 0) students.add(id);
             }
         }
-        return base;
+        return students;
+    }
+
+    private static void completedDelta(JSONObject user, Set<Integer> before, JSONObject modified) {
+        before.removeAll(trainingStudents(user.getJSONObject("building")));
+        if (before.isEmpty()) return;
+        JSONObject chars = new JSONObject(true);
+        JSONObject roster = user.getJSONObject("troop").getJSONObject("chars");
+        for (Integer id : before) chars.put(id.toString(), roster.getJSONObject(id.toString()));
+        JSONObject troop = new JSONObject(true);
+        troop.put("chars", chars);
+        modified.put("troop", troop);
+        for (String key : List.of("mission", "openServerV3")) {
+            if (user.containsKey(key)) modified.put(key, user.get(key));
+        }
     }
 
     private static boolean advanceTraining(JSONObject userData, JSONObject node, long now) {
-        JSONObject trainee = node.getJSONObject("trainee");
-        if (trainee == null || trainee.getIntValue("state") != 1) {
-            return false;
-        }
-        long last = node.getLongValue("lastUpdateTime");
-        if (last <= 0 || last > now) {
-            node.put("lastUpdateTime", now);
-            return true;
-        }
-        long elapsed = now - last;
-        if (elapsed > 600) {
-            elapsed = 600;              // 离线补算上限 10 分钟
-        }
-        double speed = Math.max(0.01, trainee.getDoubleValue("speed"));
-        double left = trainee.getDoubleValue("processPoint") - elapsed * speed;
-        node.put("lastUpdateTime", now);
-        if (left > 0) {
-            trainee.put("processPoint", (long) Math.round(left));
-            return true;
-        }
-        return finishTraining(userData, node);
-    }
-
-    private static boolean finishTraining(JSONObject userData, JSONObject node) {
-        boolean trainingDone = doFinishTraining(userData, node);
-        if (trainingDone) {
-            // 专精完成埋点（#06 复查要求）：离线推进与手动完成都要推进任务
-            com.hypergryph.arknights.core.function.MissionHelper
-                    .addProgress(userData, "UpgradeSpecialization", 1);
+        TrainingSession.Step step = TrainingSession.advance(userData, node, TRAINING, now);
+        if (step == TrainingSession.Step.COMPLETED) {
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "UpgradeSpecialization", 1);
             com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
         }
-        return trainingDone;
-    }
-
-    private static boolean doFinishTraining(JSONObject userData, JSONObject node) {
-        JSONObject trainee = node.getJSONObject("trainee");
-        if (trainee == null) {
-            return false;
-        }
-        int charInstId = trainee.getIntValue("charInstId");
-        int skillIndex = trainee.getIntValue("targetSkill");
-        JSONObject troop = userData.getJSONObject("troop");
-        JSONObject troopChars = troop == null ? null : troop.getJSONObject("chars");
-        JSONObject tc = troopChars == null || charInstId <= 0 ? null : troopChars.getJSONObject(String.valueOf(charInstId));
-        if (tc != null) {
-            JSONArray skills = tc.getJSONArray("skills");
-            if (skills != null && skillIndex >= 0 && skillIndex < skills.size()) {
-                JSONObject sk = skills.getJSONObject(skillIndex);
-                int lvl = sk.getIntValue("specializeLevel") + 1;
-                sk.put("specializeLevel", lvl);
-                sk.put("completeUpgradeTime", -1);
-                ArknightsApplication.LOGGER.info("[building] ?完成 charInstId={} skillIndex={} ?专精 {}",
-                        charInstId, skillIndex, lvl);
-            }
-        }
-        trainee.put("processPoint", 0);
-        trainee.put("targetSkill", -1);
-        trainee.put("state", 3);
-        node.put("state", 0);
-        return true;
+        return step != TrainingSession.Step.NONE;
     }
 
     private static Object[] findIdleTrainee(JSONObject building) {
@@ -7359,7 +7353,7 @@ public class building {
     public JSONObject upgradeSpecialization(@RequestHeader(value = "secret", required = false) String secret,
                                             @RequestBody JSONObject jsonBody,
                                             HttpServletRequest request, HttpServletResponse response) {
-        int skillIndex = jsonBody.getIntValue("skillIndex");
+        int skillIndex = GrowthRules.number(jsonBody.get("skillIndex"));
         ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
                 + "] /building/upgradeSpecialization skillIndex=" + skillIndex);
         if (!checkAccount(secret)) {
@@ -7389,73 +7383,11 @@ public class building {
             bad.put("error", "学员不存在: " + charInstId);
             return bad;
         }
-        String charId = tc.getString("charId");
-        JSONObject charDef = ArknightsApplication.characterJson.getJSONObject(charId);
-        JSONArray skillsDef = charDef == null ? null : charDef.getJSONArray("skills");
-        if (skillsDef == null || skillIndex < 0 || skillIndex >= skillsDef.size() - 1) {
-        }
-        if (skillsDef == null || skillIndex < 0 || skillIndex >= skillsDef.size()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "？？？ " + skillIndex);
-            return bad;
-        }
-        JSONArray conds = skillsDef.getJSONObject(skillIndex).getJSONArray("levelUpCostCond");
-        JSONArray charSkills = tc.getJSONArray("skills");
-        int curLevel = 0;
-        if (charSkills != null && skillIndex < charSkills.size()) {
-            curLevel = charSkills.getJSONObject(skillIndex).getIntValue("specializeLevel");
-        }
-        if (conds == null || curLevel >= conds.size()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该技能已经满专精（专精等级 " + curLevel + "）");
-            return bad;
-        }
-        JSONObject cond = conds.getJSONObject(curLevel);
-        int lvlUpTime = cond.getIntValue("lvlUpTime");
-        JSONArray costs = cond.getJSONArray("levelUpCost");
-
-        JSONObject inventory = userData.getJSONObject("inventory");
-        List<String> lack = new ArrayList<>();
-        if (costs != null) {
-            for (int i = 0; i < costs.size(); i++) {
-                JSONObject c = costs.getJSONObject(i);
-                String id = c.getString("id");
-                int need = c.getIntValue("count");
-                if (inventory.getIntValue(id) < need) {
-                    lack.add(id + " ??" + need + " ? " + inventory.getIntValue(id));
-                }
-            }
-        }
-        if (!lack.isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "材料不足: " + String.join("?", lack));
-            return bad;
-        }
         JSONObject inventoryDelta = new JSONObject(true);
-        if (costs != null) {
-            for (int i = 0; i < costs.size(); i++) {
-                JSONObject c = costs.getJSONObject(i);
-                String id = c.getString("id");
-                int left = inventory.getIntValue(id) - c.getIntValue("count");
-                inventory.put(id, left);
-                inventoryDelta.put(id, left);
-            }
-        }
-
-        JSONObject buff = node.getJSONObject("buff");
-        double buffSpeed = buff == null ? 0 : buff.getDoubleValue("speed");
-        long now = ArknightsApplication.getTimestamp();
-        trainee.put("state", 1);
-        trainee.put("targetSkill", skillIndex);
-        trainee.put("processPoint", lvlUpTime);
-        trainee.put("speed", 1.0 + buffSpeed);
-        node.put("state", 1);
-        node.put("lastUpdateTime", now);
-
-        userDao.setUserData(account.getUid(), userData);
+        String problem = TrainingSession.begin(userData, node, slotId, skillIndex,
+                TRAINING, ArknightsApplication.getTimestamp(), inventoryDelta);
+        if (problem != null) return GrowthRules.error(problem);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
 
         JSONObject Building = new JSONObject(true);
         Building.put("roomSlots", building.getJSONObject("roomSlots"));
@@ -7483,7 +7415,7 @@ public class building {
         JSONObject result = new JSONObject(true);
         result.put("playerDataDelta", playerDataDelta);
         ArknightsApplication.LOGGER.info("[building] 开始训练 {} skillIndex={} 点数={} speed={}",
-                slotId, skillIndex, lvlUpTime, 1.0 + buffSpeed);
+                slotId, skillIndex, trainee.get("processPoint"), trainee.get("speed"));
         return result;
     }
 
@@ -7500,39 +7432,25 @@ public class building {
         Account account = accounts.get(0);
         JSONObject userData = JSON.parseObject(account.getUser());
         JSONObject building = userData.getJSONObject("building");
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRAINING");
-        JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
-        JSONObject charsDelta = new JSONObject(true);
+        loadLayout();
+        JSONObject bucket = TrainingSession.rooms(building);
+        Set<Integer> beforeTraining = trainingStudents(building);
+        boolean changed = false;
+        long now = ArknightsApplication.getTimestamp();
         if (bucket != null) {
-            for (String slotId : new ArrayList<>(bucket.keySet())) {
+            for (String slotId : bucket.keySet()) {
                 JSONObject node = bucket.getJSONObject(slotId);
-                JSONObject trainee = node == null ? null : node.getJSONObject("trainee");
-                if (trainee == null || trainee.getIntValue("state") != 1) {
-                    continue;
-                }
-                if (trainee.getDoubleValue("processPoint") > 0) {
-                    continue;                       // 还没到点，忽?
-                }
-                int charInstId = trainee.getIntValue("charInstId");
-                finishTraining(userData, node);
-                JSONObject tc = troopChars.getJSONObject(String.valueOf(charInstId));
-                if (tc != null) {
-                    charsDelta.put(String.valueOf(charInstId), tc);
-                }
+                if (node != null && advanceTraining(userData, node, now)) changed = true;
             }
         }
-        userDao.setUserData(account.getUid(), userData);
+        if (changed && !UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
 
         JSONObject modified = new JSONObject(true);
         JSONObject buildingDelta = new JSONObject(true);
         buildingDelta.put("rooms", building.getJSONObject("rooms"));
+        if (changed) buildingDelta.put("chars", building.getJSONObject("chars"));
         modified.put("building", buildingDelta);
-        if (!charsDelta.isEmpty()) {
-            JSONObject troopDelta = new JSONObject(true);
-            troopDelta.put("chars", charsDelta);
-            modified.put("troop", troopDelta);
-        }
+        completedDelta(userData, beforeTraining, modified);
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));

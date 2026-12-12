@@ -3,6 +3,7 @@ package com.hypergryph.arknights.game;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
+import com.hypergryph.arknights.core.dao.UserSnapshot;
 import com.hypergryph.arknights.core.dao.userDao;
 import com.hypergryph.arknights.core.decrypt.Utils;
 import com.hypergryph.arknights.core.pojo.Account;
@@ -1202,284 +1203,35 @@ public class charBuild {
         }
     }
 
-    @PostMapping(
-            value = {"/unlockEquipment"},
-            produces = {"application/json;charset=UTF-8"}
-    )
-    public JSONObject unlockEquipment(@RequestHeader(value = "secret", required = false)String secret,@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
-        String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /charBuild/unlockEquipment");
-        int charInstId = JsonBody.getIntValue("charInstId");
-        String templateId = JsonBody.getString("templateId");
-        String equipId = JsonBody.getString("equipId");
-        List<Account> Accounts = userDao.queryAccountBySecret(secret);
-        if (Accounts.size() != 1) {
-            JSONObject result = new JSONObject(true);
-            result.put("result", 2);
-            result.put("error", "无法查询到此账户");
-            return result;
-        } else {
-            Long uid = ((Account)Accounts.get(0)).getUid();
-            JSONObject UserSyncData;
-            if (((Account)Accounts.get(0)).getBan() == 1L) {
-                response.setStatus(500);
-                UserSyncData = new JSONObject(true);
-                UserSyncData.put("statusCode", 403);
-                UserSyncData.put("error", "Bad Request");
-                UserSyncData.put("message", "error");
-                return UserSyncData;
-            } else {
-                UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                JSONObject unlockChar = UserSyncData.getJSONObject("troop").getJSONObject("chars")
-                        .getJSONObject(String.valueOf(charInstId));
-                // 模板干员（阿米娅）的 equip 在 tmpl[currentTmpl] 里，基节点是空对象
-                JSONObject unlockTarget = com.hypergryph.arknights.core.work.processArray
-                        .activeCharData(unlockChar);
-                if (unlockTarget.getJSONObject("equip") == null) {
-                    unlockTarget.put("equip", new JSONObject(true));
-                }
-                JSONObject eqSlot = unlockTarget.getJSONObject("equip").getJSONObject(equipId);
-                if (eqSlot == null) {
-                    JSONObject bad = new JSONObject(true);
-                    bad.put("result", 1);
-                    bad.put("error", "没有这个模组槽: " + equipId);
-                    return bad;
-                }
-                if (eqSlot.getIntValue("locked") == 0) {
-                    JSONObject bad = new JSONObject(true);
-                    bad.put("result", 1);
-                    bad.put("error", "该模组已解锁");
-                    return bad;
-                }
-
-                // 扣解锁消耗：uniequip_table.equipDict[equipId].itemCost["1"]
-                JSONObject invDelta = new JSONObject(true);
-                JSONObject statDelta = new JSONObject(true);
-                String costError = consumeEquipCost(UserSyncData, equipId, 1, invDelta, statDelta);
-                if (costError != null) {
-                    JSONObject bad = new JSONObject(true);
-                    bad.put("result", 1);
-                    bad.put("error", costError);
-                    return bad;
-                }
-
-                eqSlot.put("locked", 0);
-                eqSlot.put("level", 1);
-                userDao.setUserData(uid, UserSyncData);
-
-                JSONObject result = new JSONObject(true);
-                result.put("result", 0);
-                JSONObject modified = new JSONObject(true);
-                JSONObject playerDataDelta = new JSONObject(true);
-                JSONObject troop = new JSONObject(true);
-                JSONObject chars = new JSONObject(true);
-                chars.put(String.valueOf(charInstId), UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstId)));
-                troop.put("chars", chars);
-                modified.put("troop", troop);
-                if (!invDelta.isEmpty()) {
-                    modified.put("inventory", invDelta);
-                }
-                if (!statDelta.isEmpty()) {
-                    modified.put("status", statDelta);
-                }
-                playerDataDelta.put("deleted", new JSONObject(true));
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                return result;
-            }
-        }
+    @PostMapping(value = "/unlockEquipment", produces = "application/json;charset=UTF-8")
+    public JSONObject unlockEquipment(@RequestHeader(value = "secret", required = false) String secret,
+                                      @RequestBody JSONObject body, HttpServletResponse response, HttpServletRequest request) {
+        return changeEquipment(secret, body, response, GrowthRules.Operation.UNLOCK);
     }
 
-    @PostMapping(
-            value = {"/setEquipment"},
-            produces = {"application/json;charset=UTF-8"}
-    )
-    public JSONObject setEquipment(@RequestHeader(value = "secret", required = false)String secret,@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
-        String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /charBuild/setEquipment");
-        int charInstId = JsonBody.getIntValue("charInstId");
-        String templateId = JsonBody.getString("templateId");
-        String equipId = JsonBody.getString("equipId");
-        List<Account> Accounts = userDao.queryAccountBySecret(secret);
-        if (Accounts.size() != 1) {
-            JSONObject result = new JSONObject(true);
-            result.put("result", 2);
-            result.put("error", "无法查询到此账户");
-            return result;
-        } else {
-            Long uid = ((Account)Accounts.get(0)).getUid();
-            JSONObject UserSyncData;
-            if (((Account)Accounts.get(0)).getBan() == 1L) {
-                response.setStatus(500);
-                UserSyncData = new JSONObject(true);
-                UserSyncData.put("statusCode", 403);
-                UserSyncData.put("error", "Bad Request");
-                UserSyncData.put("message", "error");
-                return UserSyncData;
-            } else {
-                UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                JSONObject setChar = UserSyncData.getJSONObject("troop").getJSONObject("chars")
-                        .getJSONObject(String.valueOf(charInstId));
-                // 客户端会带 templateId（非模板干员为 null），有就按它写，没有才回落到 currentTmpl
-                JSONObject setTarget = com.hypergryph.arknights.core.work.processArray
-                        .templateNode(setChar, templateId);
-                setTarget.put("currentEquip", equipId);
-                userDao.setUserData(uid, UserSyncData);
-                JSONObject result = new JSONObject(true);
-                result.put("result", 0);
-                JSONObject modified = new JSONObject(true);
-                JSONObject playerDataDelta = new JSONObject(true);
-                JSONObject troop = new JSONObject(true);
-                JSONObject chars = new JSONObject(true);
-                chars.put(String.valueOf(charInstId), UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstId)));
-                troop.put("chars", chars);
-                modified.put("troop", troop);
-                playerDataDelta.put("deleted", new JSONObject(true));
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                return result;
-            }
-        }
+    @PostMapping(value = "/setEquipment", produces = "application/json;charset=UTF-8")
+    public JSONObject setEquipment(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody JSONObject body, HttpServletResponse response, HttpServletRequest request) {
+        return changeEquipment(secret, body, response, GrowthRules.Operation.SELECT);
     }
 
-    @PostMapping(
-            value = {"/upgradeEquipment"},
-            produces = {"application/json;charset=UTF-8"}
-    )
-    public JSONObject upgradeEquipment(@RequestHeader(value = "secret", required = false)String secret,@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
-        String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /charBuild/upgradeEquipment");
-        int charInstId = JsonBody.getIntValue("charInstId");
-        String templateId = JsonBody.getString("templateId");
-        String equipId = JsonBody.getString("equipId");
-        int targetLevel = JsonBody.getIntValue("targetLevel");
-
-        List<Account> Accounts = userDao.queryAccountBySecret(secret);
-        if (Accounts.size() != 1) {
-            JSONObject result = new JSONObject(true);
-            result.put("result", 2);
-            result.put("error", "无法查询到此账户");
-            return result;
-        }
-        Long uid = ((Account)Accounts.get(0)).getUid();
-        if (((Account)Accounts.get(0)).getBan() == 1L) {
-            response.setStatus(500);
-            JSONObject banned = new JSONObject(true);
-            banned.put("statusCode", 403);
-            banned.put("error", "Bad Request");
-            banned.put("message", "error");
-            return banned;
-        }
-
-        JSONObject UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-        JSONObject upChar = UserSyncData.getJSONObject("troop").getJSONObject("chars")
-                .getJSONObject(String.valueOf(charInstId));
-        JSONObject upTarget = com.hypergryph.arknights.core.work.processArray
-                .templateNode(upChar, templateId);
-
-        JSONObject upEquipMap = upTarget.getJSONObject("equip");
-        JSONObject upSlot = upEquipMap == null ? null : upEquipMap.getJSONObject(equipId);
-        if (upSlot == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "没有这个模组槽: " + equipId);
-            return bad;
-        }
-        if (upSlot.getIntValue("locked") != 0) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该模组尚未解锁");
-            return bad;
-        }
-        int curLevel = upSlot.getIntValue("level");
-        if (targetLevel != curLevel + 1) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "等级不连续：当前 " + curLevel + "，请求 " + targetLevel);
-            return bad;
-        }
-
-        // 消耗 = equipDict[equipId].itemCost[targetLevel]
-        JSONObject invDelta = new JSONObject(true);
-        JSONObject statDelta = new JSONObject(true);
-        String costError = consumeEquipCost(UserSyncData, equipId, targetLevel, invDelta, statDelta);
-        if (costError != null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", costError);
-            return bad;
-        }
-
-        upSlot.put("level", targetLevel);
-        userDao.setUserData(uid, UserSyncData);
-
-        JSONObject result = new JSONObject(true);
-        result.put("result", 0);
-        JSONObject modified = new JSONObject(true);
-        JSONObject playerDataDelta = new JSONObject(true);
-        JSONObject troop = new JSONObject(true);
-        JSONObject chars = new JSONObject(true);
-        // 官方回整个干员对象（含 equip），照做
-        chars.put(String.valueOf(charInstId), UserSyncData.getJSONObject("troop").getJSONObject("chars")
-                .getJSONObject(String.valueOf(charInstId)));
-        troop.put("chars", chars);
-        modified.put("troop", troop);
-        if (!invDelta.isEmpty()) {
-            modified.put("inventory", invDelta);
-        }
-        if (!statDelta.isEmpty()) {
-            modified.put("status", statDelta);
-        }
-        playerDataDelta.put("deleted", new JSONObject(true));
-        playerDataDelta.put("modified", modified);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
+    @PostMapping(value = "/upgradeEquipment", produces = "application/json;charset=UTF-8")
+    public JSONObject upgradeEquipment(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody JSONObject body, HttpServletResponse response, HttpServletRequest request) {
+        return changeEquipment(secret, body, response, GrowthRules.Operation.UPGRADE);
     }
 
-    private String consumeEquipCost(JSONObject UserSyncData, String equipId, int level,
-                                    JSONObject invDelta, JSONObject statDelta) {
-        JSONObject equipDict = ArknightsApplication.uniequipTable;
-        JSONObject def = equipDict == null ? null : equipDict.getJSONObject(equipId);
-        if (def == null) {
-            return "模组表里没有 " + equipId;
+    private JSONObject changeEquipment(String secret, JSONObject body, HttpServletResponse response,
+                                       GrowthRules.Operation action) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (!ArknightsApplication.enableServer || accounts.size() != 1 || accounts.get(0).getBan() == 1L) {
+            return createError(secret, response);
         }
-        JSONObject itemCost = def.getJSONObject("itemCost");
-        JSONArray cost = itemCost == null ? null : itemCost.getJSONArray(String.valueOf(level));
-        if (cost == null || cost.isEmpty()) {
-            return "模组表里没有第 " + level + " 级的消耗";
-        }
-        // 先整体校验再扣，避免扣一半失败
-        for (int i = 0; i < cost.size(); i++) {
-            JSONObject item = cost.getJSONObject(i);
-            String id = item.getString("id");
-            int need = item.getIntValue("count");
-            String type = item.getString("type");
-            if ("GOLD".equals(type) || "4001".equals(id)) {
-                if (UserSyncData.getJSONObject("status").getIntValue("gold") < need) {
-                    return "龙门币不足（需要 " + need + "）";
-                }
-            } else {
-                if (UserSyncData.getJSONObject("inventory").getIntValue(id) < need) {
-                    return "材料不足: " + id + " 需要 " + need;
-                }
-            }
-        }
-        for (int i = 0; i < cost.size(); i++) {
-            JSONObject item = cost.getJSONObject(i);
-            String id = item.getString("id");
-            int need = item.getIntValue("count");
-            String type = item.getString("type");
-            if ("GOLD".equals(type) || "4001".equals(id)) {
-                int left = UserSyncData.getJSONObject("status").getIntValue("gold") - need;
-                UserSyncData.getJSONObject("status").put("gold", left);
-                statDelta.put("gold", left);
-            } else {
-                int left = UserSyncData.getJSONObject("inventory").getIntValue(id) - need;
-                UserSyncData.getJSONObject("inventory").put(id, left);
-                invDelta.put(id, left);
-            }
-        }
-        return null;
+        Account account = accounts.get(0);
+        JSONObject user = JSONObject.parseObject(account.getUser());
+        JSONObject result = GrowthRules.equipment(user, body, ArknightsApplication.uniequipTable, action);
+        if (result.getIntValue("result") != 0) return result;
+        return UserSnapshot.trySave(account, user) ? result : UserSnapshot.conflict();
     }
 
     @PostMapping(

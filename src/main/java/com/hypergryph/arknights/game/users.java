@@ -519,6 +519,11 @@ public class users {
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject modified = new JSONObject();
             modified.put("checkIn", changedSignIn);
+            JSONObject apDelta = com.hypergryph.arknights.core.work.processArray
+                    .grantedApSupplies(userData, subscriptionRewards);
+            if (!apDelta.isEmpty()) {
+                modified.put("consumable", apDelta);
+            }
             if (!subInventoryDelta.isEmpty()) {
                 modified.put("inventory", subInventoryDelta);
             }

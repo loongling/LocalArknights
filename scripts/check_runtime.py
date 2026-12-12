@@ -10,7 +10,7 @@ MANIFEST = ROOT / "scripts" / "runtime-files.sha256"
 STARTUP = ROOT / "src/main/java/com/hypergryph/arknights/ArknightsApplication.java"
 FEATURES = {
     "data/excel/activity_table.json", "data/excel/gacha_table.json",
-    "data/excel/mission_table.json", "data/shop/templateShop.json",
+    "data/excel/gamedata_const.json", "data/excel/mission_table.json", "data/shop/templateShop.json",
 }
 
 
