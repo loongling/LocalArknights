@@ -29,7 +29,13 @@
         "extra": "useSSL=false&useUnicode=true&characterEncoding=utf-8&autoReconnect=true&allowMultiQueries=true&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai"
     },
     "char": {
-        "disableEquipUlk": true
+        "disableEquipUlk": false
+    },
+    "gacha": {
+        "doubleUpCnt1": 150,
+        "doubleUpCnt2": 300,
+        "singleUpCnt": 150,
+        "force6StarPercent": null
     },
     "yostar": {
         "mailer": {

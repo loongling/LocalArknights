@@ -1586,12 +1586,62 @@ public class gacha {
     }
 
 
-    /** 标准选调定向保底阈值：150 抽 */
+    /** 默认阈值；实际以 config.json 的 gacha 节点为准 */
     static final int SINGLE_UP_PITY = 150;
+    static final int DOUBLE_UP_FIRST = 150;
+    static final int DOUBLE_UP_SECOND = 300;
+
+    /** 读 config.json → gacha.singleUpCnt（缺省 150） */
+    static int singleUpPity() {
+        return configGachaInt("singleUpCnt", SINGLE_UP_PITY);
+    }
+
+    /** 读 config.json → gacha.doubleUpCnt1（缺省 150） */
+    static int doubleUpFirst() {
+        return configGachaInt("doubleUpCnt1", DOUBLE_UP_FIRST);
+    }
+
+    /** 读 config.json → gacha.doubleUpCnt2（缺省 300） */
+    static int doubleUpSecond() {
+        return configGachaInt("doubleUpCnt2", DOUBLE_UP_SECOND);
+    }
+
+    /** 读 config.json → gacha.force6StarPercent；null 表示不固定 */
+    static Double configForce6StarPercent() {
+        try {
+            JSONObject cfg = ArknightsApplication.serverConfig;
+            JSONObject g = cfg == null ? null : cfg.getJSONObject("gacha");
+            Object v = g == null ? null : g.get("force6StarPercent");
+            if (v == null) {
+                return null;
+            }
+            double d = Double.parseDouble(String.valueOf(v));
+            if (d <= 0 || d > 100) {
+                return null;
+            }
+            return d;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static int configGachaInt(String key, int fallback) {
+        try {
+            JSONObject cfg = ArknightsApplication.serverConfig;
+            JSONObject g = cfg == null ? null : cfg.getJSONObject("gacha");
+            if (g == null || g.get(key) == null) {
+                return fallback;
+            }
+            int v = g.getIntValue(key);
+            return v > 0 ? v : fallback;
+        } catch (Exception e) {
+            return fallback;
+        }
+    }
 
     /** 是否该强制出当期 UP 六星（计数达到 150） */
     static boolean shouldForceUpSixStar(int counter) {
-        return counter >= SINGLE_UP_PITY;
+        return counter >= singleUpPity();
     }
 
     /** 该干员是否是指定稀有度的当期 UP */
@@ -1730,7 +1780,12 @@ public class gacha {
             baseBp[rarityRank] += (int) Math.round(charInfo.getDoubleValue("totalPercent") * 10000);
         }
         // 软保底：6★ 抬到 200 + bonus(pp*100)
-        int sixBp = baseBp[5] + sixStarPityBonus(gachaCount) * 100;
+        // config.json → gacha.force6StarPercent 设了值就固定六星率，
+        // 不受软保底/权重影响（百分比 → bp）
+        Double forcedSix = configForce6StarPercent();
+        int sixBp = forcedSix != null
+                ? (int) Math.round(forcedSix * 100.0)
+                : baseBp[5] + sixStarPityBonus(gachaCount) * 100;
         int[] bp = compressTo10000(sixBp, baseBp[4], baseBp[3], baseBp[2]);
 
         List<JSONObject> randomRankList = new ArrayList<>();
@@ -1818,10 +1873,30 @@ public class gacha {
                     }
                 }
                 if (forceUpSixStar && selectedRank.getIntValue("rarityRank") == 5 && !upList.isEmpty()) {
-                    // 150 抽定向保底：该次 6★ 必为当期 UP
+                    // 单 UP 池 150 抽定向保底：该次 6★ 必为当期 UP
                     charId = upList.get(new Random().nextInt(upList.size()));
                     ArknightsApplication.LOGGER.info("[gacha] 150 抽定向保底触发 → 强制 UP 6★ {}", charId);
                     markSingleEnsureUsed(userData, poolId);
+                } else if (selectedRank.getIntValue("rarityRank") == 5
+                        && isDoublePool(poolId) && !upList.isEmpty()) {
+                    // 双 UP / 中坚双 UP：150 抽定向第一名、300 抽定向第二名，
+                    // 「只作用于随后抽到的六星」——不额外送抽，只改这次 6★ 是谁
+                    JSONObject dnode = doubleNodeOf(userData, poolId);
+                    int show = dnode.getIntValue("showCnt");
+                    int state = dnode.getIntValue("hitCharState");
+                    String forced = null;
+                    if (state == 0 && show >= doubleUpFirst()) {
+                        forced = upList.get(0);
+                        ArknightsApplication.LOGGER.info("[gacha] 双UP {} 抽定向(第一次) → 强制 {}",
+                                show, forced);
+                    } else if (state == 1 && show >= doubleUpSecond() && upList.size() >= 2) {
+                        forced = upList.get(1);
+                        ArknightsApplication.LOGGER.info("[gacha] 双UP {} 抽定向(第二次) → 强制 {}",
+                                show, forced);
+                    }
+                    charId = forced != null ? forced
+                            : pickCharWithinRarity(upList, others, upInfo.getDoubleValue("percent"),
+                                    new Random());
                 } else {
                     charId = pickCharWithinRarity(upList, others, upInfo.getDoubleValue("percent"),
                             new Random());

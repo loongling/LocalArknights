@@ -133,6 +133,14 @@ public class templateShop {
             return error("超出限购数量: " + goodId + "（已买 " + bought + " / 限 " + avail + "）");
         }
 
+        // ── 前置组校验（templateShop.<shop>.shopGroup.<group>.preGroup）──
+        // 前置组必须已售罄（组内每件商品都买满 availCount）才允许购买本组商品
+        String preGroup = preGroupOf(shop, goodId);
+        if (preGroup != null && !preGroupSoldOut(shop, tshopNode, preGroup)) {
+            LOGGER.info("[templateShop] 拒绝 {}：前置组 {} 未售罄", goodId, preGroup);
+            return error("前置组未售罄，暂不可购买: " + preGroup);
+        }
+
         // ── 扣货币 ──
         String[] actRef = null;
         JSONObject actState = null;
@@ -214,6 +222,53 @@ public class templateShop {
     }
 
     // ───────────────────────── 辅助 ─────────────────────────
+
+    /** 商品所属 group 的 preGroup（没有则 null） */
+    private static String preGroupOf(JSONObject shop, String goodId) {
+        JSONObject groups = shop == null ? null : shop.getJSONObject("shopGroup");
+        if (groups == null || goodId == null) {
+            return null;
+        }
+        for (String gid : groups.keySet()) {
+            JSONObject g = groups.getJSONObject(gid);
+            if (g == null) {
+                continue;
+            }
+            JSONObject goods = g.getJSONObject("shopGood");
+            if (goods != null && goods.containsKey(goodId)) {
+                String pre = g.getString("preGroup");
+                return pre == null || pre.isEmpty() ? null : pre;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 前置组是否已售罄：组内每件非进度商品都已买满 {@code availCount}。
+     * {@code availCount < 0} 表示无限量，永远不算售罄。
+     */
+    private static boolean preGroupSoldOut(JSONObject shop, JSONObject tshopNode, String groupId) {
+        JSONObject groups = shop == null ? null : shop.getJSONObject("shopGroup");
+        JSONObject g = groups == null ? null : groups.getJSONObject(groupId);
+        JSONObject goods = g == null ? null : g.getJSONObject("shopGood");
+        if (goods == null || goods.isEmpty()) {
+            return false;
+        }
+        for (String gid : goods.keySet()) {
+            JSONObject it = goods.getJSONObject(gid);
+            if (it == null || "PROGRESS".equals(it.getString("goodType"))) {
+                continue;
+            }
+            int availCount = it.getIntValue("availCount");
+            if (availCount < 0) {
+                return false;
+            }
+            if (purchasedCount(tshopNode, gid) < availCount) {
+                return false;
+            }
+        }
+        return true;
+    }
 
     private static JSONObject error(String msg) {
         JSONObject bad = new JSONObject(true);

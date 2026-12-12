@@ -60,6 +60,12 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 "char": {
 "disableEquipUlk": false //无条件解锁所有组件(只是不用完成任务)注意此操作不可逆
 },
+"gacha": {
+"doubleUpCnt1": 150, //单UP池保底
+"doubleUpCnt2": 300, //双UP池保底1
+"singleUpCnt": 150, //双UP池保底2
+"force6StarPercent": null //强制出6星概率(不受任何东西影响)
+},
 "yostar": {
 "mailer": {
 "enable": //是否启用国际版邮件发送
