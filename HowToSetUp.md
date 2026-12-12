@@ -1,5 +1,8 @@
 # 操作指南
 
+> 新版请先阅读 [构建和运行目录说明](./BUILD.md)。下方保留原安装笔记；本地部署请使用独立的测试库与仅限本机的受限用户，不要照搬旧例中允许任意 IP、广泛授予权限或对公网开放数据库端口的操作。
+
+
 ## 第一步：准备MySQL
 1. 首先部署好MySQL数据库(8.0及以上版本)这里以Ubuntu 24.04 LTS为例，链接至您的服务器，执行`sudo apt update`，然后执行`wget https://dev.mysql.com/get/mysql-apt-config_0.8.32-1_all.deb`
 ```bash
@@ -85,5 +88,5 @@ sudo ufw allow 3306/tcp
 
 ## 最后启动服务端
 ```bash
-java -jar hypergryph-1.9.3.jar
+java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.7-beta.jar
 ```

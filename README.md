@@ -1,4 +1,8 @@
 # ArknightsServer
+
+> **0.6.2.7-beta** · [编译、回归、运行目录检查和源码打包](./BUILD.md) · [更新记录](./Update.md)
+> 下方为原项目说明和兼容性记录，不代表本次已做客户端实测。源码包不包含运行数据和旧 JAR。
+
 这是一个明日方舟本地服务端,对应的客户端是CN 2.8.01 Windows|CN 2.8.01 Android|Global 37.7.41 Android,该服务端理论上支持多人游戏.本仓库不提供将数据代理到本地的方法,请自行解决 
 
 # 本仓库使用AGPL v3.0 开源协议
@@ -25,7 +29,7 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 |  CN 2.7.91 | Support 支持|
 
 ## 如何在外部修改密码和注册？
-双击项目根目录的 `login.html` 在网页里完成
+原网页源码在 `LocalArknights_rootlocation/login.html`。
 
 # 更新日志
 请阅读[更新日志](./Update.md)
@@ -98,10 +102,10 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 请使用java17以上(JDK25以下)的java版本在CMD或Powershell中运行,MySQL(8.0以上)请自行准备,不要忘记改config.json中的设置
 
 1、首先运行 `chcp 65001`  
-2、在项目根目录运行`hypergryph-0.5.0.0 Alpha.jar`
+2、按 [构建说明](./BUILD.md) 把新 JAR 放进已配置的运行目录后，从该目录运行：
 ```bash
 chcp 65001
-java -jar "hypergryph-0.5.0.0 Alpha.jar"
+java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.7-beta.jar
 ```
 
 ## 已知问题

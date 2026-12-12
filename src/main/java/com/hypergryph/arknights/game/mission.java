@@ -19,6 +19,18 @@ public class mission {
     public mission() {
     }
 
+    // 活动任务有期次、领奖窗口与独立钱包，只能在 /activity 下结算。
+    static boolean ordinaryMission(JSONObject definition) {
+        return definition != null && !"ACTIVITY".equals(definition.getString("type"));
+    }
+
+    private static JSONObject activityOnly() {
+        JSONObject result = new JSONObject(true);
+        result.put("result", 1);
+        result.put("error", "请在对应活动内领取活动奖励");
+        return result;
+    }
+
 
 
     @PostMapping(value = {"/**"}, produces = {"application/json;charset=UTF-8"})
@@ -64,16 +76,19 @@ public class mission {
             return err;
         }
 
-        JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-        // 每日/每周任务到期先重置（避免客户端停在旧任务上）
-        if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
-            userDao.setUserData(uid, UserSyncData);
-        }
-
         if (MissionHelper.entry(missionId) == null) {
             result.put("result", 1);
             result.put("error", "unknown mission: " + missionId);
             return result;
+        }
+
+        if (!ordinaryMission(MissionHelper.entry(missionId))) {
+            return activityOnly();
+        }
+        JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
+        // 每日/每周任务到期先重置（避免客户端停在旧任务上）
+        if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
+            userDao.setUserData(uid, UserSyncData);
         }
 
         JSONArray items = MissionHelper.grantRewards(UserSyncData, missionId);
@@ -156,6 +171,9 @@ public class mission {
             result.put("error", "未知任务组: " + groupId);
             return result;
         }
+        if (!ordinaryMission(MissionHelper.groupNode(groupId))) {
+            return activityOnly();
+        }
         if (MissionHelper.groupClaimState(UserSyncData, groupId) != 0) {
             result.put("result", 1);
             result.put("error", "该阶段奖励已领取");
@@ -232,7 +250,7 @@ public class mission {
         int claimed = 0;
         for (int i = 0; i < groupIds.size(); i++) {
             String groupId = groupIds.getString(i);
-            if (groupId == null || MissionHelper.groupNode(groupId) == null) {
+            if (groupId == null || !ordinaryMission(MissionHelper.groupNode(groupId))) {
                 continue;
             }
             if (MissionHelper.groupClaimState(UserSyncData, groupId) != 0) {
@@ -333,7 +351,7 @@ public class mission {
             boolean touchedDailyOrWeekly = false;
             for (int i = 0; i < ids.size(); i++) {
                 String missionId = ids.getString(i);
-                if (missionId == null || MissionHelper.entry(missionId) == null) {
+                if (missionId == null || !ordinaryMission(MissionHelper.entry(missionId))) {
                     ArknightsApplication.LOGGER.warn("[confirmMissionList] 未知任务 {}", missionId);
                     continue;
                 }
@@ -434,6 +452,9 @@ public class mission {
             return result;
         }
 
+        if ("ACTIVITY".equals(type)) {
+            return activityOnly();
+        }
         Long uid = ((Account) Accounts.get(0)).getUid();
         JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
         // 每日/每周任务到期先重置（避免客户端停在旧任务上）
@@ -489,6 +510,9 @@ public class mission {
             }
 
             for (String id : claimable) {
+                if (!ordinaryMission(MissionHelper.entry(id))) {
+                    continue;
+                }
                 JSONArray items = MissionHelper.grantRewards(UserSyncData, id);
                 for (int i = 0; i < items.size(); i++) {
                     allItems.add(items.getJSONObject(i));

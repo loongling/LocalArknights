@@ -40,3 +40,11 @@ _bili_cap/
 _bili_capture/
 *.har
 *.mflow
+
+### Local runtime output (existing tracked history is unchanged) ###
+logs/
+*.log
+*.log.gz
+*.err
+*.local.json
+/scripts/__pycache__/

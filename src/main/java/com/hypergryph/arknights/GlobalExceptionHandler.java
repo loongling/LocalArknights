@@ -48,13 +48,15 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(NoHandlerFoundException.class)
     public Object handleNotFound(HttpServletRequest request, HttpServletResponse response, NoHandlerFoundException ex) {
         String uri = request.getRequestURI();
-        String clientIp = ArknightsApplication.getIpAddr(request);
-        if (TELEMETRY_PATHS.stream().anyMatch(uri::startsWith)) {
+        if (TELEMETRY_PATHS.stream().anyMatch(p -> uri.equals(p) || uri.startsWith(p + "/"))) {
+            response.setHeader("X-Arknights-Fallback", "empty-object");
             response.setStatus(HttpStatus.OK.value());
             return new JSONObject(true);
         }
         if (isGameApi(uri)) {
-            LOGGER.warn("[/" + clientIp + "] 未实现的游戏接口(返回空增量): " + request.getMethod() + " " + uri);
+            // Preserve the legacy body; diagnostics can distinguish it from a registered handler.
+            response.setHeader("X-Arknights-Fallback", "empty-delta");
+            LOGGER.warn("未实现的游戏接口，返回兼容空增量: {}", request.getMethod());
             response.setStatus(HttpStatus.OK.value());
             JSONObject result = new JSONObject(true);
             result.put("result", 0);
@@ -64,7 +66,7 @@ public class GlobalExceptionHandler {
             result.put("playerDataDelta", delta);
             return result;
         }
-        LOGGER.warn("[/" + clientIp + "] 404 未匹配路由: " + request.getMethod() + " " + uri);
+        LOGGER.warn("404 未匹配路由: {}", request.getMethod());
         response.setStatus(HttpStatus.NOT_FOUND.value());
         JSONObject result = new JSONObject(true);
         result.put("statusCode", 404);
@@ -75,13 +77,15 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public JSONObject handleAny(HttpServletRequest request, HttpServletResponse response, Exception ex) {
-        String clientIp = ArknightsApplication.getIpAddr(request);
-        LOGGER.error("[/" + clientIp + "] 处理 " + request.getRequestURI() + " 时异常: " + ex.getMessage(), ex);
+        // A JDBC or parser error may contain credentials or fragments of an account save.
+        StackTraceElement[] frames = ex.getStackTrace();
+        LOGGER.error("请求处理失败: {} at {}", ex.getClass().getSimpleName(),
+                frames.length == 0 ? "unknown" : frames[0]);
         response.setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
         JSONObject result = new JSONObject(true);
         result.put("statusCode", 500);
         result.put("error", "Internal Server Error");
-        result.put("message", ex.getMessage() == null ? "unknown" : ex.getMessage());
+        result.put("message", "Internal Server Error");
         return result;
     }
 

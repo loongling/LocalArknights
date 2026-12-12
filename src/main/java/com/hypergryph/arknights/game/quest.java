@@ -5,6 +5,8 @@ import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
 import com.hypergryph.arknights.core.dao.userDao;
+import com.hypergryph.arknights.core.dao.UserSnapshot;
+import com.hypergryph.arknights.core.function.ActivityLedger;
 import com.hypergryph.arknights.core.decrypt.Utils;
 import com.hypergryph.arknights.core.function.MissionHelper;
 import com.hypergryph.arknights.core.pojo.Account;
@@ -30,187 +32,75 @@ public class quest {
     public quest() {
     }
 
-    private static final java.util.concurrent.ConcurrentHashMap<String, String> BATTLE_STAGE =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    /** 本次战斗是否用了助战（uid → true），battleStart 写、battleFinish 读 */
-    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> ASSIST_BATTLES =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    /** 本次战斗是否用代理指挥（uid → true），battleStart 写、battleFinish 读 */
-    private static final java.util.concurrent.ConcurrentHashMap<Long, Boolean> REPLAY_BATTLES =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final java.util.concurrent.ConcurrentHashMap<String, Long> BATTLE_CREATED =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long BATTLE_ID_TTL_SECONDS = 6 * 3600L;
-
-    /*private static String registerBattle(String stageId) {
-        long now = System.currentTimeMillis() / 1000L;
-        for (java.util.Iterator<java.util.Map.Entry<String, Long>> it = BATTLE_CREATED.entrySet().iterator(); it.hasNext(); ) {
-            java.util.Map.Entry<String, Long> entry = it.next();
-            if (now - entry.getValue() > BATTLE_ID_TTL_SECONDS) {
-                BATTLE_STAGE.remove(entry.getKey());
-                it.remove();
-            }
-        }
-        String battleId = java.util.UUID.randomUUID().toString();
-        BATTLE_STAGE.put(battleId, stageId);
-        BATTLE_CREATED.put(battleId, now);
-        return battleId;
+    private static JSONObject rejected(String reason) {
+        JSONObject result = new JSONObject(true);
+        result.put("result", 1);
+        result.put("error", reason);
+        return result;
     }
-
-    private static String resolveBattleStage(String battleId) {
-        if (battleId == null) {
-            return null;
-        }
-        String stageId = BATTLE_STAGE.remove(battleId);
-        BATTLE_CREATED.remove(battleId);
-        return stageId != null ? stageId : battleId;
-    }
-    */ //模拟官服的stageId加密术
 
     @PostMapping(
             value = {"/battleStart"},
             produces = {"application/json;charset=UTF-8"}
     )
     public JSONObject BattleStart(@RequestHeader(value = "secret", required = false)String secret, @RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
-        ArknightsApplication.LOGGER.info("Received JSON: " + JsonBody.toJSONString());
-        String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /quest/battleStart");
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
-            JSONObject result = new JSONObject(true);
-            result.put("statusCode", 400);
-            result.put("error", "Bad Request");
-            result.put("message", "server is close");
-            return result;
-        } else {
+            return rejected("server is close");
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            JSONObject error = rejected("无法查询到此账户");
+            error.put("result", 2);
+            return error;
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(403);
+            return rejected("账户不可用");
+        }
+        JSONObject user = JSONObject.parseObject(account.getUser());
+        try {
             String stageId = JsonBody.getString("stageId");
-            int isReplay = JsonBody.getIntValue("isReplay");
-            int startTs = JsonBody.getIntValue("startTs");
-            int usePracticeTicket = JsonBody.getIntValue("usePracticeTicket");
-            List<Account> Accounts = userDao.queryAccountBySecret(secret);
-            if (Accounts.size() != 1) {
-                JSONObject result = new JSONObject(true);
-                result.put("result", 2);
-                result.put("error", "无法查询到此账户");
-                return result;
-            } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
-                JSONObject UserSyncData;
-                if (((Account)Accounts.get(0)).getBan() == 1L) {
-                    response.setStatus(500);
-                    UserSyncData = new JSONObject(true);
-                    UserSyncData.put("statusCode", 403);
-                    UserSyncData.put("error", "Bad Request");
-                    UserSyncData.put("message", "error");
-                    return UserSyncData;
-                } else {
-                    UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                    // 助战：客户端在 battleStart 里带 assistFriend（含助战干员信息）。
-                    // 记一下这场用了助战，battleFinish 里推进「使用助战通关」任务。
-                    // 代理指挥：isReplay=1 表示这局是代理作战，battleFinish 里推进 StageWithReplay
-                    if (isReplay == 1) {
-                        REPLAY_BATTLES.put(uid, Boolean.TRUE);
-                    } else {
-                        REPLAY_BATTLES.remove(uid);
-                    }
-                    if (JsonBody.getJSONObject("assistFriend") != null) {
-                        ASSIST_BATTLES.put(uid, Boolean.TRUE);
-                        ArknightsApplication.LOGGER.info("[quest] uid={} 本场使用助战: {}", uid,
-                                JsonBody.getJSONObject("assistFriend").getString("nickName"));
-                    } else {
-                        ASSIST_BATTLES.remove(uid);
-                    }
-                    JSONObject stage_table = stageTable.getJSONObject(stageId);
-                    JSONObject result;
-            if (!UserSyncData.getJSONObject("dungeon").getJSONObject("stages").containsKey(stageId)) {
-                // 未解锁：存档里没有这个关卡的记录就直接拒绝。
-                // 以前这里会自动建档，导致任何请求都能把后面的关卡塞进存档（提前开放）
-                ArknightsApplication.LOGGER.warn("[battleStart] uid={} 尝试打未解锁关卡 {}，已拒绝", uid, stageId);
-                result = new JSONObject(true);
-                result.put("result", 1);
-                result.put("error", "关卡未解锁: " + stageId);
-                return result;
+            if (!QuestProgression.forSave(user, null, null).canStart(stageId)) {
+                return rejected("关卡未解锁或不在开放时间");
             }
-
-                    if (usePracticeTicket == 1) {
-                        int ticket = UserSyncData.getJSONObject("status").getIntValue("practiceTicket");
-                        if (ticket <= 0) {
-                            result = new JSONObject(true);
-                            result.put("result", 1);
-                            result.put("error", "演习券不足");
-                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 演习券不足（{}），拒绝开战 {}", uid, ticket, stageId);
-                            return result;
-                        }
-                        UserSyncData.getJSONObject("status").put("practiceTicket", ticket - 1);
-                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 1);
-                    } else {
-                        // 上次演习中途强退会残留 practiceTimes=1，非演习开战必须清掉，
-                        // 否则通关会被误判进演习模式（白扣理智、0 奖励）
-                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 0);
-                    }
-                    UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("startTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("startTimes") + 1);
-
-                    JSONObject apStatus = UserSyncData.getJSONObject("status");
-                    int apCostNow = Math.max(0, stage_table.getIntValue("apCost"));
-                    boolean apProtect = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
-                            .getJSONObject(stageId).getIntValue("noCostCnt") == 1;
-                    if (usePracticeTicket != 1 && !apProtect && apCostNow > 0) {
-                        // 先结算自然恢复（保留余数），再判断理智是否足够
-                        settleNaturalAp(apStatus, ArknightsApplication.getTimestamp());
-                        if (apStatus.getIntValue("ap") < apCostNow) {
-                            result = new JSONObject(true);
-                            result.put("result", 1);
-                            result.put("error", "理智不足");
-                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 理智不足（{}/{}），拒绝开战 {}",
-                                    uid, apStatus.getIntValue("ap"), apCostNow, stageId);
-                            return result;
-                        }
-                        int apLeft = apStatus.getIntValue("ap") - apCostNow;
-                        apStatus.put("ap", Math.max(0, apLeft));
-                        com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "CostAp", apCostNow);
-                        ArknightsApplication.LOGGER.info("[battleStart] 扣理智 {} → {}（关卡 {} 消耗 {}）",
-                                apLeft + apCostNow, Math.max(0, apLeft), stageId, apCostNow);
-                    }
-                    userDao.setUserData(uid, UserSyncData);
-                    result = new JSONObject(true);
-                    JSONObject playerDataDelta = new JSONObject(true);
-                    JSONObject modified = new JSONObject(true);
-                    JSONObject dungeon = new JSONObject(true);
-                    JSONObject stages = new JSONObject(true);
-                    stages.put(stageId, UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId));
-                    dungeon.put("stages", stages);
-                    modified.put("dungeon", dungeon);
-                    modified.put("status", UserSyncData.getJSONObject("status"));
-                    playerDataDelta.put("deleted", new JSONObject(true));
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    result.put("result", 0);
-                    result.put("battleId", /*registerBattle(stageId)*/ stageId);
-                    result.put("isApProtect", 0);
-                    result.put("apFailReturn", stage_table.getIntValue("apFailReturn"));
-                    // 官服抓包（2026-10-28 /quest/battleStart）响应固定带这两个字段
-                    result.put("inApProtectPeriod", false);
-                    result.put("notifyPowerScoreNotEnoughIfFailed", false);
-                    if (UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("noCostCnt") == 1) {
-                        result.put("isApProtect", 1);
-                        result.put("apFailReturn", stage_table.getIntValue("apCost"));
-                    }
-
-                    if (stage_table.getIntValue("apCost") == 0) {
-                        result.put("isApProtect", 0);
-                        result.put("apFailReturn", 0);
-                    }
-
-                    if (usePracticeTicket == 1) {
-                        result.put("isApProtect", 0);
-                        result.put("apFailReturn", 0);
-                    }
-
-                    return result;
-                }
+            JSONObject cfg = stageTable.getJSONObject(stageId);
+            String before = MissionHelper.snapshotMission(user);
+            QuestBattle.Start start = QuestBattle.begin(user, cfg, JsonBody, ArknightsApplication.getTimestamp());
+            JSONObject pending = start.battle();
+            JSONObject modified = new JSONObject(true);
+            JSONObject dungeon = new JSONObject(true);
+            JSONObject stages = new JSONObject(true);
+            JSONObject records = user.getJSONObject("dungeon").getJSONObject("stages");
+            stages.put(stageId, records.getJSONObject(stageId));
+            if (start.abandonedStage() != null) {
+                stages.put(start.abandonedStage(), records.getJSONObject(start.abandonedStage()));
             }
+            if (start.abandonedCost() > 0) {
+                MissionHelper.addProgress(user, "CostAp", start.abandonedCost());
+                MissionHelper.syncAndPutDelta(user, modified, before);
+            }
+            dungeon.put("stages", stages);
+            modified.put("dungeon", dungeon);
+            modified.put("status", user.getJSONObject("status"));
+            JSONObject delta = new JSONObject(true);
+            delta.put("deleted", new JSONObject(true));
+            delta.put("modified", modified);
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", delta);
+            result.put("result", 0);
+            result.put("battleId", pending.getString("battleId"));
+            result.put("isApProtect", pending.getBooleanValue("protected") ? 1 : 0);
+            result.put("apFailReturn", pending.getIntValue("refund"));
+            result.put("inApProtectPeriod", false);
+            result.put("notifyPowerScoreNotEnoughIfFailed", false);
+            return (start.resumed() || UserSnapshot.trySave(account, user)) ? result : UserSnapshot.conflict();
+        } catch (QuestBattle.Rejected e) {
+            return rejected(e.getMessage());
         }
     }
+
     @PostMapping(
             value = {"/battleFinish"},
             produces = {"application/json;charset=UTF-8"}
@@ -219,10 +109,8 @@ public class quest {
         // 1. 初始化与基础验证
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] /quest/battleFinish");
-        ArknightsApplication.LOGGER.info("battleData:" + JsonBody);
 
         JSONObject result = new JSONObject(true);
-        JSONArray firstReward = new JSONArray();
 
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
@@ -254,8 +142,6 @@ public class quest {
 
         // 3. 获取用户数据
         JSONObject UserSyncData = JSON.parseObject(account.getUser());
-        // 任务状态快照：结算末尾统一重算并把它与操作后状态比对，决定是否下发增量
-        String missionSnap = MissionHelper.snapshotMission(UserSyncData);
         JSONObject BattleData = null;
         try {
             BattleData = Utils.BattleData_decrypt(JsonBody.getString("data"),
@@ -274,91 +160,60 @@ public class quest {
             return result;
         }
 
-        String battleId = BattleData.getString("battleId");
-        String stageId = /*resolveBattleStage(battleId);*/ battleId;
-        JSONObject stage_table = stageId == null ? null : stageTable.getJSONObject(stageId);
-        if (stage_table == null) {
-            ArknightsApplication.LOGGER.warn("[battleFinish] 找不到战斗记录 battleId={}（stageId={}）", battleId, stageId);
-            result.put("result", 1);
-            result.put("error", "找不到这次战斗的记录: battleId=" + battleId);
-            return result;
+        try {
+            JSONObject settled = settleBattle(UserSyncData, BattleData, ArknightsApplication.getTimestamp());
+            return UserSnapshot.trySave(account, UserSyncData) ? settled : UserSnapshot.conflict();
+        } catch (QuestBattle.Rejected e) {
+            return rejected(e.getMessage());
+        }
+    }
+
+    /** Called with a detached snapshot. No intermediate writes, including on failure/practice. */
+    JSONObject settleBattle(JSONObject UserSyncData, JSONObject BattleData, long now) {
+        String missionSnap = MissionHelper.snapshotMission(UserSyncData);
+        JSONObject result = new JSONObject(true);
+        JSONArray firstReward = new JSONArray();
+        JSONObject settings = ArknightsApplication.serverConfig.getJSONObject("battle");
+        int inputState = BattleData.getIntValue("completeState");
+        if (settings.getBooleanValue("debug")) {
+            inputState = 3;
+        }
+        QuestBattle.Finish finished = QuestBattle.finish(
+                UserSyncData, BattleData.getString("battleId"), inputState, now);
+        String stageId = finished.stageId();
+        JSONObject stage_table = stageTable.getJSONObject(stageId);
+        if (stage_table == null) throw new QuestBattle.Rejected("关卡配置不存在");
+        if (finished.practice()) {
+            return handlePracticeMode(UserSyncData, stageId);
+        }
+        if (finished.spent() > 0) {
+            MissionHelper.addProgress(UserSyncData, "CostAp", finished.spent());
+        }
+        int completeState = finished.stars();
+        if (completeState == 1) {
+            JSONObject failure = handleBattleFailure(UserSyncData, finished.refunded());
+            if (finished.spent() > 0) {
+                MissionHelper.syncAndPutDelta(UserSyncData,
+                        failure.getJSONObject("playerDataDelta").getJSONObject("modified"), missionSnap);
+            }
+            return failure;
         }
 
-        // 4. 获取关卡解锁信息
-        JSONObject stageClear = new JSONObject();
-        if (ArknightsApplication.mainStage.containsKey(stageId)) {
-            stageClear = ArknightsApplication.mainStage.getJSONObject(stageId);
-        } else {
-            stageClear.put("next", (Object)null);
-            stageClear.put("star", (Object)null);
-            stageClear.put("sub", (Object)null);
-            stageClear.put("hard", (Object)null);
-        }
-
-        // 5. 处理练习模式
-        // 活动关卡（act55side_01 等）首次打时 dungeon.stages 里还没有这条记录，先补一条空记录
-        JSONObject dungeonStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-        if (dungeonStages.getJSONObject(stageId) == null) {
-            JSONObject freshStage = new JSONObject(true);
-            freshStage.put("hasBattleReplay", 0);
-            freshStage.put("noCostCnt", 0);
-            freshStage.put("practiceTimes", 0);
-            freshStage.put("completeTimes", 0);
-            freshStage.put("state", 0);
-            freshStage.put("stageId", stageId);
-            freshStage.put("startTimes", 0);
-            dungeonStages.put(stageId, freshStage);
-            ArknightsApplication.LOGGER.info("[battleFinish] 补建关卡记录 " + stageId);
-        }
-        if (dungeonStages.getJSONObject(stageId).getIntValue("practiceTimes") == 1) {
-            return handlePracticeMode(UserSyncData, uid, stageId);
-        }
-
-        // 6. 处理正常战斗
         JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
         JSONObject troop = new JSONObject(true);
-
-        int DropRate = ArknightsApplication.serverConfig.getJSONObject("battle").getIntValue("dropRate");
-        int completeState = BattleData.getIntValue("completeState");
-
-        if (ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug")) {
-            completeState = 3;
-        }
-
-        int apCost = stage_table.getIntValue("apCost");
-        int expGain = stage_table.getIntValue("expGain");
-        int goldGain = stage_table.getIntValue("goldGain");
-
-        // 7. 处理AP消耗
-        // 理智已经在 /quest/battleStart 扣过了，这里只做回体力的时间结算，apCost 传 0 避免双扣
-        handleApConsumption(UserSyncData, 0, completeState, stage_table);
-
-        // 8. 战斗失败处理
-        if (completeState == 1) {
-            return handleBattleFailure(UserSyncData, uid, stage_table, stageId, firstReward);
-        }
-
-        // 9. 战斗成功处理
-        updateStageState(UserSyncData, stageId, completeState);
-
-        int missionCompleteTimes = UserSyncData.getJSONObject("dungeon")
-                .getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1;
-        JSONArray touchedMissions = MissionHelper.onStageCleared(UserSyncData, stageId, missionCompleteTimes);
+        int DropRate = settings.getIntValue("dropRate");
+        JSONArray touchedMissions = MissionHelper.onStageCleared(UserSyncData,
+                stageId, finished.completeTimes(), completeState, false, finished.replay());
         // 每日/周任务：通关次数、击杀数（事件驱动）
         MissionHelper.addProgress(UserSyncData, "CompleteStageAnyType", 1);
         // StageWithEnemyKill = 击败敌方领袖(boss)，用 stage_table.bossMark 判定，不是「有击杀就算」
-        JSONObject stageCfgForMission = stageTable.getJSONObject(stageId);
-        if (stageCfgForMission != null && stageCfgForMission.getBooleanValue("bossMark")
+        if (stage_table.getBooleanValue("bossMark")
                 && BattleData.getIntValue("killCnt") > 0) {
             MissionHelper.addProgress(UserSyncData, "StageWithEnemyKill", 1);
         }
         MissionHelper.addProgress(UserSyncData, "EnemyKillInAnyStage", BattleData.getIntValue("killCnt"));
-        if (Boolean.TRUE.equals(ASSIST_BATTLES.remove(uid))) {
+        if (finished.assist()) {
             MissionHelper.addProgress(UserSyncData, "StageWithAssistChar", 1);
-        }
-        // 代理指挥通关（guide_16「使用代理指挥完成任意关卡1次」）
-        if (Boolean.TRUE.equals(REPLAY_BATTLES.remove(uid))) {
-            MissionHelper.addProgress(UserSyncData, "StageWithReplay", 1);
         }
         // 新服开启活动 V3：打完一局立刻重算见习任务进度（不用等重进主界面）
         MissionHelper.refreshGuideV3(UserSyncData);
@@ -369,18 +224,15 @@ public class quest {
         // 10. 首次通关奖励
         // ONCE（首通）与 COMPLETE（首次三星源石）必须解耦：
         // 首次只 2 星 → 只发 ONCE；之后补打 3 星 → 只发 COMPLETE
-        boolean FirstClear = checkFirstClear(UserSyncData, stageId);
-        JSONObject stageRecord = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
-                .getJSONObject(stageId);
-        int prevState = stageRecord == null ? 0 : stageRecord.getIntValue("completeState");
-        boolean firstThreeStar = prevState < 3 && completeState >= 3;
+        boolean FirstClear = finished.firstClear();
+        boolean firstThreeStar = finished.firstThreeStar();
         JSONObject recruit = new JSONObject();
         JSONObject charGet = null;
         if (FirstClear) {
             charGet = handleFirstClearRewards(UserSyncData, stageId, chars, troop, firstReward,
                     firstThreeStar);
             if (stageId.equals("main_00-02") ) {
-                recruit = handleNormalGachaUnlock(UserSyncData, uid);
+                recruit = handleNormalGachaUnlock(UserSyncData);
             }
         } else if (firstThreeStar) {
             // 首通时没到 3 星，这次补上的三星源石在这里发
@@ -390,7 +242,7 @@ public class quest {
         // 11. 关卡解锁
         JSONArray unlockStages = new JSONArray();
         JSONArray unlockStagesObject = new JSONArray();
-        handleStageUnlock(UserSyncData, stageId, completeState, unlockStages, unlockStagesObject, FirstClear);
+        handleStageUnlock(UserSyncData, stageId, unlockStages, unlockStagesObject, FirstClear);
 
         // 12. 发放奖励
         JSONObject rewards = calculateRewards(UserSyncData, stage_table, completeState, FirstClear, DropRate, firstReward);
@@ -412,52 +264,34 @@ public class quest {
 
         // 15. 构建玩家数据变更
         // 14.1 活动代币（ACTIVITY_ITEM）→ modified.activity
-        JSONObject activityRewardDelta = buildActivityRewardDelta(UserSyncData, result);
+        JSONObject activityRewardDelta = buildActivityRewardDelta(UserSyncData, result,
+                stage_table.getString("zoneId"), now, activity::activityTable);
         JSONObject playerDataDelta = buildPlayerDataDelta(UserSyncData, unlockStagesObject, stageId, troop);
-        playerDataDelta.getJSONObject("modified").put("recruit", recruit);
-        if (stageId.equals("main_00-10")) {
-            playerDataDelta.getJSONObject("modified").put("checkIn", UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage"));
+        if (!recruit.isEmpty()) playerDataDelta.getJSONObject("modified").put("recruit", recruit);
+        if (FirstClear && stageId.equals("main_00-10")) {
+            JSONObject checkIn = new JSONObject(true);
+            checkIn.put("newbiePackage", UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage"));
+            playerDataDelta.getJSONObject("modified").put("checkIn", checkIn);
         }
         if (activityRewardDelta != null) {
-            JSONObject modForAct = playerDataDelta.getJSONObject("modified");
-            JSONObject actMod = modForAct.getJSONObject("activity");
-            if (actMod == null) {
-                modForAct.put("activity", activityRewardDelta);
-            } else {
-                for (String t : activityRewardDelta.keySet()) {
-                    JSONObject srcGroup = activityRewardDelta.getJSONObject(t);
-                    JSONObject dstGroup = actMod.getJSONObject(t);
-                    if (dstGroup == null) {
-                        actMod.put(t, srcGroup);
-                    } else {
-                        for (String id : srcGroup.keySet()) {
-                            dstGroup.put(id, srcGroup.getJSONObject(id));
-                        }
-                    }
-                }
-            }
+            playerDataDelta.getJSONObject("modified").put("activity", activityRewardDelta);
         }
         // 15.1 实时重算任务并下发增量（不只看 touchedMissions：
         //      状态型任务/见习任务可能只靠重算推进，也必须让客户端看到）
         JSONObject modifiedDelta = playerDataDelta.getJSONObject("modified");
         MissionHelper.syncAndPutDelta(UserSyncData, modifiedDelta, missionSnap);
+        if (activityRewardDelta != null && UserSyncData.getJSONObject("tshop") != null) {
+            modifiedDelta.put("tshop", UserSyncData.getJSONObject("tshop"));
+        }
         result.put("playerDataDelta", playerDataDelta);
-        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("completeTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1);
-
-        // 16. 保存数据
-        userDao.setUserData(uid, UserSyncData);
-        ArknightsApplication.LOGGER.info(result.toJSONString());
-
         return result;
     }
 
     // ========== 辅助方法实现 ==========
-    private JSONObject handleNormalGachaUnlock(JSONObject UserSyncData,long uid) {
+    private JSONObject handleNormalGachaUnlock(JSONObject UserSyncData) {
         UserSyncData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots").getJSONObject("0").put("state", 1);
         UserSyncData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots").getJSONObject("1").put("state", 1);
-        JSONObject recruit = UserSyncData.getJSONObject("recruit");
-        userDao.setUserData(uid, UserSyncData);
-        return  recruit;
+        return UserSyncData.getJSONObject("recruit");
     }
 
     private int resolveDropType(String dropType) {
@@ -480,15 +314,7 @@ public class quest {
         };
     }
 
-    private JSONObject handlePracticeMode(JSONObject UserSyncData, Long uid, String stageId) {
-        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 0);
-
-        if (UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("state") == 0) {
-            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("state", 1);
-        }
-
-        userDao.setUserData(uid, UserSyncData);
-
+    private JSONObject handlePracticeMode(JSONObject UserSyncData, String stageId) {
         JSONObject chars = new JSONObject(true);
         JSONObject troop = new JSONObject(true);
         JSONObject result = new JSONObject(true);
@@ -573,32 +399,13 @@ public class quest {
         return (int) add;
     }
 
-    private void handleApConsumption(JSONObject UserSyncData, int apCost, int completeState, JSONObject stage_table) {
-        long nowTime = ArknightsApplication.getTimestamp();
-        settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
-        UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") - apCost);
-    }
-
-    private JSONObject handleBattleFailure(JSONObject UserSyncData, Long uid, JSONObject stage_table, String stageId,
-                                           JSONArray firstReward) {
-        int apFailReturn = stage_table.getIntValue("apFailReturn");
-        if (UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("noCostCnt") == 1) {
-            apFailReturn = stage_table.getIntValue("apCost");
-            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("noCostCnt", 0);
-        }
-
-        long nowTime = ArknightsApplication.getTimestamp();
-        settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
-
-        UserSyncData.getJSONObject("status").put("ap", UserSyncData.getJSONObject("status").getIntValue("ap") + apFailReturn);
-        userDao.setUserData(uid, UserSyncData);
-
+    private JSONObject handleBattleFailure(JSONObject UserSyncData, int apFailReturn) {
         JSONObject result = new JSONObject(true);
         JSONObject playerDataDelta = new JSONObject(true);
         JSONObject modified = new JSONObject(true);
 
         // 与官服抓包（parsed/007_01、008_00、009_00、011_00、020_00、parsed_1723/023_00 等 10 例）一致：
-        //   result=0、apFailReturn=该关 apCost、expScale=goldScale=1、四类奖励全空、
+        //   result=0、apFailReturn=本次实际返还值、expScale=goldScale=1、四类奖励全空、
         //   modified.status 只回 {exp, gold}（AP 不在这里，客户端按 apFailReturn 自己加），
         //   **不下发 dungeon.stages**（失败不写 completeTimes / state）
         result.put("additionalRewards", new JSONArray());
@@ -627,38 +434,10 @@ public class quest {
         return result;
     }
 
-    /**
-     * 战斗结算后写关卡状态。
-     * 只要打赢了（completeState >= 2）就一律记 3 = 已通关，
-     * 这样依赖「已通关」的判定（日常 CompleteAnyStage、见习任务 stage 条件）立刻生效，
-     * 不必等客户端再走一次 finishStoryStage。
-     */
-    private void updateStageState(JSONObject UserSyncData, String stageId, int completeState) {
-        JSONObject stages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-        JSONObject stages_data = stages.getJSONObject(stageId);
-        if (stages_data == null) {
-            stages_data = new JSONObject(true);
-            stages_data.put("hasBattleReplay", 0);
-            stages_data.put("noCostCnt", 0);
-            stages_data.put("practiceTimes", 0);
-            stages_data.put("completeTimes", 0);
-            stages_data.put("state", 0);
-            stages_data.put("stageId", stageId);
-            stages_data.put("startTimes", 0);
-            stages.put(stageId, stages_data);
-        }
-        if (completeState >= 2) {
-            // 官服 state = 星级：0=已解锁未通关，2=二星过关，3=三星过关
-            int star = Math.min(completeState, 3);
-            if (star > stages_data.getIntValue("state")) {
-                stages_data.put("state", star);
-            }
-        }
-    }
-
-    private boolean checkFirstClear(JSONObject UserSyncData, String stageId) {
-        int complete = UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes");
-        return complete == 0;
+    private static JSONArray detailRewards(JSONObject config) {
+        JSONObject info = config.getJSONObject("stageDropInfo");
+        JSONArray rewards = info == null ? null : info.getJSONArray("displayDetailRewards");
+        return rewards == null ? new JSONArray() : rewards;
     }
 
     private JSONObject handleFirstClearRewards(JSONObject UserSyncData, String stageId,
@@ -683,7 +462,7 @@ public class quest {
             }
         }
 
-        JSONArray displayDetailRewards = stageTable.getJSONObject(stageId).getJSONObject("stageDropInfo").getJSONArray("displayDetailRewards");
+        JSONArray displayDetailRewards = detailRewards(stageTable.getJSONObject(stageId));
         ArknightsApplication.LOGGER.info("DDR:" + displayDetailRewards.toJSONString());
 
         for (int i = 0; i < displayDetailRewards.size(); i++) {
@@ -768,8 +547,7 @@ public class quest {
                         UserSyncData.getJSONObject("inventory").getIntValue(reward_id) + 1);
                 break;
             case "ACTIVITY_ITEM":
-                grantActivityItem(UserSyncData, reward_id, 1);
-                break;
+                break; // Credit and filter all candidate tokens together when building the delta.
             case "DIAMOND":
                 UserSyncData.getJSONObject("status").put("androidDiamond",
                         UserSyncData.getJSONObject("status").getIntValue("androidDiamond") + 1);
@@ -1008,280 +786,42 @@ public class quest {
         return get_char;
     }
 
-    private void handleStageUnlock(JSONObject UserSyncData, String stageId, int completeState,
+    private void handleStageUnlock(JSONObject UserSyncData, String stageId,
                                    JSONArray unlockStages, JSONArray unlockStagesObject, boolean firstClear) {
-        // 前置判空：关卡表里必须存在（主关卡表不一定有——活动关就在 Activity 段）
-        JSONObject mainStageObj = mainStage.getJSONObject(stageId);
-        JSONObject stageTableObj = stageTable.getJSONObject(stageId);
-        if (stageTableObj == null) {
-            ArknightsApplication.LOGGER.warn("handleStageUnlock: stageId not found -> " + stageId);
-            return;
-        }
-        if (mainStageObj == null) {
-            // 活动关：按 data/battle/stage.json 的 Activity 段 + stage_table.unlockCondition 解锁后续
-            int unlocked = unlockActivityStages(UserSyncData, stageId, completeState,
-                    unlockStages, unlockStagesObject);
-            if (unlocked > 0) {
-                ArknightsApplication.LOGGER.info("[quest] 活动关卡解锁 " + unlocked + " 张（打完 " + stageId + "）");
-            }
-            return;
-        }
-
-        // ========== 1. 解锁后续关卡 ==========
-        String nextStageId = mainStageObj.getString("next");
-        String subStageId = mainStageObj.getString("sub");
-        if (nextStageId != null) {
-            addStageUnlock(UserSyncData, stageId, nextStageId, unlockStages, unlockStagesObject);
-
-            String mainStageProgress = UserSyncData.getJSONObject("status").getString("mainStageProgress");
-            String stageType = stageTableObj.getString("stageType");
-
-            if (!nextStageId.equals(stageId)
-                    && (firstClear || stageId.equals(mainStageProgress))
-                    && ("MAIN".equals(stageType) || "SUB".equals(stageType))) {
-                UserSyncData.getJSONObject("status").put("mainStageProgress", nextStageId);
-            }
-        }
-        if (stageId.equals("main_00-10")) {
-            UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage").put("open", true);
-            UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage").put("finish", ArknightsApplication.getTimestamp() + 1209600);
-            UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage").put("stopSale", ArknightsApplication.getTimestamp() + 1209600);
-        }
-
-        // ========== 2. 解锁支线关卡 ==========
-        if (subStageId != null) {
-            addStageUnlock(UserSyncData, stageId, subStageId, unlockStages, unlockStagesObject);
-        }
-
-        // ========== 3. 三星通关解锁 ==========
-        if (completeState == 3) {
-            String starStageId = mainStageObj.getString("star");
-            if (starStageId != null) {
-                addStageUnlock(UserSyncData, stageId, starStageId, unlockStages, unlockStagesObject);
-            }
-
-            String hardStageId = mainStageObj.getString("hard");
-            if (hardStageId != null) {
-                addStageUnlock(UserSyncData, stageId, hardStageId, unlockStages, unlockStagesObject);
-            }
-        }
-
-        ArknightsApplication.LOGGER.info("UNLS:" + unlockStages);
-        ArknightsApplication.LOGGER.info("UNLSO:" + unlockStagesObject);
-
-        // ========== 4. 剿灭作战解锁 ==========
-        // 永久开放的三张（camp_01/02/03）走主表 data/battle/stage.json 的 sub/star/next 链：
-        //   main_01-05.sub = camp_01、main_02-08.star = camp_02、camp_02.next = camp_03
-        // 这里只处理 data/battle/campaignStages.json 里的非永久关卡（camp_r_*）。
-        int campUnlocked = unlockCampaignStages(UserSyncData, unlockStages, unlockStagesObject);
-        if (campUnlocked > 0) {
-            ArknightsApplication.LOGGER.info("[quest] 剿灭解锁 " + campUnlocked + " 张图");
-        }
-
-        // ========== 5. 连带通关 + 条件表解锁（第 11 章起手写链覆盖不到）==========
-        java.util.List<String> companion = markCompanionStagesCleared(
-                UserSyncData, stageId, completeState, unlockStages, unlockStagesObject);
-        if (!companion.isEmpty()) {
-            ArknightsApplication.LOGGER.info("[quest] 连带通关标记 " + companion + "（打完 " + stageId + "）");
-        }
-        int byCond = unlockByConditionsCascade(UserSyncData, unlockStages, unlockStagesObject);
-        if (byCond > 0) {
-            ArknightsApplication.LOGGER.info("[quest] 条件表解锁 " + byCond + " 张（打完 " + stageId + "）");
+        QuestProgression rules = QuestProgression.forSave(UserSyncData, unlockStages, unlockStagesObject);
+        rules.companions(stageId);
+        JSONObject chain = ArknightsApplication.resolveStageChain(stageId, false);
+        rules.manual(stageId, chain);
+        rules.campaign(ArknightsApplication.campaignStages);
+        rules.chapters();
+        rules.conditions(QuestProgression.REGULAR);
+        advanceChainProgress(UserSyncData, stageId, chain);
+        if (firstClear && "main_00-10".equals(stageId)) {
+            JSONObject newbie = UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage");
+            long end = ArknightsApplication.getTimestamp() + 1209600L;
+            newbie.put("open", true);
+            newbie.put("finish", end);
+            newbie.put("stopSale", end);
         }
     }
 
-    public static int applyStageUnlocks(JSONObject UserSyncData) {
-        JSONObject dungeon = UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        JSONObject table = ArknightsApplication.mainStage;
-        if (stages == null || table == null) {
-            return 0;
+    private static void advanceChainProgress(JSONObject user, String stageId, JSONObject chain) {
+        String next = chain == null ? null : chain.getString("next");
+        JSONObject target = next == null ? null : stageTable.getJSONObject(next);
+        JSONObject status = user.getJSONObject("status");
+        if (target != null && status != null && "MAIN".equals(target.getString("stageType"))
+                && stageId.equals(status.getString("mainStageProgress"))
+                && user.getJSONObject("dungeon").getJSONObject("stages").containsKey(next)) {
+            status.put("mainStageProgress", next);
         }
-        int added = 0;
-        java.util.List<String> cleared = new java.util.ArrayList<>(stages.keySet());
-        java.util.Collections.sort(cleared);
-        for (String id : cleared) {
-            JSONObject entry = stages.getJSONObject(id);
-            // 官服「PASS」= state > 0（剿灭关通关后是 2，没有三星概念）
-            if (entry == null || entry.getIntValue("state") <= 0) {
-                continue;
-            }
-            JSONObject cfg = table.getJSONObject(id);
-            if (cfg == null) {
-                continue;
-            }
-            java.util.List<String> targets = new java.util.ArrayList<>();
-            targets.add(cfg.getString("next"));
-            targets.add(cfg.getString("sub"));
-            targets.add(cfg.getString("hard"));
-            targets.add(cfg.getString("star"));
-            for (String target : targets) {
-                if (target == null || target.isEmpty() || target.equals(id) || stages.containsKey(target)) {
-                    continue;
-                }
-                JSONObject one = new JSONObject(true);
-                one.put("stageId", target);
-                one.put("hasBattleReplay", 0);
-                one.put("practiceTimes", 0);
-                one.put("completeTimes", 0);
-                one.put("state", 0);
-                one.put("startTimes", 0);
-                stages.put(target, one);
-                added++;
-            }
-        }
-        return added;
     }
 
-
-    /**
-     * 官服规则：通关标准环境(main_X) 连带剧情环境(easy_X) 记为通关；
-     * 通关磨难险地(tough_X) 连带标准环境(main_X，三星) 与剧情环境(easy_X) 通关。
-     * 连带写入 dungeon.stages 并同步进本次响应的 unlockStages / unlockStagesObject。
-     * 返回被连带标记的关卡 id。
-     */
-    private static java.util.List<String> markCompanionStagesCleared(
-            JSONObject UserSyncData, String stageId, int completeState,
-            JSONArray unlockStages, JSONArray unlockStagesObject) {
-        java.util.List<String> marked = new java.util.ArrayList<>();
-        JSONObject dungeon = UserSyncData == null ? null : UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        if (stages == null || stageId == null) {
-            return marked;
-        }
-        boolean isMain = stageId.startsWith("main_");
-        boolean isTough = stageId.startsWith("tough_");
-        if (!isMain && !isTough) {
-            return marked;
-        }
-        String rest = stageId.substring(stageId.indexOf('_') + 1);
-        java.util.List<String> targets = new java.util.ArrayList<>();
-        int wantState;
-        if (isTough) {
-            targets.add("main_" + rest);
-            targets.add("easy_" + rest);
-            wantState = 3;
-        } else {
-            targets.add("easy_" + rest);
-            wantState = completeState >= 3 ? 3 : 2;
-        }
-        for (String target : targets) {
-            JSONObject entry = stages.getJSONObject(target);
-            if (entry != null && entry.getIntValue("state") >= wantState) {
-                continue;
-            }
-            if (entry == null) {
-                entry = new JSONObject(true);
-                entry.put("stageId", target);
-                entry.put("hasBattleReplay", 0);
-                entry.put("noCostCnt", 1);
-                entry.put("practiceTimes", 0);
-                entry.put("completeTimes", 1);
-                entry.put("state", wantState);
-                entry.put("startTimes", 1);
-                stages.put(target, entry);
-            } else {
-                entry.put("state", wantState);
-                if (entry.getIntValue("completeTimes") < 1) {
-                    entry.put("completeTimes", 1);
-                }
-            }
-            marked.add(target);
-            if (unlockStages != null) {
-                unlockStages.add(target);
-            }
-            if (unlockStagesObject != null) {
-                unlockStagesObject.add(entry);
-            }
-        }
-        return marked;
+    public static int applyStageUnlocks(JSONObject user) {
+        return QuestProgression.forSave(user, null, null).manualAll(mainStage);
     }
 
-    /**
-     * 按 stage_table.unlockCondition 通用解锁（MAIN / SUB / SPECIAL_STORY）。
-     * 严格按官服 state 语义：PASS 需 state >= 2，COMPLETE 需 state = 3。
-     * 活动关与剿灭关各有专用解锁，不走这里。
-     */
-    static int unlockByConditions(JSONObject UserSyncData, JSONArray unlockStages, JSONArray unlockStagesObject) {
-        JSONObject dungeon = UserSyncData == null ? null : UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        JSONObject table = ArknightsApplication.stageTable;
-        if (stages == null || table == null) {
-            return 0;
-        }
-        int added = 0;
-        java.util.List<String> ids = new java.util.ArrayList<>(table.keySet());
-        java.util.Collections.sort(ids);
-        for (String id : ids) {
-            JSONObject cfg = table.getJSONObject(id);
-            if (cfg == null) {
-                continue;
-            }
-            String type = cfg.getString("stageType");
-            if (!"MAIN".equals(type) && !"SUB".equals(type) && !"SPECIAL_STORY".equals(type)) {
-                continue;
-            }
-            if (stages.containsKey(id)) {
-                continue;
-            }
-            JSONArray conds = cfg.getJSONArray("unlockCondition");
-            if (conds == null || conds.isEmpty()) {
-                continue;
-            }
-            boolean ok = true;
-            for (int i = 0; i < conds.size(); i++) {
-                JSONObject cond = conds.getJSONObject(i);
-                if (cond == null) {
-                    ok = false;
-                    break;
-                }
-                String needId = cond.getString("stageId");
-                JSONObject need = needId == null ? null : stages.getJSONObject(needId);
-                int st = need == null ? 0 : need.getIntValue("state");
-                int needState = "COMPLETE".equals(cond.getString("completeState")) ? 3 : 2;
-                if (st < needState) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok) {
-                continue;
-            }
-            JSONObject entry = new JSONObject(true);
-            entry.put("stageId", id);
-            entry.put("hasBattleReplay", 0);
-            entry.put("noCostCnt", 1);
-            entry.put("practiceTimes", 0);
-            entry.put("completeTimes", 0);
-            entry.put("state", 0);
-            entry.put("startTimes", 0);
-            stages.put(id, entry);
-            if (unlockStages != null) {
-                unlockStages.add(id);
-            }
-            if (unlockStagesObject != null) {
-                unlockStagesObject.add(entry);
-            }
-            added++;
-            if ("MAIN".equals(type)) {
-                maybeAdvanceMainStageProgress(UserSyncData, id);
-            }
-        }
-        return added;
-    }
-
-    /** 条件解锁有级联（解锁 A 又满足 B 的条件），反复跑到稳定 */
-    static int unlockByConditionsCascade(JSONObject UserSyncData, JSONArray unlockStages,
-                                         JSONArray unlockStagesObject) {
-        int total = 0;
-        for (int round = 0; round < 8; round++) {
-            int n = unlockByConditions(UserSyncData, unlockStages, unlockStagesObject);
-            total += n;
-            if (n == 0) {
-                break;
-            }
-        }
-        return total;
+    static int unlockByConditions(JSONObject user, JSONArray unlocked, JSONArray entries) {
+        return QuestProgression.forSave(user, unlocked, entries).conditions(QuestProgression.MAIN);
     }
 
     /** 解析 main_XX-YY → {XX, YY}，失败返回 null */
@@ -1308,7 +848,7 @@ public class quest {
      * 新解锁主线关时推进 status.mainStageProgress。
      * 只在「当前进度为空」或「当前进度关已通关」时推进，避免把导入存档的较后进度回退。
      */
-    private static void maybeAdvanceMainStageProgress(JSONObject UserSyncData, String newStageId) {
+    static void maybeAdvanceMainStageProgress(JSONObject UserSyncData, String newStageId) {
         JSONObject status = UserSyncData == null ? null : UserSyncData.getJSONObject("status");
         JSONObject dungeon = UserSyncData == null ? null : UserSyncData.getJSONObject("dungeon");
         JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
@@ -1334,373 +874,51 @@ public class quest {
         }
     }
 
-    /**
-     * 登录自愈：补标连带通关的剧情环境关，并按条件表补解锁漏掉的非活动关卡。
-     * 返回 {连带标记数, 条件解锁数}。
-     */
-    public static int[] repairStageProgress(JSONObject UserSyncData) {
-        JSONObject dungeon = UserSyncData == null ? null : UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        if (stages == null) {
-            return new int[]{0, 0};
-        }
-        int companion = 0;
-        java.util.List<String> cleared = new java.util.ArrayList<>(stages.keySet());
-        java.util.Collections.sort(cleared);
-        for (String id : cleared) {
-            JSONObject entry = stages.getJSONObject(id);
-            if (entry == null || entry.getIntValue("state") <= 0) {
-                continue;
-            }
-            companion += markCompanionStagesCleared(UserSyncData, id, entry.getIntValue("state"), null, null).size();
-        }
-        int unlocked = unlockByConditionsCascade(UserSyncData, null, null);
-        return new int[]{companion, unlocked};
+    public static int[] repairStageProgress(JSONObject user) {
+        return QuestProgression.forSave(user, null, null).repair(mainStage);
     }
 
-    public static int unlockCampaignByConditions(JSONObject UserSyncData, JSONArray unlockStages,
-                                                 JSONArray unlockStagesObject) {
-        JSONObject dungeon = UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        JSONObject table = ArknightsApplication.stageTable;
-        if (stages == null || table == null) {
-            return 0;
-        }
-        int added = 0;
-        java.util.List<String> ids = new java.util.ArrayList<>(table.keySet());
-        java.util.Collections.sort(ids);
-        for (String id : ids) {
-            JSONObject stage = table.getJSONObject(id);
-            if (stage == null || !"CAMPAIGN".equals(stage.getString("stageType"))) {
-                continue;
-            }
-            if (stages.containsKey(id)) {
-                continue;
-            }
-            JSONArray conds = stage.getJSONArray("unlockCondition");
-            if (conds == null || conds.isEmpty()) {
-                continue;
-            }
-            boolean ok = true;
-            for (int i = 0; i < conds.size(); i++) {
-                JSONObject cond = conds.getJSONObject(i);
-                String needId = cond.getString("stageId");
-                JSONObject needStage = needId == null ? null : stages.getJSONObject(needId);
-                if (needStage == null || needStage.getIntValue("state") <= 0) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok) {
-                continue;
-            }
-            JSONObject entry = new JSONObject(true);
-            entry.put("stageId", id);
-            entry.put("hasBattleReplay", 0);
-            entry.put("practiceTimes", 0);
-            entry.put("completeTimes", 0);
-            entry.put("state", 0);
-            entry.put("startTimes", 0);
-            stages.put(id, entry);
-            if (unlockStages != null) {
-                unlockStages.add(id);
-            }
-            if (unlockStagesObject != null) {
-                unlockStagesObject.add(entry);
-            }
-            added++;
-        }
-        return added;
+    public static int unlockCampaignByConditions(JSONObject user, JSONArray unlocked, JSONArray entries) {
+        return QuestProgression.forSave(user, unlocked, entries).conditions(Set.of("CAMPAIGN"));
     }
 
-    public static int unlockCampaignStages(JSONObject UserSyncData, JSONArray unlockStages,
-                                           JSONArray unlockStagesObject) {
-        JSONObject dungeon = UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        JSONObject table = ArknightsApplication.campaignStages;
-        if (stages == null || table == null || table.isEmpty()) {
-            return 0;
-        }
-        int added = 0;
-        java.util.List<String> ids = new java.util.ArrayList<>(table.keySet());
-        java.util.Collections.sort(ids);
-        for (String id : ids) {
-            if (stages.containsKey(id)) {
-                continue;
-            }
-            JSONObject cfg = table.getJSONObject(id);
-            String needId = cfg == null ? null : cfg.getString("unlock");
-            if (needId == null || needId.isEmpty()) {
-                continue;
-            }
-            JSONObject needStage = stages.getJSONObject(needId);
-            if (needStage == null || needStage.getIntValue("state") <= 0) {
-                continue;
-            }
-            JSONObject entry = new JSONObject(true);
-            entry.put("stageId", id);
-            entry.put("hasBattleReplay", 0);
-            entry.put("practiceTimes", 0);
-            entry.put("completeTimes", 0);
-            entry.put("state", 0);
-            entry.put("startTimes", 0);
-            stages.put(id, entry);
-            if (unlockStages != null) {
-                unlockStages.add(id);
-            }
-            if (unlockStagesObject != null) {
-                unlockStagesObject.add(entry);
-            }
-            added++;
-        }
-        return added;
+    public static int unlockCampaignStages(JSONObject user, JSONArray unlocked, JSONArray entries) {
+        return QuestProgression.forSave(user, unlocked, entries).campaign(ArknightsApplication.campaignStages);
     }
 
-    /**
-     * 活动关卡解锁（打完 stageId 之后）
-     *   1) Activity 段手写的 next（data/battle/stage.json → ArknightsApplication.activityStage）
-     *   2) stage_table.unlockCondition 里「前置=stageId 且 PASS」的关卡全部满足即解锁
-     * 新解锁条目的字段与官服抓包一致：{stageId, completeTimes, startTimes, practiceTimes, state, hasBattleReplay}
-     */
-    private int unlockActivityStages(JSONObject UserSyncData, String clearedStageId, int completeState,
-            JSONArray unlockStages, JSONArray unlockStagesObject) {
-        JSONObject stages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-        int added = 0;
-
-        // 1) 手写链
-        JSONObject actCfg = ArknightsApplication.activityStage == null ? null
-                : ArknightsApplication.activityStage.getJSONObject(clearedStageId);
-        if (actCfg != null) {
-            for (String key : new String[]{"next", "sub"}) {
-                String target = actCfg.getString(key);
-                if (target != null && !target.equals(clearedStageId) && !stages.containsKey(target)) {
-                    stages.put(target, createActivityStageEntry(target));
-                    unlockStages.add(target);
-                    unlockStagesObject.add(stages.getJSONObject(target));
-                    added++;
-                }
-            }
-            if (completeState == 3) {
-                for (String key : new String[]{"star", "hard"}) {
-                    String target = actCfg.getString(key);
-                    if (target != null && !target.equals(clearedStageId) && !stages.containsKey(target)) {
-                        stages.put(target, createActivityStageEntry(target));
-                        unlockStages.add(target);
-                        unlockStagesObject.add(stages.getJSONObject(target));
-                        added++;
-                    }
-                }
-            }
-        }
-
-        // 2) 条件表反查：所有 unlockCondition 都满足、且前置里包含 clearedStageId
-        java.util.List<String> ids = new java.util.ArrayList<>(stageTable.keySet());
-        java.util.Collections.sort(ids);
-        for (String id : ids) {
-            if (stages.containsKey(id)) {
-                continue;
-            }
-            JSONObject cfg = stageTable.getJSONObject(id);
-            if (cfg == null) {
-                continue;
-            }
-            JSONArray conds = cfg.getJSONArray("unlockCondition");
-            if (conds == null || conds.isEmpty()) {
-                continue;
-            }
-            boolean mentionsCleared = false;
-            boolean ok = true;
-            for (int i = 0; i < conds.size(); i++) {
-                JSONObject cond = conds.getJSONObject(i);
-                if (cond == null) {
-                    continue;
-                }
-                String needId = cond.getString("stageId");
-                if (clearedStageId.equals(needId)) {
-                    mentionsCleared = true;
-                }
-                JSONObject needStage = needId == null ? null : stages.getJSONObject(needId);
-                if (needStage == null || needStage.getIntValue("state") <= 0) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok || !mentionsCleared) {
-                continue;
-            }
-            stages.put(id, createActivityStageEntry(id));
-            unlockStages.add(id);
-            unlockStagesObject.add(stages.getJSONObject(id));
-            added++;
-        }
-        return added;
+    public static int applyActivityUnlocks(JSONObject user) {
+        return QuestProgression.forSave(user, null, null).conditions(Set.of("ACTIVITY"));
     }
 
-    private static JSONObject createActivityStageEntry(String stageId) {
-        JSONObject one = new JSONObject(true);
-        one.put("stageId", stageId);
-        one.put("completeTimes", 0);
-        one.put("startTimes", 0);
-        one.put("practiceTimes", 0);
-        one.put("state", 0);
-        one.put("hasBattleReplay", 0);
-        return one;
-    }
-
-    /** 登录/同步时把该解锁的活动关一次补齐（给老存档用） */
-    public static int applyActivityUnlocks(JSONObject UserSyncData) {
-        JSONObject dungeon = UserSyncData.getJSONObject("dungeon");
-        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
-        if (stages == null || stageTable == null) {
-            return 0;
-        }
-        int added = 0;
-        java.util.List<String> ids = new java.util.ArrayList<>(stageTable.keySet());
-        java.util.Collections.sort(ids);
-        for (String id : ids) {
-            if (stages.containsKey(id)) {
-                continue;
-            }
-            JSONObject cfg = stageTable.getJSONObject(id);
-            if (cfg == null) {
-                continue;
-            }
-            JSONArray conds = cfg.getJSONArray("unlockCondition");
-            if (conds == null || conds.isEmpty()) {
-                continue;
-            }
-            boolean ok = true;
-            for (int i = 0; i < conds.size(); i++) {
-                JSONObject cond = conds.getJSONObject(i);
-                String needId = cond == null ? null : cond.getString("stageId");
-                JSONObject needStage = needId == null ? null : stages.getJSONObject(needId);
-                if (needStage == null || needStage.getIntValue("state") <= 0) {
-                    ok = false;
-                    break;
-                }
-            }
-            if (!ok) {
-                continue;
-            }
-            stages.put(id, createActivityStageEntry(id));
-            added++;
-        }
-        return added;
-    }
-
-    private void addStageUnlock(JSONObject UserSyncData, String currentStageId, String targetStageId,
-                                JSONArray unlockStages, JSONArray unlockStagesObject) {
-        JSONObject stages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-        if (targetStageId == null || targetStageId.equals(currentStageId) || stages.containsKey(targetStageId)) {
-            return;
-        }
-
-        JSONObject newStage = createNewStageEntry(targetStageId);
-        stages.put(targetStageId, newStage);
-        unlockStages.add(targetStageId);
-        unlockStagesObject.add(newStage);
-    }
-
-    private JSONObject createNewStageEntry(String stageId) {
-        JSONObject newStage = new JSONObject(true);
-        newStage.put("stageId", stageId);
-        newStage.put("hasBattleReplay", 0);
-        newStage.put("noCostCnt", 1);
-        newStage.put("practiceTimes", 0);
-        newStage.put("completeTimes", 0);
-        newStage.put("state", 0);
-        newStage.put("startTimes", 0);
-        return newStage;
-    }
-
-    /** itemId → {活动类型, 活动id}：activity_table.basicInfo 的活动 id 前缀匹配
-     *  例：act55side_token_record → {TYPE_ACT55SIDE, act55side} */
-    private static String[] resolveActivityOfItem(String itemId) {
-        if (itemId == null) {
-            return null;
-        }
-        JSONObject table = com.hypergryph.arknights.game.activity.activityTable();
-        JSONObject basic = table == null ? null : table.getJSONObject("basicInfo");
-        if (basic == null) {
-            return null;
-        }
-        String best = null;
-        for (String k : basic.keySet()) {
-            if (itemId.equals(k) || itemId.startsWith(k + "_")) {
-                if (best == null || k.length() > best.length()) {
-                    best = k;
-                }
-            }
-        }
-        if (best == null) {
-            return null;
-        }
-        JSONObject info = basic.getJSONObject(best);
-        String type = info == null ? null : info.getString("type");
-        if (type == null) {
-            return null;
-        }
-        return new String[]{type, best};
-    }
-
-    /** 活动代币入账：user.activity.<类型>.<actId>.coin += count */
-    private static boolean grantActivityItem(JSONObject UserSyncData, String itemId, int count) {
-        String[] at = resolveActivityOfItem(itemId);
-        if (at == null) {
-            return false;
-        }
-        JSONObject activity = UserSyncData.getJSONObject("activity");
-        if (activity == null) {
-            activity = new JSONObject(true);
-            UserSyncData.put("activity", activity);
-        }
-        JSONObject group = activity.getJSONObject(at[0]);
-        if (group == null) {
-            group = new JSONObject(true);
-            activity.put(at[0], group);
-        }
-        JSONObject st = group.getJSONObject(at[1]);
-        if (st == null) {
-            st = new JSONObject(true);
-            group.put(at[1], st);
-        }
-        st.put("coin", st.getIntValue("coin") + count);
-        ArknightsApplication.LOGGER.info("[activity] 活动代币 " + itemId + " x" + count
-                + " -> " + at[0] + "/" + at[1] + " coin=" + st.getIntValue("coin"));
-        return true;
-    }
-
-    /** 从结算结果里收集 ACTIVITY_ITEM，生成 modified.activity 增量 */
-    private static JSONObject buildActivityRewardDelta(JSONObject UserSyncData, JSONObject result) {
+    /** Credit only active, unambiguous token candidates. Build the delta from those exact writes. */
+    static JSONObject buildActivityRewardDelta(JSONObject user, JSONObject result, String zoneId,
+                                                long now, java.util.function.Supplier<JSONObject> lookup) {
         JSONObject delta = new JSONObject(true);
-        for (String key : new String[]{"rewards", "firstRewards", "unusualRewards", "additionalRewards"}) {
-            JSONArray arr = result == null ? null : result.getJSONArray(key);
-            if (arr == null) {
-                continue;
-            }
-            for (int i = 0; i < arr.size(); i++) {
-                JSONObject r = arr.getJSONObject(i);
-                if (r == null || !"ACTIVITY_ITEM".equals(r.getString("type"))) {
+        JSONObject table = null;
+        for (String key : List.of("rewards", "firstRewards", "unusualRewards", "additionalRewards")) {
+            JSONArray rewards = result.getJSONArray(key);
+            if (rewards == null) continue;
+            for (int i = 0; i < rewards.size(); i++) {
+                JSONObject reward = rewards.getJSONObject(i);
+                if (reward == null || !"ACTIVITY_ITEM".equals(reward.getString("type"))) continue;
+                if (table == null) table = lookup.get();
+                String[] owner = ActivityLedger.resolve(table, reward.getString("id"), zoneId, now);
+                if (owner == null) {
+                    rewards.remove(i--);
                     continue;
                 }
-                String[] at = resolveActivityOfItem(r.getString("id"));
-                if (at == null) {
-                    continue;
+                if (!ActivityLedger.credit(user, owner, reward.getIntValue("count"))) {
+                    throw new QuestBattle.Rejected("活动代币无法入账，请检查存档后重新结算");
                 }
-                JSONObject activity = UserSyncData.getJSONObject("activity");
-                JSONObject groupNow = activity == null ? null : activity.getJSONObject(at[0]);
-                JSONObject st = groupNow == null ? null : groupNow.getJSONObject(at[1]);
-                if (st == null) {
-                    continue;
-                }
-                JSONObject g = delta.getJSONObject(at[0]);
-                if (g == null) {
-                    g = new JSONObject(true);
-                    delta.put(at[0], g);
+                ActivityLedger.syncWallet(user, table.getJSONObject("basicInfo").getJSONObject(owner[1]), owner[1]);
+                JSONObject group = delta.getJSONObject(owner[0]);
+                if (group == null) {
+                    group = new JSONObject(true);
+                    delta.put(owner[0], group);
                 }
                 JSONObject state = new JSONObject(true);
-                state.put("coin", st.getIntValue("coin"));
-                g.put(at[1], state);
+                state.put("coin", ActivityLedger.wallet(user, owner[0], owner[1]).getIntValue("coin"));
+                group.put(owner[1], state);
             }
         }
         return delta.isEmpty() ? null : delta;
@@ -1807,7 +1025,7 @@ public class quest {
         }
 
         // 处理掉落奖励
-        JSONArray displayDetailRewards = stage_table.getJSONObject("stageDropInfo").getJSONArray("displayDetailRewards");
+        JSONArray displayDetailRewards = detailRewards(stage_table);
 
         // 芯片搜索（PR-*）：两条 USUAL 候选互斥，必掉 1 个
         String stageCode = stage_table.getString("code");
@@ -2028,9 +1246,7 @@ public class quest {
                         UserSyncData.getJSONObject("status").getIntValue("gold") + reward_count);
                 break;
             case "ACTIVITY_ITEM":
-                // 活动专属代币（如 act55side_token_record）→ 活动状态里的 coin，不进仓库
-                grantActivityItem(UserSyncData, reward_id, reward_count);
-                break;
+                break; // See buildActivityRewardDelta: the stage zone determines the actual wallet.
             case "TKT_RECRUIT":
                 UserSyncData.getJSONObject("status").put("recruitLicense",
                         UserSyncData.getJSONObject("status").getIntValue("recruitLicense") + reward_count);
@@ -2313,7 +1529,6 @@ public class quest {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
                 JSONObject UserSyncData;
                 if (((Account)Accounts.get(0)).getBan() == 1L) {
                     response.setStatus(500);
@@ -2326,7 +1541,7 @@ public class quest {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     UserSyncData.getJSONObject("troop").getJSONObject("squads").getJSONObject(squadId).put("slots", JsonBody.getJSONArray("slots"));
                     com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "SquadFormation", 1);
-                    userDao.setUserData(uid, UserSyncData);
+                    if (!UserSnapshot.trySave(Accounts.get(0), UserSyncData)) return UserSnapshot.conflict();
                     JSONObject result = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
@@ -2369,7 +1584,6 @@ public class quest {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
                 JSONObject UserSyncData;
                 if (((Account)Accounts.get(0)).getBan() == 1L) {
                     response.setStatus(500);
@@ -2384,7 +1598,7 @@ public class quest {
                     JSONObject stages_data = UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId);
                     stages_data.put("hasBattleReplay", 1);
                     stages_data.put("battleReplay", JsonBody.getString("battleReplay"));
-                    userDao.setUserData(uid, UserSyncData);
+                    if (!UserSnapshot.trySave(Accounts.get(0), UserSyncData)) return UserSnapshot.conflict();
                     JSONObject result = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
@@ -2425,7 +1639,6 @@ public class quest {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
                 JSONObject UserSyncData;
                 if (((Account)Accounts.get(0)).getBan() == 1L) {
                     response.setStatus(500);
@@ -2473,7 +1686,6 @@ public class quest {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
                 JSONObject UserSyncData;
                 if (((Account)Accounts.get(0)).getBan() == 1L) {
                     response.setStatus(500);
@@ -2486,7 +1698,7 @@ public class quest {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     UserSyncData.getJSONObject("troop").getJSONObject("squads").getJSONObject(squadId).put("name", name);
                     com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "ChangeSquadName", 1);
-                    userDao.setUserData(uid, UserSyncData);
+                    if (!UserSnapshot.trySave(Accounts.get(0), UserSyncData)) return UserSnapshot.conflict();
                     JSONObject result = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
@@ -2744,7 +1956,6 @@ public class quest {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
                 JSONObject UserSyncData;
                 if (((Account)Accounts.get(0)).getBan() == 1L) {
                     response.setStatus(500);
@@ -2755,119 +1966,32 @@ public class quest {
                     return UserSyncData;
                 } else {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                    // isRetro=1 → 别传链；act 开头 → 活动链；其余按原主线（MainStage）路线
-                    boolean isRetro = JsonBody.getIntValue("isRetro") == 1;
-                    JSONObject stageClear = ArknightsApplication.resolveStageChain(stageId, isRetro);
-                    if (stageClear == null) {
-                        // 第 11 章起的剧情关（如 st_11-03）不在手写链里，但在 stage_table 中且玩家已解锁：
-                        // 退化成空链继续结算，后续由 unlockCondition 解锁（否则这些关永远无法完成）
-                        JSONObject storyCfg = ArknightsApplication.stageTable == null ? null
-                                : ArknightsApplication.stageTable.getJSONObject(stageId);
-                        JSONObject storyStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-                        if (storyCfg != null && storyStages != null && storyStages.containsKey(stageId)
-                                && "MAIN".equals(storyCfg.getString("stageType"))) {
-                            ArknightsApplication.LOGGER.info(
-                                    "[finishStoryStage] {} 不在手写链，按 stage_table 条件结算", stageId);
-                            stageClear = new JSONObject(true);
-                        }
+                    JSONObject storyCfg = stageId == null ? null : stageTable.getJSONObject(stageId);
+                    if (storyCfg == null || !storyCfg.getBooleanValue("isStoryOnly")) {
+                        return rejected("不是有效的剧情关卡");
                     }
-                    if (stageClear == null) {
-                        // 链里查不到 → 忽略本次请求：不改状态、不发奖励（否则随便编个 stageId 就能刷合成玉）
-                        ArknightsApplication.LOGGER.warn("[finishStoryStage] {}（isRetro={}）在主线/活动/别传链里都找不到，忽略",
-                                stageId, isRetro ? 1 : 0);
-                        JSONObject ignored = new JSONObject(true);
-                        ignored.put("result", 0);
-                        ignored.put("rewards", new JSONArray());
-                        ignored.put("unlockStages", new JSONArray());
-                        ignored.put("alert", new JSONArray());
-                        JSONObject ignoredDelta = new JSONObject(true);
-                        ignoredDelta.put("modified", new JSONObject(true));
-                        ignoredDelta.put("deleted", new JSONObject(true));
-                        ignored.put("playerDataDelta", ignoredDelta);
-                        return ignored;
-                    }
-                    JSONObject dungeonStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-                    JSONObject stageRec = dungeonStages.getJSONObject(stageId);
-                    if (stageRec == null) {
-                        stageRec = ArknightsApplication.newStageRecord(stageId);
-                        dungeonStages.put(stageId, stageRec);
-                        ArknightsApplication.LOGGER.info("[finishStoryStage] {} 不在用户数据里，已补建一条空记录", stageId);
-                    }
-                    int stage_state = stageRec.getIntValue("state");
                     JSONArray rewards = new JSONArray();
                     JSONArray unlockStages = new JSONArray();
                     JSONArray unlockStagesObject = new JSONArray();
                     JSONArray alert = new JSONArray();
+                    QuestProgression rules = QuestProgression.forSave(UserSyncData, unlockStages, unlockStagesObject);
+                    JSONObject dungeonStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
+                    if (!dungeonStages.containsKey(stageId)) {
+                        // A permanent block may just have been opened without a full sync.
+                        rules.chapters();
+                        rules.conditions(QuestProgression.REGULAR);
+                    }
+                    if (!rules.canStart(stageId)) return rejected("剧情关卡未解锁或不在开放时间");
+                    boolean isRetro = JsonBody.getIntValue("isRetro") == 1;
+                    JSONObject stageClear = ArknightsApplication.resolveStageChain(stageId, isRetro);
+                    JSONObject stageRec = dungeonStages.getJSONObject(stageId);
                     int DropRate = ArknightsApplication.serverConfig.getJSONObject("battle").getIntValue("dropRate");
-                    JSONObject hard_unlockStage;
                     JSONObject reward;
-                    if (stage_state != 3) {
+                    if (stageRec.getIntValue("state") < 3) {
                         stageRec.put("state", 3);
-                        String hard;
-                        if (stageClear.getString("next") != null) {
-                            hard = stageClear.getString("next");
-                            hard_unlockStage = new JSONObject(true);
-                            hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
-                            hard_unlockStage.put("practiceTimes", 0);
-                            hard_unlockStage.put("completeTimes", 0);
-                            hard_unlockStage.put("state", 0);
-                            hard_unlockStage.put("stageId", hard);
-                            hard_unlockStage.put("startTimes", 0);
-                            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").put(hard, hard_unlockStage);
-                            unlockStages.add(hard);
-                            unlockStagesObject.add(hard_unlockStage);
-                        }
-
-                        if (stageClear.getString("sub") != null) {
-                            hard = stageClear.getString("sub");
-                            hard_unlockStage = new JSONObject(true);
-                            hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
-                            hard_unlockStage.put("practiceTimes", 0);
-                            hard_unlockStage.put("completeTimes", 0);
-                            hard_unlockStage.put("state", 0);
-                            hard_unlockStage.put("stageId", hard);
-                            hard_unlockStage.put("startTimes", 0);
-                            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").put(hard, hard_unlockStage);
-                            unlockStages.add(hard);
-                            unlockStagesObject.add(hard_unlockStage);
-                        }
-
-                        if (stageClear.getString("star") != null) {
-                            hard = stageClear.getString("star");
-                            hard_unlockStage = new JSONObject(true);
-                            hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
-                            hard_unlockStage.put("practiceTimes", 0);
-                            hard_unlockStage.put("completeTimes", 0);
-                            hard_unlockStage.put("state", 0);
-                            hard_unlockStage.put("stageId", hard);
-                            hard_unlockStage.put("startTimes", 0);
-                            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").put(hard, hard_unlockStage);
-                            unlockStages.add(hard);
-                            unlockStagesObject.add(hard_unlockStage);
-                        }
-
-                        if (stageClear.getString("hard") != null) {
-                            hard = stageClear.getString("hard");
-                            hard_unlockStage = new JSONObject(true);
-                            hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
-                            hard_unlockStage.put("practiceTimes", 0);
-                            hard_unlockStage.put("completeTimes", 0);
-                            hard_unlockStage.put("state", 0);
-                            hard_unlockStage.put("stageId", hard);
-                            hard_unlockStage.put("startTimes", 0);
-                            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").put(hard, hard_unlockStage);
-                            unlockStages.add(hard);
-                            unlockStagesObject.add(hard_unlockStage);
-                        }
-
+                        stageRec.put("completeTimes", Math.max(1, stageRec.getIntValue("completeTimes")));
                         // 首通奖励：按关卡表的 diamondOnceDrop 发（0 的关不发，例如 spst_* 结局剧情）
-                        JSONObject stageCfg = ArknightsApplication.stageTable == null ? null
-                                : ArknightsApplication.stageTable.getJSONObject(stageId);
-                        int diamondOnce = stageCfg == null ? 0 : stageCfg.getIntValue("diamondOnceDrop");
+                        int diamondOnce = storyCfg.getIntValue("diamondOnceDrop");
                         if (diamondOnce > 0) {
                             int gain = diamondOnce * DropRate;
                             reward = new JSONObject(true);
@@ -2880,16 +2004,12 @@ public class quest {
                         }
                     }
 
-                    // 连带通关 + 条件表解锁（与 BattleFinish 同一套规则）
-                    markCompanionStagesCleared(UserSyncData, stageId, 3, unlockStages, unlockStagesObject);
-                    int storyByCond = unlockByConditionsCascade(UserSyncData, unlockStages, unlockStagesObject);
-                    if (storyByCond > 0) {
-                        ArknightsApplication.LOGGER.info(
-                                "[finishStoryStage] 条件表解锁 " + storyByCond + " 张（看完 " + stageId + "）");
-                    }
-
+                    rules.manual(stageId, stageClear);
+                    rules.chapters();
+                    rules.conditions(QuestProgression.REGULAR);
+                    advanceChainProgress(UserSyncData, stageId, stageClear);
                     reward = new JSONObject(true);
-                    hard_unlockStage = new JSONObject(true);
+                    JSONObject storyDelta = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
                     JSONObject status = new JSONObject(true);
                     status.put("androidDiamond", UserSyncData.getJSONObject("status").getIntValue("androidDiamond"));
@@ -2958,17 +2078,17 @@ public class quest {
                     } catch (Exception e) {
                         ArknightsApplication.LOGGER.warn("[finishStoryStage] retro 解锁失败: {}", e.toString());
                     }
+                    status.put("mainStageProgress", UserSyncData.getJSONObject("status").get("mainStageProgress"));
                     modified.put("status", status);
                     modified.put("dungeon", dungeon);
-                    hard_unlockStage.put("deleted", new JSONObject(true));
-                    hard_unlockStage.put("modified", modified);
-                    reward.put("playerDataDelta", hard_unlockStage);
+                    storyDelta.put("deleted", new JSONObject(true));
+                    storyDelta.put("modified", modified);
+                    reward.put("playerDataDelta", storyDelta);
                     reward.put("rewards", rewards);
                     reward.put("unlockStages", unlockStages);
                     reward.put("alert", alert);
                     reward.put("result", 0);
-                    userDao.setUserData(uid, UserSyncData);
-                    return reward;
+                    return UserSnapshot.trySave(Accounts.get(0), UserSyncData) ? reward : UserSnapshot.conflict();
                 }
             }
         }

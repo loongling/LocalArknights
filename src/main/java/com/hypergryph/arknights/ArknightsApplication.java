@@ -20,15 +20,6 @@ import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
-import org.springframework.boot.web.servlet.FilterRegistrationBean;
-import org.springframework.context.annotation.Bean;
-import org.springframework.core.Ordered;
-import org.springframework.web.filter.OncePerRequestFilter;
-import org.springframework.web.util.ContentCachingRequestWrapper;
-import javax.servlet.FilterChain;
-import javax.servlet.ServletException;
-import javax.servlet.http.HttpServletResponse;
-import java.io.IOException;
 import javax.servlet.http.HttpServletRequest;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -131,18 +122,24 @@ public class ArknightsApplication {
         }
 
         LOGGER.info("数据库版本 " + MysqlVersion);
-        LOGGER.info("服务端版本 v0.5.1.5 Beta");
-        LOGGER.info("客户端版本1: CN Android 2.7.81");
-        LOGGER.info("客户端版本2: CN Windows 2.7.81:");
-        LOGGER.info("客户端版本3: Global Android 37.7.41");
-        LOGGER.info("构建时间 2026年10月19日 12:00:00");
+        String version = ArknightsApplication.class.getPackage().getImplementationVersion();
+        LOGGER.info("服务端版本 {}", version == null ? "development" : version);
+        JSONObject clients = serverConfig.getJSONObject("version");
+        if (clients != null) {
+            for (String platform : List.of("Android", "Windows", "global_Android")) {
+                JSONObject client = clients.getJSONObject(platform);
+                if (client != null) {
+                    LOGGER.info("配置的客户端版本 {}: {}", platform, client.getString("clientVersion"));
+                }
+            }
+        }
         if (serverConfig.getJSONObject("server").getString("GMKey") == null || serverConfig.getJSONObject("server").getString("GMKey").isEmpty()) {
             serverConfig.getJSONObject("server").put("GMKey", randomPwd.getRandomPwd(64));
             IOTools.SaveJsonFile(System.getProperty("user.dir") + "/config.json", serverConfig);
             LOGGER.info("已随机生成新的管理员密钥");
         }
 
-        LOGGER.info("管理员密钥 " + serverConfig.getJSONObject("server").getString("GMKey"));
+        LOGGER.info("管理员密钥已配置，不在日志显示");
         if (userDao.tableExists("account").isEmpty()) {
             userDao.insertTable();
             LOGGER.info("玩家数据库不存在，已生成");
@@ -360,27 +357,7 @@ public class ArknightsApplication {
         public void addInterceptors(InterceptorRegistry registry) {
             registry.addInterceptor(requestLoggerInterceptor);
         }
-
-        // 把所有请求包装成 ContentCachingRequestWrapper，使 afterCompletion 能读到 body
-        @Bean
-        public FilterRegistrationBean<OncePerRequestFilter> contentCachingFilter() {
-            OncePerRequestFilter filter = new OncePerRequestFilter() {
-                @Override
-                protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
-                    if (request instanceof ContentCachingRequestWrapper) {
-                        filterChain.doFilter(request, response);
-                    } else {
-                        filterChain.doFilter(new ContentCachingRequestWrapper(request), response);
-                    }
-                }
-            };
-            FilterRegistrationBean<OncePerRequestFilter> bean = new FilterRegistrationBean<>(filter);
-            bean.addUrlPatterns("/*");
-            bean.setOrder(Ordered.HIGHEST_PRECEDENCE);
-            return bean;
-        }
     }
-
 
     // 获取 secret
     /* 暂停使用

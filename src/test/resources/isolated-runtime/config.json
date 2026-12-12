@@ -1,0 +1,9 @@
+{
+  "server": {
+    "enableServer": false,
+    "http": 0,
+    "https": 0,
+    "autochess": { "room": 0, "multiServer": 0 }
+  },
+  "timer": { "set_server_time": "" }
+}

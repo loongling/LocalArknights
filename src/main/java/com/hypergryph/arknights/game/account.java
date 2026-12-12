@@ -5,6 +5,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
 import com.hypergryph.arknights.core.dao.mailInstanceDao;
 import com.hypergryph.arknights.core.dao.userDao;
+import com.hypergryph.arknights.core.dao.UserSnapshot;
 import com.hypergryph.arknights.core.pojo.Account;
 
 import java.util.*;
@@ -217,16 +218,6 @@ public class account {
             try {
                 int fixed = com.hypergryph.arknights.core.work.processArray.repairConsumableTs(UserSyncData);
                 if (fixed > 0) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 修补了 " + fixed + " 条时限消耗品的过期时间");
                 }
             } catch (Exception e) {
@@ -235,16 +226,6 @@ public class account {
             try {
                 int equipFixed = com.hypergryph.arknights.core.work.processArray.repairCurrentEquip(UserSyncData);
                 if (equipFixed > 0) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 补了 " + equipFixed + " 个干员的默认基础模组（currentEquip）");
                 }
             } catch (Exception e) {
@@ -253,16 +234,6 @@ public class account {
             try {
                 int skinFixed = com.hypergryph.arknights.core.work.processArray.repairBuildinSkins(UserSyncData);
                 if (skinFixed > 0) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 修复了 " + skinFixed + " 个无效的默认皮肤（#1+ / 不存在的 #2）");
                 }
             } catch (Exception e) {
@@ -270,16 +241,6 @@ public class account {
             }
             try {
                 if (com.hypergryph.arknights.game.campaignV2.syncRotationAndWeekly(UserSyncData)) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 剿灭开放配置/周刷新已同步（open + campaignCurrentFee）");
                 }
             } catch (Exception e) {
@@ -287,16 +248,6 @@ public class account {
             }
             try {
                 if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 每日/每周任务已重置");
                 }
             } catch (Exception e) {
@@ -312,16 +263,6 @@ public class account {
                 } catch (Exception ignored) {
                 }
                 if (com.hypergryph.arknights.core.function.MissionHelper.ensureGuideV3(UserSyncData)) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 已补齐 V3 见习任务 / 里程碑节点");
                 }
             } catch (Exception e) {
@@ -331,30 +272,10 @@ public class account {
                 // 集成战略（RL v2）：补齐 rlv2 存档节点（outer 六主题 + 空 current）
                 boolean rlv2Changed = com.hypergryph.arknights.core.function.Rlv2Helper.ensure(UserSyncData);
                 if (rlv2Changed) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 已补齐 rlv2（集成战略）节点");
                 }
                 // 局内状态自愈：卡住的 GAME_SETTLE 待办 / PENDING 空待办
                 if (com.hypergryph.arknights.game.rlv2.repairCurrent(UserSyncData)) {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                        userDao.setUserData(uid, UserSyncData);
-                    }
                     LOGGER.info("[syncData] 集成战略局内状态已自愈");
                 }
             } catch (Exception e) {
@@ -445,18 +366,7 @@ public class account {
                 }
                 UserSyncData.getJSONObject("checkIn").put("canCheckIn", 1);
                 try {
-                    if (com.hypergryph.arknights.core.function.MissionHelper.dailyCheckInV3(UserSyncData)) {
-                        boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                        boolean retroChanged = false;
-                        try {
-                            retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                        } catch (Exception e) {
-                            ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                        }
-                        if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                            userDao.setUserData(uid, UserSyncData);
-                        }
-                    }
+                    com.hypergryph.arknights.core.function.MissionHelper.dailyCheckInV3(UserSyncData);
                 } catch (Exception e) {
                     LOGGER.warn("[syncData] V3 签到解锁失败: " + e.toString());
                 }
@@ -499,16 +409,13 @@ public class account {
             }
 
             try {
-                boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                boolean retroChanged = false;
+                calibrateFriendRequestFlag(UserSyncData, uid);
                 try {
-                    retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
+                    com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
                 } catch (Exception e) {
                     ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
                 }
-                if (calibrateMaxAp(UserSyncData) || friendFlagChanged || retroChanged) {
-                    userDao.setUserData(uid, UserSyncData);
-                }
+                calibrateMaxAp(UserSyncData);
             } catch (Exception e) {
                 LOGGER.error("写入用户数据失败, UID: " + uid, e);
                 return createErrorResponse(2, "数据存储失败");
@@ -533,8 +440,12 @@ public class account {
                 }
             } catch (Exception e) {
                 LOGGER.warn("[syncData] 关卡自愈失败: " + e.toString());
+                return createErrorResponse(2, "关卡进度修复失败，未保存本次变更");
             }
 
+            // Persist all repairs, reset flags and the same status timestamp that is returned.
+            // Writing inside individual repairs would invalidate this original snapshot.
+            if (!persistSync(user, UserSyncData)) return UserSnapshot.conflict();
             JSONObject result = new JSONObject(true);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("deleted", new JSONObject(true));  // 空对象而非null
@@ -547,6 +458,12 @@ public class account {
             return result;
         }
         return new JSONObject();
+    }
+
+    static boolean persistSync(Account original, JSONObject user) {
+        if (!UserSnapshot.trySave(original, user)) return false;
+        QuestBattle.hideInternalState(user);
+        return true;
     }
 
     private JSONObject createErrorResponse(int code, String message) {
