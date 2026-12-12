@@ -110,11 +110,15 @@ public final class MissionHelper {
 
 
     private static JSONObject missionRoot(JSONObject user) {
-        return user.getJSONObject("mission");
+        return user == null ? null : user.getJSONObject("mission");
     }
 
     public static JSONObject missionsOfType(JSONObject user, String type, boolean create) {
         JSONObject root = missionRoot(user);
+        if (root == null) {
+            if (!create || user == null) return null;
+            root = ActivityLedger.child(user, "mission");
+        }
         JSONObject missions = root.getJSONObject("missions");
         if (missions == null) {
             // 空存档（新建号/被清空）时补上 missions 节点，避免调用方 NPE
@@ -336,6 +340,13 @@ public final class MissionHelper {
         }
     }
 
+    public static boolean canClaim(JSONObject user, String id) {
+        JSONObject def = entry(id);
+        if (def == null || def.getString("type") == null || "ACTIVITY".equals(def.getString("type"))) return false;
+        JSONObject node = nodeOf(user, id);
+        return node != null && node.getIntValue("state") == 2 && isUnlocked(user, id) && progressFull(node);
+    }
+
     private static boolean progressFull(JSONObject node) {
         if (node == null) {
             return false;
@@ -346,7 +357,7 @@ public final class MissionHelper {
         }
         for (int i = 0; i < progress.size(); i++) {
             JSONObject p = progress.getJSONObject(i);
-            if (p.getIntValue("value") < p.getIntValue("target")) {
+            if (p == null || p.getIntValue("target") <= 0 || p.getIntValue("value") < p.getIntValue("target")) {
                 return false;
             }
         }
@@ -762,6 +773,12 @@ public final class MissionHelper {
                     items.add(reward.clone());
                     continue;
                 }
+                case "AP_SUPPLY" -> {
+                    JSONObject supplies = ArknightsApplication.apSupplies;
+                    if (supplies == null || supplies.getJSONObject(id) == null) {
+                        throw new IllegalArgumentException("活动理智补给配置缺失");
+                    }
+                }
                 case "CHAR" -> {
                     if (ArknightsApplication.characterJson == null
                             || ArknightsApplication.characterJson.getJSONObject(id) == null) {
@@ -800,6 +817,12 @@ public final class MissionHelper {
         int count = r.getIntValue("count");
         JSONObject status = user.getJSONObject("status");
         JSONObject inventory = user.getJSONObject("inventory");
+
+        if ("AP_SUPPLY".equals(type)) {
+            com.hypergryph.arknights.core.work.processArray.handleUserDataChange(r, user, 0L, -1);
+            items.add(r.clone());
+            return;
+        }
 
         // 见习笔记：不进背包，直接累计到 V3 里程碑积分
         if ("OPEN_SERVER_CREDIT".equals(type)) {
@@ -1199,7 +1222,7 @@ public final class MissionHelper {
         // ---- 以下为状态达标型模板（param[0]=="1"），由状态评估而非事件累加 ----
         String p0 = param.getString(0);
 
-        if ("CompleteStage".equals(template) && param.size() >= 3) {
+        if ("CompleteStage".equals(template) && "0".equals(p0) && param.size() >= 3) {
             String stageId = param.getString(1);
             int need = intOrDefault(param.getString(2), 1);
             return Math.min(stageCompleteTimes(user, stageId), need);
@@ -1538,7 +1561,7 @@ public final class MissionHelper {
             return false;
         }
         JSONObject e = entry(missionId);
-        if (e != null && "ACTIVITY".equals(e.getString("type")) && activityIndex().tracksStage(missionId)) {
+        if (e != null && "ACTIVITY".equals(e.getString("type")) && activityIndex().tracks(missionId)) {
             return progressFull(node); // 复刻期间只使用本期任务进度
         }
         int value = evaluateValue(user, e);
@@ -1620,7 +1643,7 @@ public final class MissionHelper {
             // 先收集，避免边遍历边改
             List<String> ids = new ArrayList<>(bucket.keySet());
             for (String id : ids) {
-                if ("ACTIVITY".equals(type) && activities.tracksStage(id)) {
+                if ("ACTIVITY".equals(type) && activities.tracks(id)) {
                     continue;
                 }
                 JSONObject node = bucket.getJSONObject(id);
@@ -1655,12 +1678,6 @@ public final class MissionHelper {
         // 代理指挥通关
         if (isReplay) {
             mergeTouched(touched, addProgress(user, "StageWithReplay", 1));
-        }
-        // CompleteStage 的 p0 约定：2 = 通关、3 = 三星、4 = 演习
-        String p0 = completeState >= 3 ? "3" : "2";
-        mergeTouched(touched, addProgressFiltered(user, "CompleteStage", p0, stageId, 1));
-        if (completeState >= 3) {
-            mergeTouched(touched, addProgressFiltered(user, "CompleteStage", "2", stageId, 1));
         }
         return touched;
     }
@@ -1698,49 +1715,44 @@ public final class MissionHelper {
             }
             String template = e.getString("template");
             JSONArray param = e.getJSONArray("param");
-            if (param == null || param.size() < 3) {
-                continue;
-            }
-
-            boolean hit = false;
-            if ("CompleteMainStage".equals(template)) {
-                hit = stageId.equals(param.getString(1));
-            } else if ("CompleteAnyStage".equals(template)) {
-                String joined = param.getString(1);
-                if (joined != null) {
-                    for (String s : joined.split("\\^")) {
-                        if (stageId.equals(s)) {
-                            hit = true;
-                            break;
-                        }
-                    }
+            if (param == null || param.size() < 2 || template == null) continue;
+            String mode = param.getString(0);
+            String arg = param.getString(1);
+            int target = param.size() >= 3 ? intOrDefault(param.getString(2), 1) : 1;
+            int value = completeTimes;
+            switch (template) {
+                case "CompleteMainStage" -> {
+                    if (!"1".equals(mode) || !stageId.equals(arg)) continue;
                 }
-            } else {
-                continue;
+                case "CompleteAnyStage" -> {
+                    // 第三个参数是最低评价，不是需要的通关次数。
+                    if (param.size() != 3 || target < 1 || target > 3 || stars < target || arg == null
+                            || !java.util.Arrays.asList(arg.split("\\^")).contains(stageId)) continue;
+                    target = value = 1;
+                }
+                case "CompleteStage" -> {
+                    if ("0".equals(mode)) {
+                        if (!stageId.equals(arg) || param.size() != 3) continue;
+                    } else if ("2".equals(mode) || "4".equals(mode)) {
+                        if ("2".equals(mode)) {
+                            if (param.size() != 3 || stars < intOrDefault(arg, 4)) continue;
+                        } else {
+                            JSONObject cfg = ArknightsApplication.stageTable == null ? null
+                                    : ArknightsApplication.stageTable.getJSONObject(stageId);
+                            if (cfg == null || !"FOUR_STAR".equals(cfg.getString("difficulty"))) continue;
+                            target = intOrDefault(arg, 0);
+                        }
+                        JSONObject old = nodeOf(user, missionId);
+                        JSONArray progress = old == null ? null : old.getJSONArray("progress");
+                        int prior = progress == null || progress.isEmpty() ? 0 : progress.getJSONObject(0).getIntValue("value");
+                        value = (int) Math.min(target, (long) Math.max(0, prior) + 1);
+                    } else continue;
+                }
+                default -> { continue; }
             }
-            if (!hit) {
-                continue;
-            }
-
-            if (stateOf(user, missionId) == 3) {
-                continue;   // 已领取
-            }
-            if (!isUnlocked(user, missionId)) {
-                continue;   // 解锁条件未满足
-            }
-
-            int target;
-            try {
-                target = Integer.parseInt(param.getString(2));
-            } catch (Exception ex) {
-                target = 1;
-            }
-            int value = Math.min(completeTimes, target);
-            setProgress(user, missionId, target, value);
-            if (value >= target) {
-                touched.add(missionId);
-                ArknightsApplication.LOGGER.info("[MissionHelper] {} 达成（{} {}/{}）", missionId, stageId, value, target);
-            }
+            if (target <= 0 || stateOf(user, missionId) == 3 || !isUnlocked(user, missionId)) continue;
+            setProgress(user, missionId, target, Math.min(value, target));
+            if (value >= target) touched.add(missionId);
         }
 
         // 关卡推进后可能满足某些 SUB 组的 unlockCondition（StageCondition）→ 逐组解锁
@@ -1778,6 +1790,7 @@ public final class MissionHelper {
         if (user == null || template == null || delta <= 0) {
             return touched;
         }
+        resetPeriodicalMissions(user);
         JSONObject root = user.getJSONObject("mission");
         JSONObject missionsTable = table().getJSONObject("missions");
         if (root == null || missionsTable == null) {
@@ -1803,7 +1816,7 @@ public final class MissionHelper {
                 continue;
             }
             JSONObject node = nodeOf(user, missionId);
-            if (node == null || node.getIntValue("state") != 2) {
+            if (!MissionPeriods.counts(e, node, missionsTable)) {
                 continue;
             }
             JSONArray progress = node.getJSONArray("progress");
@@ -1816,9 +1829,9 @@ public final class MissionHelper {
             if (target <= 0 || value >= target) {
                 continue;
             }
-            int nv = Math.min(target, value + delta);
+            int nv = (int) Math.min(target, (long) Math.max(0, value) + delta);
             p.put("value", nv);
-            if (nv >= target) {
+            if (nv >= target && node.getIntValue("state") == 2) {
                 touched.add(missionId);
                 ArknightsApplication.LOGGER.info("[MissionHelper] {} 达成（{} p0={} {}/{}）",
                         missionId, template, p0Filter, nv, target);
@@ -1891,7 +1904,7 @@ public final class MissionHelper {
                 continue;
             }
             for (String id : new ArrayList<>(bucket.keySet())) {
-                if ("ACTIVITY".equals(type) && activities.tracksStage(id)) {
+                if ("ACTIVITY".equals(type) && activities.tracks(id)) {
                     continue;
                 }
                 JSONObject node = bucket.getJSONObject(id);
@@ -1899,7 +1912,9 @@ public final class MissionHelper {
                     continue;
                 }
                 if (isUnlocked(user, id)) {
-                    setProgress(user, id, 1, 0);
+                    JSONArray old = node.getJSONArray("progress");
+                    if (old == null || old.isEmpty()) setProgress(user, id, 1, 0);
+                    else node.put("state", 2); // 后续累计档已有真实目标值与解锁前的进度
                     fixed++;
                 }
             }
@@ -1921,14 +1936,16 @@ public final class MissionHelper {
         while (!queue.isEmpty()) {
             String cur = queue.poll();
             for (String dep : PRE_DEPENDENTS.getOrDefault(cur, java.util.Collections.emptyList())) {
-                if (seen.add(dep) && stateOf(user, dep) == 0 && isUnlocked(user, dep)) {
+                if (seen.add(dep) && !MissionPeriods.periodic(typeOf(dep))
+                        && stateOf(user, dep) == 0 && isUnlocked(user, dep)) {
                     setProgress(user, dep, 1, 0);
                     activated.add(dep);
                     queue.add(dep);
                 }
             }
             for (String dep : GROUP_DEPENDENTS.getOrDefault(cur, java.util.Collections.emptyList())) {
-                if (seen.add(dep) && stateOf(user, dep) == 0 && isUnlocked(user, dep)) {
+                if (seen.add(dep) && !MissionPeriods.periodic(typeOf(dep))
+                        && stateOf(user, dep) == 0 && isUnlocked(user, dep)) {
                     setProgress(user, dep, 1, 0);
                     activated.add(dep);
                     queue.add(dep);
@@ -2086,6 +2103,13 @@ public final class MissionHelper {
         if (user == null || template == null || delta <= 0) {
             return touched;
         }
+        // 仅将已知结算事件计入活动。旧的击杀上报、交流开启和赠送线索事件
+        // 不能证明真实击杀或完整交付，勿用它们推进活动；原有日周任务继续按下方逻辑更新。
+        switch (template) {
+            case "NormalGacha", "CostAp", "GainIntimacy", "DeliveryOrder", "CompleteStageAnyType" ->
+                    mergeTouched(touched, activityIndex().count(user, ArknightsApplication.getTimestamp(), template, delta));
+        }
+        resetPeriodicalMissions(user);
         JSONObject root = user.getJSONObject("mission");
         if (root == null) {
             return touched;
@@ -2105,7 +2129,7 @@ public final class MissionHelper {
                 continue;
             }
             JSONObject node = nodeOf(user, missionId);
-            if (node == null || node.getIntValue("state") != 2) {
+            if (!MissionPeriods.counts(e, node, missionsTable)) {
                 continue;
             }
             JSONArray progress = node.getJSONArray("progress");
@@ -2118,9 +2142,9 @@ public final class MissionHelper {
             if (target <= 0 || value >= target) {
                 continue;
             }
-            int nv = Math.min(target, value + delta);
+            int nv = (int) Math.min(target, (long) Math.max(0, value) + delta);
             p.put("value", nv);
-            if (nv >= target) {
+            if (nv >= target && node.getIntValue("state") == 2) {
                 touched.add(missionId);
                 ArknightsApplication.LOGGER.info("[MissionHelper] {} 达成（{} {}/{}）", missionId, template, nv, target);
             }
@@ -2172,20 +2196,18 @@ public final class MissionHelper {
         }
         ladder.sort((a, b) -> Integer.compare(a.getIntValue("sortIndex"), b.getIntValue("sortIndex")));
 
-        long now = System.currentTimeMillis() / 1000L;
+        long now = ArknightsApplication.getTimestamp();
         for (JSONObject r : ladder) {
             String id = r.getString("id");
-            long endTime = r.getLongValue("endTime");
-            if (endTime > 0 && now > endTime) {
+            if (!MissionPeriods.inTime(r, now)) {
                 continue;    // 这一期已过期
             }
             if (bucket.getIntValue(id) == 1) {
                 continue;
             }
-            // 每一档消耗自己的 periodicalPointCost，领完就扣（够就扣，不够也照发）
             // 每一档消耗自己的 periodicalPointCost；**点数不够不能领**（否则一次完成日常会把整条阶梯领光）
             int cost = r.getIntValue("periodicalPointCost");
-            if (points < cost) {
+            if (cost <= 0 || points < cost) {
                 break;   // 阶梯按 sortIndex 递增，后面更贵，直接停
             }
             points -= cost;
@@ -2236,22 +2258,13 @@ public final class MissionHelper {
         if (rewardTable == null) {
             return gained;
         }
-        // 当期档位 = 存档里已初始化的 key ∪ 客户端点名要的 rewardId（后者可能还没初始化）
-        java.util.Set<String> ladderIds = new java.util.LinkedHashSet<>(bucket.keySet());
-        for (int i = 0; i < wanted.size(); i++) {
-            Object w = wanted.get(i);
-            if (w != null && !(w instanceof Number)) {
-                ladderIds.add(String.valueOf(w));
-            }
-        }
+        // 档位只由服务端当前周期决定，不得按请求参数把其他期次塞进存档。
+        java.util.Set<String> ladderIds = bucket.keySet();
         List<JSONObject> ladder = new ArrayList<>();
         for (String id : ladderIds) {
             JSONObject r = rewardTable.getJSONObject(id);
             if (r != null && type.equals(r.getString("type"))) {
                 ladder.add(r);
-                if (!bucket.containsKey(id)) {
-                    bucket.put(id, 0);      // 补一条当期记录
-                }
             }
         }
         ladder.sort((a, b) -> Integer.compare(a.getIntValue("sortIndex"), b.getIntValue("sortIndex")));
@@ -2272,11 +2285,10 @@ public final class MissionHelper {
             return gained;
         }
 
-        long now = System.currentTimeMillis() / 1000L;
+        long now = ArknightsApplication.getTimestamp();
         for (JSONObject r : ladder) {
             String id = r.getString("id");
-            long endTime = r.getLongValue("endTime");
-            if (endTime > 0 && now > endTime) {
+            if (!MissionPeriods.inTime(r, now)) {
                 continue;
             }
             if (!targets.contains(id)) {
@@ -2298,10 +2310,8 @@ public final class MissionHelper {
                 }
                 continue;
             }
-            // 每档消耗自己的点数（够就扣，不够也照发 —— 私服不卡点数，
-            // 否则客户端会一直重试同一个档位导致「获取物资」弹窗刷屏）
             int cost = r.getIntValue("periodicalPointCost");
-            if (points < cost) {
+            if (cost <= 0 || points < cost) {
                 ArknightsApplication.LOGGER.info("[MissionHelper] 兑换 {} 点数不足（需 {}，有 {}），跳过", id, cost, points);
                 continue;
             }
@@ -2344,32 +2354,12 @@ public final class MissionHelper {
         return point;
     }
 
-    /** 服务器固定用 Asia/Shanghai 判断 04:00 边界，避免 JVM 时区是 UTC 时错位 8 小时 */
-    private static java.util.Calendar shanghaiCalendar() {
-        return java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai"));
-    }
-
     public static long todayResetTs() {
-        java.util.Calendar c = shanghaiCalendar();
-        c.set(java.util.Calendar.HOUR_OF_DAY, 4);
-        c.set(java.util.Calendar.MINUTE, 0);
-        c.set(java.util.Calendar.SECOND, 0);
-        c.set(java.util.Calendar.MILLISECOND, 0);
-        long ts = c.getTimeInMillis() / 1000L;
-        long now = System.currentTimeMillis() / 1000L;
-        if (ts > now) {
-            ts -= 86400L;
-        }
-        return ts;
+        return MissionPeriods.dayAt(ArknightsApplication.getTimestamp());
     }
 
     public static long weekResetTs() {
-        long day = todayResetTs();
-        java.util.Calendar c = shanghaiCalendar();
-        c.setTimeInMillis(day * 1000L);
-        int dow = c.get(java.util.Calendar.DAY_OF_WEEK);   // 周日=1 … 周六=7
-        int back = (dow == java.util.Calendar.SUNDAY) ? 6 : dow - java.util.Calendar.MONDAY;
-        return day - back * 86400L;
+        return MissionPeriods.weekAt(ArknightsApplication.getTimestamp());
     }
 
     public static int guideV3Value(JSONObject user, JSONObject def) {
@@ -2894,8 +2884,12 @@ public final class MissionHelper {
             p.put("value", 0);
             fresh.add(p);
             node.put("progress", fresh);
-            // 前置没做完的保持「未解锁(1)」，否则会把整条每周任务链一次性全放开
-            node.put("state", isUnlocked(user, id) ? 2 : 1);
+            node.put("state", 1);
+        }
+        // 第一轮全部清零后再检查前置，避免依赖 JSONObject 的迭代顺序。
+        for (String id : bucket.keySet()) {
+            JSONObject node = bucket.getJSONObject(id);
+            if (node != null && isUnlocked(user, id)) node.put("state", 2);
         }
         // 点数与里程碑领取状态一起清空
         JSONObject root = user.getJSONObject("mission");
@@ -2920,18 +2914,19 @@ public final class MissionHelper {
             return false;
         }
         boolean changed = false;
-        long today = todayResetTs();
+        long now = ArknightsApplication.getTimestamp();
+        long today = MissionPeriods.dayAt(now);
         long lastDaily = root.getLongValue("lastDailyReset");
         if (lastDaily < today) {
-            resetGroup(user, "DAILY");
+            if (!MissionPeriods.rotateDaily(root, table(), now)) resetGroup(user, "DAILY");
             root.put("lastDailyReset", today);
             changed = true;
             ArknightsApplication.LOGGER.info("[MissionHelper] 每日任务已重置（本地 {}）", today);
         }
-        long week = weekResetTs();
+        long week = MissionPeriods.weekAt(now);
         long lastWeekly = root.getLongValue("lastWeeklyReset");
         if (lastWeekly < week) {
-            resetGroup(user, "WEEKLY");
+            if (!MissionPeriods.rotateWeekly(root, table(), now)) resetGroup(user, "WEEKLY");
             root.put("lastWeeklyReset", week);
             changed = true;
             ArknightsApplication.LOGGER.info("[MissionHelper] 每周任务已重置（本地 {}）", week);

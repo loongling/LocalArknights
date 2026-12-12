@@ -55,6 +55,7 @@ public class ArknightsApplication {
     public static JSONObject campaignStages;   // data/battle/campaignStages.json → CampaignStage（非永久剿灭关）
     public static JSONObject normalGachaData;
     public static JSONObject uniequipTable;
+    public static JSONObject uniequipMissionTable;
     public static JSONObject charPatchTable;   // char_patch_table.json（阿米娅三套模板）
     public static JSONObject retroTable;        // retro_table.json（复刻区块/情报道具）
     public static JSONObject mailTable;        // data/mail/mail_table.json（本地邮件定义）
@@ -604,7 +605,9 @@ public class ArknightsApplication {
             campaignStages = new JSONObject();
         }
         campaignRewards = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/battle/campaignRewards.json").getJSONObject("equipDict");
-        uniequipTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/uniequip_table.json").getJSONObject("equipDict");
+        JSONObject modules = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/uniequip_table.json");
+        uniequipTable = modules.getJSONObject("equipDict");
+        uniequipMissionTable = modules.getJSONObject("missionList");
         charPatchTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/char_patch_table.json");
         retroTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/retro_table.json");
         com.hypergryph.arknights.core.voucher.VoucherTable.load();
@@ -650,6 +653,7 @@ public class ArknightsApplication {
         activityStage = new JSONObject();
         normalGachaData = new JSONObject();
         uniequipTable = new JSONObject();
+        uniequipMissionTable = new JSONObject();
         charPatchTable = new JSONObject();
         retroTable = new JSONObject();
         skinGoodList = new JSONObject();

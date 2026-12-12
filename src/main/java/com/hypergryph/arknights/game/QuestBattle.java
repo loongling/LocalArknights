@@ -96,9 +96,14 @@ final class QuestBattle {
                 abandoned == null ? null : abandoned.stageId(), abandoned == null ? 0 : abandoned.spent());
     }
 
-    static Finish finish(JSONObject user, String battleId, int state, long now) {
+    static JSONObject reservation(JSONObject user, String battleId) {
         JSONObject pending = user.getJSONObject(PENDING);
-        if (pending == null || battleId == null || !battleId.equals(pending.getString("battleId"))) {
+        return pending != null && battleId != null && battleId.equals(pending.getString("battleId")) ? pending : null;
+    }
+
+    static Finish finish(JSONObject user, String battleId, int state, long now) {
+        JSONObject pending = reservation(user, battleId);
+        if (pending == null) {
             throw new Rejected("找不到待结算战斗，或该战斗已结算");
         }
         String id = pending.getString("stageId");

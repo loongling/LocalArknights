@@ -178,8 +178,9 @@ public class quest {
         if (settings.getBooleanValue("debug")) {
             inputState = 3;
         }
-        QuestBattle.Finish finished = QuestBattle.finish(
-                UserSyncData, BattleData.getString("battleId"), inputState, now);
+        String battleId = BattleData.getString("battleId");
+        JSONObject reservation = QuestBattle.reservation(UserSyncData, battleId);
+        QuestBattle.Finish finished = QuestBattle.finish(UserSyncData, battleId, inputState, now);
         String stageId = finished.stageId();
         JSONObject stage_table = stageTable.getJSONObject(stageId);
         if (stage_table == null) throw new QuestBattle.Rejected("关卡配置不存在");
@@ -199,6 +200,9 @@ public class quest {
             return failure;
         }
 
+        // Only a server simulation may seal module evidence. Never infer deployment
+        // or per-operator statistics from BattleData, roster edits or replay uploads.
+        JSONObject moduleDelta = ModuleBattle.consume(UserSyncData, reservation, finished);
         JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
         JSONObject troop = new JSONObject(true);
         int DropRate = settings.getIntValue("dropRate");
@@ -279,6 +283,7 @@ public class quest {
         // 15.1 实时重算任务并下发增量（不只看 touchedMissions：
         //      状态型任务/见习任务可能只靠重算推进，也必须让客户端看到）
         JSONObject modifiedDelta = playerDataDelta.getJSONObject("modified");
+        if (moduleDelta != null) modifiedDelta.put("equipment", moduleDelta);
         MissionHelper.syncAndPutDelta(UserSyncData, modifiedDelta, missionSnap);
         if (activityRewardDelta != null && UserSyncData.getJSONObject("tshop") != null) {
             modifiedDelta.put("tshop", UserSyncData.getJSONObject("tshop"));

@@ -67,8 +67,8 @@ public class processArray {
             charGroup.put("favorPoint", 0);
             troop.getJSONObject("charGroup").put(charId, charGroup);
 
-            // 潜能材料初始化为 0
-            user.getJSONObject("inventory").put("p_" + charId, 0);
+            // 活动干员可能晚于商店信物入账，不能清空已持有的信物。
+            user.getJSONObject("inventory").putIfAbsent("p_" + charId, 0);
 
             // 图鉴
             putDexNav(user, charId, charInstId, 1);

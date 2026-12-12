@@ -2,7 +2,11 @@ package com.hypergryph.arknights.core.function;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.hypergryph.arknights.ArknightsApplication;
+import com.hypergryph.arknights.core.file.IOTools;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -14,18 +18,32 @@ import static com.hypergryph.arknights.core.function.ActivityLedger.child;
 /** 单次加载的活动表索引。进度属于活动任务，而非可被多期沿用的关卡。 */
 public final class ActivityMissions {
     private final JSONObject table;
+    private final JSONObject weeklyZones;
+    private final Set<String> counters = new HashSet<>();
     private final Map<String, JSONObject> groups = new LinkedHashMap<>();
     private final Map<String, JSONObject> missions = new HashMap<>();
     private final Map<String, Goal> goals = new HashMap<>();
 
     ActivityMissions(JSONObject table) {
+        this(table, weeklyTypes());
+    }
+
+    private static JSONObject weeklyTypes() {
+        Path path = Path.of(System.getProperty("user.dir"), "data", "excel", "zone_table.json");
+        JSONObject zones = Files.isRegularFile(path) ? IOTools.ReadJsonFile(path.toString()) : null;
+        return zones == null ? null : zones.getJSONObject("weeklyAdditionInfo");
+    }
+
+    ActivityMissions(JSONObject table, JSONObject weeklyZones) {
         this.table = table;
+        this.weeklyZones = weeklyZones;
         index(table.getJSONArray("missionGroup"), groups);
         index(table.getJSONArray("missionData"), missions);
         missions.forEach((id, def) -> {
             Goal goal = goalOf(def);
             if (goal != null) {
                 goals.put(id, goal);
+                if (goal.counter() != null) counters.add(goal.counter());
             }
         });
     }
@@ -42,7 +60,7 @@ public final class ActivityMissions {
     boolean uses(JSONObject source) { return table == source; }
     JSONObject mission(String id) { return missions.get(id); }
     JSONObject group(String id) { return groups.get(id); }
-    boolean tracksStage(String id) { return goals.containsKey(id); }
+    boolean tracks(String id) { return goals.containsKey(id); }
 
     private JSONObject info(String id) {
         JSONObject basic = table.getJSONObject("basicInfo");
@@ -56,8 +74,10 @@ public final class ActivityMissions {
                 && (g.getLongValue("endTs") <= 0 || now <= g.getLongValue("endTs"));
     }
 
-    private record Goal(Set<String> stages, int target, int stars) {
+    // 只识别已有服务端事件能提供全部输入的参数形态。不同期的计数不能由全局通关次数推断。
+    private record Goal(Set<String> stages, int target, int stars, String counter) {
         int history(JSONObject user) {
+            if (counter != null) return -1;
             JSONObject dungeon = user.getJSONObject("dungeon");
             JSONObject records = dungeon == null ? null : dungeon.getJSONObject("stages");
             if (records == null) {
@@ -87,6 +107,57 @@ public final class ActivityMissions {
     private static Goal goalOf(JSONObject def) {
         String template = def.getString("template");
         JSONArray p = def.getJSONArray("param");
+        if (p == null || template == null || p.size() < 2) return null;
+        String mode = p.getString(0);
+        String arg = p.getString(1);
+        int size = p.size();
+        boolean simple = "0".equals(mode);
+        boolean byId = "1".equals(mode);
+        try {
+            switch (template) {
+                case "CompleteStage" -> {
+                    if (!simple || size != 3 || arg == null || arg.isBlank()) return null;
+                    return goal(Set.of(arg), p.getString(2), null);
+                }
+                case "CompleteMainStage" -> {
+                    if (simple && size == 3 && "2".equals(arg)) return goal(Set.of(), p.getString(2), "paidMain");
+                    if (!byId || arg == null || arg.isBlank() || !(size == 2 || size == 3 && "2".equals(p.getString(2)))) return null;
+                    // 与主线难度联动相同：仅在表内实际存在高难度关卡时才纳入。
+                    Set<String> ids = new HashSet<>();
+                    ids.add(arg);
+                    JSONObject stages = ArknightsApplication.stageTable;
+                    if (stages != null && (arg.startsWith("main_") || arg.startsWith("easy_"))) {
+                        String suffix = arg.substring(5);
+                        for (String prefix : new String[]{"main_", "tough_"}) {
+                            JSONObject cfg = stages.getJSONObject(prefix + suffix);
+                            String kind = "main_".equals(prefix) ? "NORMAL" : "TOUGH";
+                            if (cfg != null && kind.equals(cfg.getString("diffGroup"))) ids.add(prefix + suffix);
+                        }
+                    }
+                    return new Goal(ids, 1, 2, null);
+                }
+                case "CompleteDailyStage" -> {
+                    return byId && size == 3 && "MATERIAL".equals(arg) ? goal(Set.of(), p.getString(2), "material") : null;
+                }
+                case "CostAp", "SendClue", "GainIntimacy" -> {
+                    if ("CostAp".equals(template) && !hasReward(def)) return null;
+                    return simple && size == 2 ? goal(Set.of(), arg, template) : null;
+                }
+                case "StartInfoShare", "DeliveryOrder" -> {
+                    return byId && size == 2 ? goal(Set.of(), arg, template) : null;
+                }
+                case "CompleteStageAnyType", "CompleteStageOrCampaign", "EnemyKillInAnyStage" -> {
+                    if (!simple || !(size == 2 || size == 3 && "2".equals(p.getString(2)))) return null;
+                    String event = "CompleteStageOrCampaign".equals(template) ? "CompleteStageAnyType" : template;
+                    return goal(Set.of(), arg, event);
+                }
+                case "NormalGacha" -> {
+                    return simple && size == 3 && "-1".equals(arg) ? goal(Set.of(), p.getString(2), template) : null;
+                }
+            }
+        } catch (NumberFormatException invalid) {
+            return null;
+        }
         boolean any = "CompleteAnyStage".equals(template);
         if ((!any && !"CompleteStageAct".equals(template)) || p == null || p.size() < 3
                 || p.getString(1) == null) {
@@ -106,7 +177,21 @@ public final class ActivityMissions {
                 ids.add(raw.trim()); // #f# 是突袭关卡 ID 的一部分
             }
         }
-        return ids.isEmpty() || target < 1 || stars < 1 || stars > 3 ? null : new Goal(ids, target, stars);
+        return ids.isEmpty() || target < 1 || stars < 1 || stars > 3 ? null : new Goal(ids, target, stars, null);
+    }
+
+    private static Goal goal(Set<String> ids, String target, String counter) {
+        int n = Integer.parseInt(target);
+        return n > 0 ? new Goal(ids, n, 2, counter) : null;
+    }
+
+    private static boolean hasReward(JSONObject def) {
+        JSONArray rows = def.getJSONArray("rewards");
+        for (int i = 0; rows != null && i < rows.size(); i++) {
+            JSONObject r = rows.getJSONObject(i);
+            if (r != null && r.getString("type") != null && !"NONE".equals(r.getString("type"))) return true;
+        }
+        return false;
     }
 
     static int historicalValue(JSONObject user, JSONObject def) {
@@ -116,10 +201,26 @@ public final class ActivityMissions {
 
     /** 登录与关卡结算共用；仅建立已实现的任务。复刻不继承原期的次数和最高星。 */
     JSONArray sync(JSONObject user, long now, String stageId, int stars) {
-        return sync(user, now, stageId, stars, null);
+        String event = null;
+        JSONObject stages = ArknightsApplication.stageTable;
+        JSONObject cfg = stages == null || stageId == null ? null : stages.getJSONObject(stageId);
+        if (cfg != null && stars >= 2) {
+            if ("MAIN".equals(cfg.getString("stageType")) && cfg.getIntValue("apCost") > 0) {
+                event = "paidMain";
+            } else if ("DAILY".equals(cfg.getString("stageType")) && weeklyZones != null) {
+                JSONObject zone = weeklyZones.getJSONObject(cfg.getString("zoneId"));
+                if (zone != null && "MATERIAL".equals(zone.getString("type"))) event = "material";
+            }
+        }
+        return sync(user, now, stageId, stars, null, event, 1);
     }
 
-    private JSONArray sync(JSONObject user, long now, String stageId, int stars, String onlyAct) {
+    JSONArray count(JSONObject user, long now, String event, int delta) {
+        if (delta <= 0 || event == null || !counters.contains(event)) return new JSONArray();
+        return sync(user, now, null, 0, null, event, delta);
+    }
+
+    private JSONArray sync(JSONObject user, long now, String stageId, int stars, String onlyAct, String event, int delta) {
         JSONArray became = new JSONArray();
         for (String actId : groups.keySet()) {
             if ((onlyAct != null && !onlyAct.equals(actId)) || !available(actId, now)) {
@@ -134,7 +235,8 @@ public final class ActivityMissions {
                 String id = ids.getString(i);
                 JSONObject def = missions.get(id);
                 Goal goal = goals.get(id);
-                if (goal == null || !actId.equals(def.getString("missionGroup"))) {
+                if (goal == null || !actId.equals(def.getString("missionGroup"))
+                        || (event != null && stageId == null && !event.equals(goal.counter()))) {
                     continue;
                 }
                 JSONObject root = child(user, "mission");
@@ -156,12 +258,14 @@ public final class ActivityMissions {
                 int value = before;
                 long cutoff = def.getLongValue("countEndTs");
                 if (running && (cutoff <= 0 || now <= cutoff)) {
-                    if (stageId != null && stars >= goal.stars() && stars >= 2
+                    if (goal.counter() != null && goal.counter().equals(event)) {
+                        value = (int) Math.min(goal.target(), (long) value + delta);
+                    } else if (stageId != null && stars >= goal.stars() && stars >= 2
                             && goal.stages().contains(stageId) && value < goal.target()) {
                         value++;
                     }
                     // 原期旧存档缺失任务时补算；事件已更新关卡记录，取最大值而不重复相加。
-                    if (!rerun && value < goal.target()) {
+                    if (goal.counter() == null && !rerun && value < goal.target()) {
                         value = Math.max(value, goal.history(user));
                     }
                 }
@@ -214,7 +318,7 @@ public final class ActivityMissions {
             throw new IllegalArgumentException("活动任务组配置不完整");
         }
         JSONObject user = JSONObject.parseObject(save);
-        sync(user, now, null, 0, actId);
+        sync(user, now, null, 0, actId, null, 0);
         JSONObject root = child(user, "mission");
         JSONObject flags = child(root, "missionGroups");
         JSONObject bucket = child(child(root, "missions"), "ACTIVITY");

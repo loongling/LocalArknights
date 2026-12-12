@@ -8,6 +8,7 @@ import com.hypergryph.arknights.core.dao.userDao;
 import com.hypergryph.arknights.core.dao.UserSnapshot;
 import com.hypergryph.arknights.core.file.IOTools;
 import com.hypergryph.arknights.core.pojo.Account;
+import com.hypergryph.arknights.core.function.MissionHelper;
 
 import java.util.*;
 import java.util.concurrent.ThreadLocalRandom;
@@ -80,12 +81,18 @@ public class gacha {
             // 读取用户数据
             JSONObject userData = JSONObject.parseObject(account.getUser());
             // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            String missionSnap = MissionHelper.snapshotMission(userData);
             JSONObject recruitSlot = userData.getJSONObject("recruit")
                     .getJSONObject("normal")
                     .getJSONObject("slots")
                     .getJSONObject(String.valueOf(slotId));
 
+            if (recruitSlot == null || recruitSlot.getIntValue("state") != 1) {
+                return createErrorResponse(5754, "招募位不可用");
+            }
+            if (duration <= 0 || duration > RECRUIT_FULL_DURATION_SEC || tagList == null) {
+                return createErrorResponse(400, "招募时长或标签无效");
+            }
             // 检查招募许可
             int recruitLicense = userData.getJSONObject("status").getIntValue("recruitLicense");
             if (recruitLicense <= 0) {
@@ -94,7 +101,7 @@ public class gacha {
             }
 
             // 更新招募信息
-            long currentTime = System.currentTimeMillis() / 1000;
+            long currentTime = ArknightsApplication.getTimestamp();
             recruitSlot.put("state", 2);
             recruitSlot.put("selectTags", createSelectTags(tagList));
             recruitSlot.put("startTs", currentTime);
@@ -106,10 +113,6 @@ public class gacha {
             // 更新招募许可数量
             userData.getJSONObject("status").put("recruitLicense", recruitLicense - 1);
 
-            // 保存用户数据
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "NormalGacha", 1);
-            userDao.setUserData(account.getUid(), userData);
-
             // 构建响应
             JSONObject result = new JSONObject();
             JSONObject playerDataDelta = new JSONObject();
@@ -117,7 +120,8 @@ public class gacha {
             modified.put("recruit", userData.getJSONObject("recruit"));
             modified.put("status", userData.getJSONObject("status"));
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
-            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject());
             result.put("playerDataDelta", playerDataDelta);
@@ -157,7 +161,7 @@ public class gacha {
         JSONObject userData = JSONObject.parseObject(account.getUser());
 
         // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+        String missionSnap = MissionHelper.snapshotMission(userData);
         JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
         JSONObject recruitSlot = slots == null ? null : slots.getJSONObject(String.valueOf(slotId));
         if (recruitSlot == null) {
@@ -168,6 +172,9 @@ public class gacha {
         if (slotState != 2 && slotState != 3) {
             response.setStatus(400);
             return createErrorResponse(5754, "recruit_slot_state_error: state=" + slotState);
+        }
+        if (slotState == 2 && recruitSlot.getLongValue("realFinishTs") > ArknightsApplication.getTimestamp()) {
+            return createErrorResponse(5755, "招募尚未完成");
         }
         JSONArray selectTags = recruitSlot.getJSONArray("selectTags");
         // 招募时长决定稀有度区间；满 9 小时 + 资深/高级资深干员 tag 会触发保底。
@@ -180,8 +187,7 @@ public class gacha {
         JSONObject gachaResult = performNormalGacha(userData, selectTags, durationSec);
 
         updateUserAfterNormalGacha(userData, gachaResult, slotId);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "BoostNormalGacha", 1);
-        userDao.setUserData(account.getUid(), userData);
+        MissionHelper.addProgress(userData, "NormalGacha", 1);
 
         // 4) 构建响应
         //    客户端 FinishNormalGachaResponse = { int result; GachaResult charGet; }
@@ -199,7 +205,8 @@ public class gacha {
 
         JSONObject playerDataDelta = new JSONObject(true);
         // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
         result.put("playerDataDelta", playerDataDelta);
@@ -237,7 +244,7 @@ public class gacha {
 
         JSONObject userData = JSONObject.parseObject(account.getUser());
         // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+        String missionSnap = MissionHelper.snapshotMission(userData);
         JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
         JSONObject recruitSlot = slots == null ? null : slots.getJSONObject(String.valueOf(slotId));
         if (recruitSlot == null) {
@@ -276,14 +283,15 @@ public class gacha {
             recruitSlot.put("maxFinishTs", now);
         }
 
-        userDao.setUserData(account.getUid(), userData);
+        if (ticket > 0) MissionHelper.addProgress(userData, "BoostNormalGacha", 1);
 
         JSONObject modified = new JSONObject(true);
         modified.put("recruit", userData.getJSONObject("recruit"));
         modified.put("status", status);
         JSONObject playerDataDelta = new JSONObject(true);
         // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
 
@@ -352,7 +360,7 @@ public class gacha {
             return createErrorResponse(5754, "recruit_slot_not_found: " + slotId);
         }
         resetRecruitSlot(slot);
-        userDao.setUserData(account.getUid(), userData);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
         ArknightsApplication.LOGGER.info("[gacha] 取消招募 slot={}，标签重置为 {}", slotId, slot.getJSONArray("tags"));
         return recruitSlotDelta(userData, slotId);
     }
@@ -399,7 +407,7 @@ public class gacha {
             slot.put("state", 1);
             slot.put("selectTags", new JSONArray());
         }
-        userDao.setUserData(account.getUid(), userData);
+        if (!UserSnapshot.trySave(account, userData)) return UserSnapshot.conflict();
 
         JSONObject result = recruitSlotDelta(userData, slotId);
         JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
@@ -551,6 +559,7 @@ public class gacha {
         JSONObject user = JSONObject.parseObject(account.getUser());
         GachaPoolRules rules = new GachaPoolRules(poolId, table, pool);
         try {
+            GachaMilestones.requireOpen(poolId, table, ArknightsApplication.getTimestamp());
             if (rules.choose(user, jsonBody.get("upChar")) && !UserSnapshot.trySave(account, user)) {
                 return UserSnapshot.conflict();
             }
@@ -912,7 +921,7 @@ public class gacha {
 
         if (isNew) {
             // 新角色处理
-            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainTeamChar", 1);
+            MissionHelper.addProgress(userData, "GainTeamChar", 1);
             Pattern pattern = Pattern.compile("char_(\\d+)_");
             Matcher matcher = pattern.matcher(charId);
             ArknightsApplication.LOGGER.info("rewardSId:" + charId);
@@ -1171,37 +1180,6 @@ public class gacha {
     }
 
     /**
-     * 双 UP 池每次抽卡后更新选调进度：
-     * {@code showCnt += drawCount}，命中第 k 名 UP 6★ 时 {@code hitCharState = k+1}。
-     */
-    static void touchDoubleGachaState(JSONObject userData, String poolId,
-                                      JSONObject poolData, JSONArray gachaResults) {
-        if (userData == null || !isDoublePool(poolId) || gachaResults == null) {
-            return;
-        }
-        JSONObject node = doubleNodeOf(userData, poolId);
-        node.put("showCnt", node.getIntValue("showCnt") + gachaResults.size());
-        JSONArray up6 = upSixCharIds(poolData);
-        for (int i = 0; i < gachaResults.size(); i++) {
-            JSONObject r = gachaResults.getJSONObject(i);
-            if (r == null || r.getIntValue("rarity") != 5) {
-                continue;
-            }
-            String charId = r.getString("charId");
-            for (int k = 0; k < up6.size(); k++) {
-                if (up6.getString(k).equals(charId)) {
-                    node.put("hitCharState", k + 1);
-                    node.put("hitCharId", charId);
-                    ArknightsApplication.LOGGER.info(
-                            "[gacha] 选调进度 {}：命中第 {} 名 UP 6★ {}（showCnt={}）",
-                            poolId, k + 1, charId, node.getIntValue("showCnt"));
-                    break;
-                }
-            }
-        }
-    }
-
-    /**
      * 老存档自愈：已在该双 UP 池抽过（gacha.normal/limit 有 cnt）但没有 gacha.double 节点时，
      * 用已抽次数回填 showCnt（命中记录无法回溯，hitCharState 从 0 起算）。
      */
@@ -1254,7 +1232,7 @@ public class gacha {
                                             HttpServletResponse response, JSONArray itemList) {
         JSONObject userData = JSONObject.parseObject(account.getUser());
         // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+        String missionSnap = MissionHelper.snapshotMission(userData);
         // 老存档缺少 gacha.double 时先按已抽次数回填，避免选调累计从 0 重新开始
         try {
             repairDoubleGachaState(userData);
@@ -1262,6 +1240,14 @@ public class gacha {
             ArknightsApplication.LOGGER.warn("[gacha] 选调节点自愈失败: {}", e.toString());
         }
         JSONObject status = userData.getJSONObject("status");
+        long now = ArknightsApplication.getTimestamp();
+        JSONObject table = poolTable();
+        JSONObject row;
+        try {
+            row = GachaMilestones.requireOpen(poolId, table, now);
+        } catch (IllegalArgumentException e) {
+            return createErrorResponse(400, e.getMessage());
+        }
 
         if (drawCount == 1) {
             // 对齐客户端 GachaType：0=Diamond 1=SingleTicket 2=TenTicket 3=LimitSingle
@@ -1283,10 +1269,7 @@ public class gacha {
                 if (inv == null || inv.getIntValue("classicGachaTicket") < drawCount) {
                     return createErrorResponse(5771, "gacha_tkt_state_error");
                 }
-            } else if (useTkt == 3) {
-                // 限定池免费单抽：不消耗任何资源
-                ArknightsApplication.LOGGER.info("[gacha] useTkt=3 限定免费单抽（不扣费）");
-            } else {
+            } else if (useTkt != 3) { // 免费单抽在 GachaMilestones 中核对配置、期次和当日用量
                 if (status.getIntValue("diamondShard") < diamondCost * drawCount) {
                     return createErrorResponse(5647, "not enough diamond shard");
                 }
@@ -1315,7 +1298,7 @@ public class gacha {
         if (poolData == null) {
             return createEmptyPoolResponse();
         }
-        GachaPoolRules rules = new GachaPoolRules(poolId, poolTable(), poolData);
+        GachaPoolRules rules = new GachaPoolRules(poolId, table, poolData);
         JSONObject selection;
         try {
             selection = rules.selection(userData);
@@ -1351,22 +1334,25 @@ public class gacha {
 
         // 每一抽都直接更新同一个存档节点，单抽与十连共用进度。
         JSONObject history = rules.history(userData);
-        // 标准选调（SINGLE_*）才有 150 抽定向保底
-        boolean singlePool = poolId.startsWith("SINGLE");
-        int upCounter = singlePool ? singleUpCounter(userData, poolId) : 0;
+        GachaMilestones milestones;
+        try {
+            milestones = new GachaMilestones(userData, row, table, poolData, history, drawCount, useTkt == 3, now);
+        } catch (IllegalArgumentException e) {
+            return createErrorResponse(400, e.getMessage());
+        }
+        JSONArray obtained = new JSONArray();
+        JSONObject extra = null;
         for (int i = 0; i < drawCount; i++) {
             boolean forceFivePlus = GachaPoolRules.forceFivePlus(history);
-            boolean forceUpSix = singlePool && shouldForceUpSixStar(upCounter);
             JSONObject gachaResult = performSingleGacha(userData, chars, buildingChars,
                     availCharInfo, softPityEnabled ? gachaCount : 0, poolId, forceFivePlus,
-                    forceUpSix, rules, selection);
-            GachaPoolRules.record(history, gachaResult.getIntValue("rarity"));
-            // 定向保底计数：出了当期 UP 6★ 归零，否则 +1
-            if (singlePool) {
-                boolean isUp6 = gachaResult.getIntValue("rarity") == 5
-                        && isUpChar(upCharInfoFor(poolData), gachaResult.getString("charId"), 5);
-                upCounter = isUp6 ? 0 : upCounter + 1;
-                setSingleUpCounter(userData, poolId, upCounter);
+                    milestones, rules, selection);
+            obtained.add(gachaResult);
+            String bonusId = milestones.record(userData, gachaResult);
+            if (bonusId != null) {
+                // 额外赠送单独入队：不能改变十连长度、保底、下一抽的星级或契约数量。
+                extra = grantAdvancedCharacter(userData, chars, buildingChars, bonusId, 5);
+                obtained.add(extra);
             }
             gachaResults.add(gachaResult);
 
@@ -1377,9 +1363,6 @@ public class gacha {
                 gachaCount++;
             }
         }
-
-        // 双 UP 选调进度（gacha.double）：必须在本方法内、落库之前更新
-        touchDoubleGachaState(userData, poolId, poolData, gachaResults);
 
         // 保存保底数据
         exGachaData.put(gachaType, gachaCount);
@@ -1421,7 +1404,7 @@ public class gacha {
         }
 
         //处理 dexNav
-        JSONObject dexNav0 = performDexNav(gachaResults, userData);
+        JSONObject dexNav0 = performDexNav(obtained, userData);
         JSONObject dexNav = dexNav0.getJSONObject("dexNav");
 
         // 构建响应
@@ -1433,6 +1416,7 @@ public class gacha {
         } else {
             result.put("gachaResultList", gachaResults);
         }
+        if (extra != null) result.put("bonusCharGet", extra);
 
         JSONObject playerDataDelta = new JSONObject();
         JSONObject modified = new JSONObject();
@@ -1441,9 +1425,10 @@ public class gacha {
         modified.put("inventory", userData.getJSONObject("inventory"));
         modified.put("consumable", userData.getJSONObject("consumable"));
         modified.put("gacha", userData.getJSONObject("gacha"));
+        modified.put("building", userData.getJSONObject("building"));
         modified.put("dexNav", dexNav);
         // 任务、扣费、获得物品与保底状态必须作为同一份快照保存。
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
         if (!UserSnapshot.trySave(account, userData)) {
             return UserSnapshot.conflict();
         }
@@ -1590,77 +1575,6 @@ public class gacha {
     }
 
 
-    /** 标准选调定向保底阈值：150 抽 */
-    static final int SINGLE_UP_PITY = 150;
-
-    /** 是否该强制出当期 UP 六星（计数达到 150） */
-    static boolean shouldForceUpSixStar(int counter) {
-        return counter >= SINGLE_UP_PITY;
-    }
-
-    /** 该干员是否是指定稀有度的当期 UP */
-    static boolean isUpChar(JSONArray upCharInfo, String charId, int rarityRank) {
-        if (upCharInfo == null || charId == null) {
-            return false;
-        }
-        for (int i = 0; i < upCharInfo.size(); i++) {
-            JSONObject up = upCharInfo.getJSONObject(i);
-            if (up == null || up.getIntValue("rarityRank") != rarityRank) {
-                continue;
-            }
-            JSONArray list = up.getJSONArray("charIdList");
-            if (list == null) {
-                continue;
-            }
-            for (int j = 0; j < list.size(); j++) {
-                if (charId.equals(list.getString(j))) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /** 读该池的定向保底计数（官方字段 gacha.single[poolId].singleEnsureCnt） */
-    static int singleUpCounter(JSONObject userData, String poolId) {
-        JSONObject gacha = userData == null ? null : userData.getJSONObject("gacha");
-        JSONObject single = gacha == null ? null : gacha.getJSONObject("single");
-        JSONObject node = single == null ? null : single.getJSONObject(poolId);
-        if (node == null) {
-            return 0;
-        }
-        // 兼容早期版本写过的 cnt
-        return node.containsKey("singleEnsureCnt") ? node.getIntValue("singleEnsureCnt")
-                : node.getIntValue("cnt");
-    }
-
-    /** 写该池的定向保底计数 */
-    static void setSingleUpCounter(JSONObject userData, String poolId, int value) {
-        if (userData == null || poolId == null) {
-            return;
-        }
-        JSONObject gacha = userData.getJSONObject("gacha");
-        if (gacha == null) {
-            gacha = new JSONObject(true);
-            userData.put("gacha", gacha);
-        }
-        JSONObject single = gacha.getJSONObject("single");
-        if (single == null) {
-            single = new JSONObject(true);
-            gacha.put("single", single);
-        }
-        JSONObject node = single.getJSONObject(poolId);
-        if (node == null) {
-            node = new JSONObject(true);
-            single.put(poolId, node);
-        }
-        node.put("singleEnsureCnt", Math.max(0, value));
-        if (value <= 0) {
-            node.put("singleEnsureUse", false);
-        }
-    }
-
-
     /** 从卡池数据里取 UP 列表（容错：缺字段返回 null） */
     static JSONArray upCharInfoFor(JSONObject poolData) {
         try {
@@ -1672,20 +1586,10 @@ public class gacha {
     }
 
 
-    /** 定向保底出货后写 singleEnsureUse=true（客户端据此隐藏保底提示） */
-    static void markSingleEnsureUsed(JSONObject userData, String poolId) {
-        JSONObject gacha = userData == null ? null : userData.getJSONObject("gacha");
-        JSONObject single = gacha == null ? null : gacha.getJSONObject("single");
-        JSONObject node = single == null ? null : single.getJSONObject(poolId);
-        if (node != null) {
-            node.put("singleEnsureUse", true);
-        }
-    }
-
     private JSONObject performSingleGacha(JSONObject userData, JSONObject chars,
                                           JSONObject buildingChars, JSONArray availCharInfo,
                                           int gachaCount, String poolId, boolean forceFivePlus,
-                                          boolean forceUpSixStar, GachaPoolRules rules,
+                                          GachaMilestones milestones, GachaPoolRules rules,
                                           JSONObject selection) {
         // ── 构建概率数组（万分比 10000bp，软保底时其余档等比压缩）──
         int[] baseBp = new int[6];          // rarityRank -> bp
@@ -1726,10 +1630,8 @@ public class gacha {
                     others.add(id);
                 }
             }
-            if (forceUpSixStar && rank == 5 && !upList.isEmpty()) {
-                charId = upList.get(random.nextInt(upList.size()));
-                markSingleEnsureUsed(userData, poolId);
-            } else {
+            if (rank == 5) charId = milestones.onSix(random);
+            if (charId == null) {
                 charId = pickCharWithinRarity(upList, others, upInfo.getDoubleValue("percent"), random);
             }
         }
@@ -1737,6 +1639,11 @@ public class gacha {
             charId = charIdList.getString(random.nextInt(charIdList.size()));
         }
 
+        return grantAdvancedCharacter(userData, chars, buildingChars, charId, rank);
+    }
+
+    private JSONObject grantAdvancedCharacter(JSONObject userData, JSONObject chars,
+                                               JSONObject buildingChars, String charId, int rarity) {
         // 检查是否已有角色
         Pattern pattern = Pattern.compile("char_(\\d+)_");
         Matcher matcher = pattern.matcher(charId);
@@ -1762,7 +1669,7 @@ public class gacha {
         // 构建结果
         JSONObject result = new JSONObject();
         result.put("charId", charId);
-        result.put("rarity", selectedRank.getIntValue("rarityRank"));
+        result.put("rarity", rarity);
         JSONArray itemGet = new JSONArray();
 
         if (isNew) {
@@ -1790,11 +1697,10 @@ public class gacha {
                     userData.getJSONObject("status").getIntValue("hggShard") + 1);
 
             // 初始化潜能
-            userData.getJSONObject("inventory").put("p_" + charId, 0);
+            userData.getJSONObject("inventory").putIfAbsent("p_" + charId, 0);
         } else {
             // 重复角色处理
             JSONObject existingChar = chars.getJSONObject(String.valueOf(charInstId));
-            int rarity = selectedRank.getIntValue("rarityRank");
             int potentialRank = existingChar.getIntValue("potentialRank");
 
             // 根据稀有度添加物品

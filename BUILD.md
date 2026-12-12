@@ -24,7 +24,7 @@ Wrapper 固定 Maven 3.9.9 并校验发行包 SHA-256。第一次运行需要访
 已装好 Maven 3.9.9 也可用 `mvn -B -ntp clean verify`。只有 Wrapper 和依赖都已缓存后，才可加 `-o` 做离线构建。
 
 - 通过标准：控制台显示 `BUILD SUCCESS`、测试数不为零，失败和错误均为零；用例报告在 `target/surefire-reports/`。
-- 本版产物：`target/hypergryph-0.6.2.8-beta.jar`。使用重新构建的 JAR，不能用仓库内历史预编译 JAR 替代。不要运行 `.jar.original`。
+- 本版产物：`target/hypergryph-0.6.2.9-beta.jar`。使用重新构建的 JAR，不能用仓库内历史预编译 JAR 替代。不要运行 `.jar.original`。
 - 使用 `--release 17` 编译，版本号来自 POM。归档时间固定用于重复构建，不能作为实际构建日期。
 - Surefire 会将测试工作目录切到 `target/test-classes/isolated-runtime/`。里面的最小 `config.json` 是测试夹具，不是可运行的服务器配置。通过 IDE 直接跑测试时也应把工作目录设为这个目录。
 - 测试使用合成数据、Spring MockMvc 和 H2 内存库，替换会监听端口的 Netty 组件，不进入生产 `main()`。测试并不代表已连接客户端、在 MySQL 8 验证或所有玩法都已实现。
@@ -46,12 +46,12 @@ py -3 scripts/check_runtime.py D:\Arknights\LocalArknights_rootlocation
 python3 scripts/check_runtime.py /path/to/LocalArknights_rootlocation
 ```
 
-此工具只检查 `config.json` 是否存在，不读取其内容；按 [SHA-256 清单](scripts/runtime-files.sha256) 核对启动类引用的 36 个不同表文件，以及活动、寻访、任务、训练词条和活动商店的 5 个额外表，共 41 个文件。文本换行按 LF 统一。退出码 0 仅表示这些基准文件一致；1 表示差异，可能是版本不同，不自动下载、覆盖或修复。此检查不包括完整活动内容、全部卡池详情、配置值或数据库。
+此工具只检查 `config.json` 是否存在，不读取其内容；按 [SHA-256 清单](scripts/runtime-files.sha256) 核对启动类引用的 36 个不同表文件，以及活动、寻访、任务、训练词条、关卡区域和活动商店的 6 个额外表，共 42 个文件。文本换行按 LF 统一。退出码 0 仅表示这些基准文件一致；1 表示差异，可能是版本不同，不自动下载、覆盖或修复。此检查不包括完整活动内容、全部卡池详情、配置值或数据库。
 
 4. 把新 JAR 复制到自己的运行目录，**在运行目录里**执行：
 
 ```sh
-java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.8-beta.jar
+java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.9-beta.jar
 ```
 
 ## 3. 打包源码

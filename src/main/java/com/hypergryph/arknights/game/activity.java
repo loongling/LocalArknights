@@ -1056,6 +1056,8 @@ public class activity {
         modified.put("mission", userData.getJSONObject("mission"));
         modified.put("inventory", userData.getJSONObject("inventory"));
         modified.put("status", userData.getJSONObject("status"));
+        JSONObject supplies = com.hypergryph.arknights.core.work.processArray.grantedApSupplies(userData, items);
+        if (!supplies.isEmpty()) modified.put("consumable", supplies);
         if (userData.getJSONObject("activity") != null) {
             modified.put("activity", userData.getJSONObject("activity"));
         }

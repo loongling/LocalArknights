@@ -1,6 +1,6 @@
 # ArknightsServer
 
-> **0.6.2.8-beta** · [编译、回归、运行目录检查和源码打包](./BUILD.md) · [更新记录](./Update.md)
+> **0.6.2.9-beta** · [编译、回归、运行目录检查和源码打包](./BUILD.md) · [更新记录](./Update.md)
 > 下方为原项目说明和兼容性记录，不代表本次已做客户端实测。源码包不包含运行数据和旧 JAR。
 
 这是一个明日方舟本地服务端,对应的客户端是CN 2.8.01 Windows|CN 2.8.01 Android|Global 37.7.41 Android,该服务端理论上支持多人游戏.本仓库不提供将数据代理到本地的方法,请自行解决 
@@ -105,7 +105,7 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 2、按 [构建说明](./BUILD.md) 把新 JAR 放进已配置的运行目录后，从该目录运行：
 ```bash
 chcp 65001
-java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.8-beta.jar
+java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.9-beta.jar
 ```
 
 ## 已知问题

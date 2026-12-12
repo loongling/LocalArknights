@@ -88,5 +88,5 @@ sudo ufw allow 3306/tcp
 
 ## 最后启动服务端
 ```bash
-java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.8-beta.jar
+java -Dfile.encoding=UTF-8 -jar hypergryph-0.6.2.9-beta.jar
 ```

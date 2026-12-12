@@ -67,11 +67,15 @@ public class templateShop {
             return createError(secret, response);
         }
         JSONObject shop = shopId == null ? null : shopTable().getJSONObject(shopId);
-        if (shop == null) {
-            return error("本地尚未配置该商店: " + shopId);
+        long now = ArknightsApplication.getTimestamp();
+        String issue = catalogIssue(shop, shopId, now);
+        if (issue != null) {
+            return error(issue);
         }
-        if (!shopOpen(shop, ArknightsApplication.getTimestamp())) {
-            return error("商店不在开放时间内");
+        JSONObject price = shop.getJSONObject("price");
+        if ("ACTIVITY_ITEM".equals(price.getString("type")) && ActivityLedger.resolveShop(
+                activity.activityTable(), price.getString("id"), shopId, now) == null) {
+            return error("商店与当前活动代币或开放期不匹配: " + shopId);
         }
         JSONObject result = new JSONObject(true);
         result.put("data", shop);   // ordered map，直接引用以保留字段顺序
@@ -132,53 +136,104 @@ public class templateShop {
         }
     }
 
-    private static boolean shopOpen(JSONObject shop, long now) {
-        long end = shop.getLongValue("endTime");
-        return now >= shop.getLongValue("startTime") && (end == -1 || now <= end);
+    /** 复刻不能借用首期店：缺目录、空占位、错误店号和不支持的货币均不能视作可用。 */
+    private static String catalogIssue(JSONObject shop, String shopId, long now) {
+        if (shop == null || shopId == null || shopId.isBlank() || !shopId.equals(shop.get("shopId"))) {
+            return "本地尚未配置该商店: " + shopId;
+        }
+        if (!(shop.get("shopGroup") instanceof JSONObject groups)
+                || groups.values().stream().noneMatch(group -> group instanceof JSONObject row
+                && row.get("shopGood") instanceof JSONObject goods && !goods.isEmpty())) {
+            return "本地尚未配置该商店的商品: " + shopId;
+        }
+        if (!(shop.get("price") instanceof JSONObject price) || !(price.get("id") instanceof String token)
+                || token.isBlank() || !("ACTIVITY_ITEM".equals(price.get("type"))
+                || "SANDBOX_TOKEN".equals(price.get("type")))) {
+            return "商店货币未配置或暂不支持";
+        }
+        if (!(shop.get("startTime") instanceof Number start) || !(shop.get("endTime") instanceof Number end)
+                || now < start.longValue() || (end.longValue() != -1 && now > end.longValue())) {
+            return "商店不在开放时间内";
+        }
+        return null;
+    }
+
+    /** 避免 Fastjson 把小数、布尔值或溢出的长整数强转为价格、库存或数量。 */
+    private static boolean validInt(Object raw, int minimum) {
+        return (raw instanceof Integer || raw instanceof Long)
+                && ((Number) raw).longValue() >= minimum && ((Number) raw).longValue() <= Integer.MAX_VALUE;
     }
 
     /** 在独立的请求副本上完成校验、扣费、入账与增量，再由控制器一次写回。 */
     static JSONObject purchase(JSONObject user, long uid, JSONObject table, JSONObject shop, String shopId,
                                String goodId, int wantCount, long now) {
-        if (shop == null || shopId == null || !shopId.equals(shop.getString("shopId"))) {
-            return error("本地尚未配置该商店: " + shopId);
-        }
-        if (!shopOpen(shop, now)) {
-            return error("商店不在开放时间内");
+        String issue = catalogIssue(shop, shopId, now);
+        if (issue != null) {
+            return error(issue);
         }
         if (wantCount <= 0) {
             return error("购买数量必须是正整数");
         }
-        JSONObject good = findGood(shop, goodId, now);
-        if (good == null) {
+        JSONObject group = findGroup(shop, goodId, now);
+        if (group == null) {
             return error("商店里没有这件已开放的商品: " + goodId);
         }
-        if ("PROGRESS".equals(good.getString("goodType"))) {
-            return error("进度奖励不能直接购买: " + goodId);
+        JSONObject good = group.getJSONObject("shopGood").getJSONObject(goodId);
+        JSONObject shops = user.getJSONObject("tshop");
+        JSONObject record = shops == null ? null : shops.getJSONObject(shopId);
+        if (!prerequisitesMet(shop.getJSONObject("shopGroup"), group, record, now)) {
+            return error("前置商店阶段尚未完成或配置不完整");
+        }
+        String progressId = null;
+        int order = 1;
+        if ("PROGRESS".equals(good.get("goodType"))) {
+            // 占位行的 price / availCount 均为 0，不能把它当作可免费购买的普通商品。
+            if (wantCount != 1) {
+                return error("阶梯商品一次只能购买一档");
+            }
+            progressId = good.getString("progressGoodId");
+            if (progressId == null || progressId.isBlank()
+                    || !(group.get("progressGoods") instanceof JSONObject chains)
+                    || !(chains.get(progressId) instanceof JSONArray levels) || levels.isEmpty()) {
+                return error("阶梯商品未配置档位: " + goodId);
+            }
+            JSONObject progress = record == null ? null : record.getJSONObject("progressInfo");
+            if (progress != null && progress.containsKey(progressId)) {
+                JSONObject state = progress.getJSONObject(progressId);
+                if (state == null || !validInt(state.get("order"), 1) || !validInt(state.get("count"), 0)
+                        || state.getIntValue("order") - 1 != state.getIntValue("count")) {
+                    return error("阶梯购买记录不一致: " + goodId);
+                }
+                order = state.getIntValue("order");
+            }
+            if (order > levels.size()) {
+                return error("阶梯商品已售罄: " + goodId);
+            }
+            good = levels.getJSONObject(order - 1);
+            if (good == null || !validInt(good.get("order"), 1) || good.getIntValue("order") != order) {
+                return error("阶梯商品档位顺序无效: " + goodId);
+            }
+        } else if (!"NORMAL".equals(good.get("goodType")) || !validInt(good.get("availCount"), -1)) {
+            return error("商品类型或限购配置无效");
+        } else {
+            int avail = good.getIntValue("availCount");
+            int bought = record == null ? 0 : purchasedCount(record, goodId);
+            if (bought < 0 || bought > Integer.MAX_VALUE - wantCount || avail >= 0 && bought + wantCount > avail) {
+                return error("超出限购数量: " + goodId + "（已买 " + bought + " / 限 " + avail + "）");
+            }
         }
         JSONObject item = good.getJSONObject("item");
-        if (item == null) {
-            return error("商品没有配置物品: " + goodId);
+        if (item == null || !validInt(item.get("count"), 1) || !validInt(good.get("price"), 1)) {
+            return error("商品价格或物品配置无效: " + goodId);
         }
-
-        String currencyId = shop.getJSONObject("price") == null ? null : shop.getJSONObject("price").getString("id");
-        String currencyType = shop.getJSONObject("price") == null ? null : shop.getJSONObject("price").getString("type");
-        if (currencyId == null || currencyId.isBlank() || !"ACTIVITY_ITEM".equals(currencyType)
-                && !"SANDBOX_TOKEN".equals(currencyType)) {
-            return error("商店货币未配置或暂不支持");
-        }
-        if (!"NORMAL".equals(good.getString("goodType")) || good.getInteger("price") == null
-                || good.getLongValue("price") < 0 || good.getLongValue("price") > Integer.MAX_VALUE
-                || good.getInteger("availCount") == null) {
-            return error("商品价格或限购配置无效");
-        }
+        String currencyId = shop.getJSONObject("price").getString("id");
+        String currencyType = shop.getJSONObject("price").getString("type");
         int unitPrice = good.getIntValue("price");
         long totalCostL = (long) unitPrice * wantCount;
         if (totalCostL > Integer.MAX_VALUE) {
             return error("总价溢出: 单价 " + unitPrice + " × " + wantCount);
         }
         int totalCost = (int) totalCostL;
-        int avail = good.getIntValue("availCount");
         String itemType = item.getString("type");
         String itemId = item.getString("id");
         long amount = item.getLongValue("count");
@@ -190,12 +245,6 @@ public class templateShop {
         if (!canGrant(user, itemType, itemId, grantCount)) {
             return error("暂不支持该商品，或入账后数量超出范围");
         }
-        JSONObject tshopNode = ensureTshop(user, shopId);
-        int bought = purchasedCount(tshopNode, goodId);
-        if (bought < 0 || bought > Integer.MAX_VALUE - wantCount || avail >= 0 && bought + wantCount > avail) {
-            return error("超出限购数量: " + goodId + "（已买 " + bought + " / 限 " + avail + "）");
-        }
-
         JSONObject snap = snapshot(user);
         // ── 扣货币 ──
         String[] actRef = null;
@@ -205,18 +254,23 @@ public class templateShop {
             if (actRef == null) {
                 return error("找不到代币对应的活动: " + currencyId);
             }
-            actState = ActivityLedger.wallet(user, actRef[0], actRef[1]);
-            long coin = actState.getLongValue("coin");
-            if (coin > Integer.MAX_VALUE || coin < 0) {
-                return error("活动余额超出范围");
+            JSONObject events = user.getJSONObject("activity");
+            JSONObject type = events == null ? null : events.getJSONObject(actRef[0]);
+            actState = type == null ? null : type.getJSONObject(actRef[1]);
+            if (actState == null || !validInt(actState.get("coin"), 0)) {
+                return error("活动余额未初始化或超出范围");
             }
+            long coin = actState.getLongValue("coin");
             if (coin < totalCost) {
                 return error("代币不足：需要 " + totalCost + "，当前 " + coin);
             }
             actState.put("coin", (int) coin - totalCost);
         } else {
             JSONObject inventory = user.getJSONObject("inventory");
-            int have = inventory == null ? 0 : inventory.getIntValue(currencyId);
+            if (inventory == null || !validInt(inventory.get(currencyId), 0)) {
+                return error("商店货币余额未初始化或超出范围");
+            }
+            int have = inventory.getIntValue(currencyId);
             if (have < totalCost) {
                 return error("货币不足：需要 " + totalCost + "，当前 " + have);
             }
@@ -225,7 +279,11 @@ public class templateShop {
 
         // ── 发物品 ──
         JSONArray itemList = new JSONArray();
-        if ("CHAR_SKIN".equals(itemType)) {
+        JSONObject modified = new JSONObject(true);
+        if ("UNI_COLLECTION".equals(itemType)) {
+            // 与记录修复共用物品扩展表和家具包的唯一性规则，不把包 ID 当成普通材料。
+            itemList = ModeRewards.grantTrail(item, new JSONObject(), user, modified, now);
+        } else if ("CHAR_SKIN".equals(itemType)) {
             // 同步时装及获得时间
             grantSkin(user, itemId);
         } else if ("FURN".equals(itemType)) {
@@ -238,6 +296,19 @@ public class templateShop {
             grant.put("count", grantCount);
             com.hypergryph.arknights.core.work.processArray
                     .handleUserDataChange(grant, user, uid, 0, itemList);
+            if ("CHAR".equals(itemType)) {
+                // 首次获得干员时公共发放逻辑会初始化信物槽，保留此前已独立兑换的信物。
+                String token = "p_" + itemId;
+                int owned = snap.getJSONObject("inventory").getIntValue(token);
+                JSONObject inventory = user.getJSONObject("inventory");
+                if (inventory.getIntValue(token) < 0 || user.getJSONObject("status").getIntValue("hggShard") < 0
+                        || user.getJSONObject("status").getIntValue("lggShard") < 0) {
+                    throw new ArithmeticException("干员信物或凭证数量溢出");
+                }
+                if (inventory.getIntValue(token) < owned) {
+                    inventory.put(token, owned);
+                }
+            }
         }
         // itemList 由我们回显（handleUserDataChange 只在干员时写 itemsOut）
         JSONObject echoed = new JSONObject(true);
@@ -249,15 +320,23 @@ public class templateShop {
         }
 
         // ── 记录购买 + 代币余额 ──
-        bumpPurchased(tshopNode, goodId, wantCount);
+        JSONObject tshopNode = ensureTshop(user, shopId);
         tshopNode.put("coin", actState != null ? actState.getIntValue("coin")
                 : user.getJSONObject("inventory").getIntValue(currencyId));
         if (tshopNode.getJSONObject("progressInfo") == null) {
             tshopNode.put("progressInfo", new JSONObject(true));
         }
+        if (progressId == null) {
+            bumpPurchased(tshopNode, goodId, wantCount);
+        } else {
+            // 与凭证店相同，count 为已买档数，order 指向下一档；与普通限购计数分开。
+            JSONObject next = new JSONObject(true);
+            next.put("count", order);
+            next.put("order", order + 1);
+            tshopNode.getJSONObject("progressInfo").put(progressId, next);
+        }
 
         // ── 组装 delta ──
-        JSONObject modified = new JSONObject(true);
         modified.put("activity", activityDelta(user, actRef));
         JSONObject tshopMod = new JSONObject(true);
         tshopMod.put(shopId, tshopNode);
@@ -297,7 +376,7 @@ public class templateShop {
                 JSONObject entry = furniture == null ? null : furniture.getJSONObject(id);
                 yield entry == null || entry.getLongValue("count") <= Integer.MAX_VALUE - count;
             }
-            case "CHAR_SKIN", "PLAYER_AVATAR", "HOME_BACKGROUND", "CHAR" -> count == 1;
+            case "CHAR_SKIN", "PLAYER_AVATAR", "HOME_BACKGROUND", "CHAR", "UNI_COLLECTION" -> count == 1;
             default -> false;
         };
     }
@@ -311,20 +390,59 @@ public class templateShop {
         return bad;
     }
 
-    /** 在 shopGroup.*.shopGood 里找商品 */
-    private static JSONObject findGood(JSONObject shop, String goodId, long now) {
-        JSONObject groups = shop.getJSONObject("shopGroup");
-        if (groups == null || goodId == null) {
+    /** Every ancestor must really be sold out in this shop. A phase cannot unlock itself. */
+    private static boolean prerequisitesMet(JSONObject groups, JSONObject current, JSONObject record, long now) {
+        var visited = new java.util.HashSet<String>();
+        while (current.get("preGroup") != null) {
+            if (!(current.get("preGroup") instanceof String parentId) || parentId.isBlank()
+                    || !visited.add(parentId) || record == null
+                    || !(groups.get(parentId) instanceof JSONObject parent)
+                    || parent.containsKey("shopGroupId") && !parentId.equals(parent.get("shopGroupId"))
+                    || !(parent.get("startTime") instanceof Number start) || start.longValue() > now
+                    || !(parent.get("shopGood") instanceof JSONObject goods) || goods.isEmpty()) {
+                return false;
+            }
+            for (String id : goods.keySet()) {
+                if (!(goods.get(id) instanceof JSONObject good)
+                        || good.containsKey("goodId") && !id.equals(good.get("goodId"))) return false;
+                if ("NORMAL".equals(good.get("goodType"))) {
+                    if (!validInt(good.get("availCount"), 1)
+                            || purchasedCount(record, id) != good.getIntValue("availCount")) return false;
+                } else if ("PROGRESS".equals(good.get("goodType"))) {
+                    if (!(good.get("progressGoodId") instanceof String key) || key.isBlank()
+                            || !(parent.get("progressGoods") instanceof JSONObject offers)
+                            || !(offers.get(key) instanceof JSONArray levels) || levels.isEmpty()
+                            || !(record.get("progressInfo") instanceof JSONObject history)
+                            || !(history.get(key) instanceof JSONObject done)
+                            || !validInt(done.get("order"), 1) || !validInt(done.get("count"), 1)
+                            || done.getIntValue("order") != levels.size() + 1
+                            || done.getIntValue("count") != levels.size()) return false;
+                } else {
+                    return false;
+                }
+            }
+            current = parent;
+        }
+        return true;
+    }
+
+    /** 档位只从商品所在组读取。拒绝同一商品在多个组出现或键与 goodId 冲突的歧义配置。 */
+    private static JSONObject findGroup(JSONObject shop, String goodId, long now) {
+        if (goodId == null || goodId.isBlank()) {
             return null;
         }
-        for (String g : groups.keySet()) {
-            JSONObject group = groups.getJSONObject(g);
-            JSONObject goodList = group == null ? null : group.getJSONObject("shopGood");
-            if (goodList != null && group.getLongValue("startTime") <= now && goodList.getJSONObject(goodId) != null) {
-                return goodList.getJSONObject(goodId);
+        JSONObject found = null;
+        for (Object raw : shop.getJSONObject("shopGroup").values()) {
+            if (raw instanceof JSONObject group && group.get("shopGood") instanceof JSONObject goods
+                    && goods.get(goodId) instanceof JSONObject good) {
+                if (found != null || group.getLongValue("startTime") > now
+                        || good.containsKey("goodId") && !goodId.equals(good.get("goodId"))) {
+                    return null;
+                }
+                found = group;
             }
         }
-        return null;
+        return found;
     }
 
     /** user.tshop.&lt;shopId&gt;（没有就建） */
@@ -356,7 +474,7 @@ public class templateShop {
         for (int i = 0; i < info.size(); i++) {
             JSONObject one = info.getJSONObject(i);
             if (one != null && goodId.equals(one.getString("id"))) {
-                return one.getIntValue("count");
+                return validInt(one.get("count"), 0) ? one.getIntValue("count") : -1;
             }
         }
         return 0;
