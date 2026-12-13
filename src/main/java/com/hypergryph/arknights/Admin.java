@@ -20,6 +20,24 @@ public class Admin {
     public Admin() {
     }
 
+    /**
+     * old6/01：由 {@code ArknightsApplication.grantSpecialItem} 统一落库的奖励类型。
+     * 这里只做判定，具体节点/槽位语义在 grantSpecialItem 里，保证 GM 发奖与游戏内发奖一致。
+     */
+    private static boolean isSpecialReward(String rewardType) {
+        if (rewardType == null) {
+            return false;
+        }
+        return switch (rewardType.trim().toUpperCase(java.util.Locale.ROOT)) {
+            case "RETRO_COIN", "EXP_PLAYER", "CRS_SHOP_COIN_V2", "LIMITED_BUFF",
+                 "UNI_COLLECTION", "FAVOR_ADD_ITEM", "ACTIVITY_POTENTIAL",
+                 "LINKAGE_TKT_GACHA", "LINKAGE_TKT_GACHA_10",
+                 "CLASSIC_FES_PICK_TIER_5", "CLASSIC_FES_PICK_TIER_6",
+                 "EPGS_COIN", "LMTGS_COIN", "REP_COIN" -> true;
+            default -> false;
+        };
+    }
+
     public static void GM_GiveItem(JSONObject UserSyncData, String reward_id, String reward_type, int reward_count, JSONArray items) {
         JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
         JSONObject troop = new JSONObject(true);
@@ -97,8 +115,12 @@ public class Admin {
             UserSyncData.getJSONObject("inventory").put(reward_id, UserSyncData.getJSONObject("inventory").getIntValue(reward_id) + reward_count);
         }
 
-        if (reward_type.equals("RETRO_COIN")) {
-            UserSyncData.getJSONObject("inventory").put(reward_id, UserSyncData.getJSONObject("inventory").getIntValue(reward_id) + reward_count);
+        // old6/01：记录修复代币（RETRO_COIN）官方存在 retro.coin 里，不在 inventory；
+        // 另外 18 类漏映射奖励（EXP_PLAYER/CRS_SHOP_COIN_V2/LIMITED_BUFF/UNI_COLLECTION/
+        // FAVOR_ADD_ITEM/ACTIVITY_POTENTIAL/LINKAGE_TKT_GACHA/CLASSIC_FES_PICK/EPGS·LMTGS·REP_COIN）
+        // 统一委托 grantSpecialItem，避免 GM 发奖与正常发奖两套语义漂移。
+        if (isSpecialReward(reward_type)) {
+            ArknightsApplication.grantSpecialItem(UserSyncData, null, reward_type, reward_id, reward_count);
         }
 
         if (reward_type.equals("AP_SUPPLY")) {

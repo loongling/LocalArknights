@@ -18,14 +18,42 @@ import static com.hypergryph.arknights.core.work.consumableNumberG.*;
 public class processArray {
 
     public static JSONArray grantChar(JSONObject user, String charId, int count) {
+        return grantChar(user, charId, count, false);
+    }
+
+    /**
+     * old6/02 二.2：带来源标记的干员发放重载。
+     *
+     * @param classicSource true = 中坚来源（中坚寻访 / 中坚凭证店 CLASSIC）。
+     *                      首次与重复获得都按中坚规则发 {@code status.classicShard}
+     *                      （物品 {@code CLASSIC_SHD / classic_normal_ticket}，6★=100 / 5★=25 / 4★=5 / ≤3★=1）
+     *                      与 {@code class_p_<charId>} 中坚信物，并累加
+     *                      {@code dexNav.character.<charId>.classicCount}；
+     *                      false = 常规来源（黄票店/绿票店/信用店/自选券/邮件/公招）。
+     */
+    public static JSONArray grantChar(JSONObject user, String charId, int count, boolean classicSource) {
         JSONArray out = new JSONArray();
         for (int n = 0; n < Math.max(1, count); n++) {
-            out.add(grantOneChar(user, charId));
+            out.add(grantOneChar(user, charId, classicSource));
         }
         return out;
     }
 
-    private static JSONObject grantOneChar(JSONObject user, String charId) {
+    /** 中坚通用凭证分级（官服 old5/04 口径）：6★=100 / 5★=25 / 4★=5 / ≤3★=1 */
+    static int classicShardCountOf(int rarity) {
+        switch (rarity) {
+            case 5:
+                return 100;
+            case 4:
+                return 25;
+            case 3:
+                return 5;
+            default:
+                return 1;
+        }
+    }
+
+    private static JSONObject grantOneChar(JSONObject user, String charId, boolean classicSource) {
         JSONObject troop = user.getJSONObject("troop");
         JSONObject chars = troop.getJSONObject("chars");
 
@@ -53,63 +81,96 @@ public class processArray {
             user.getJSONObject("building").getJSONObject("chars")
                     .put(String.valueOf(charInstId), createBuildingCharacter(charId));
 
-            // 首次获得送 1 张高级凭证
-            JSONObject hggShard = new JSONObject(true);
-            hggShard.put("type", "HGG_SHD");
-            hggShard.put("id", "4004");
-            hggShard.put("count", 1);
-            itemGet.add(hggShard);
-            user.getJSONObject("status").put("hggShard",
-                    user.getJSONObject("status").getIntValue("hggShard") + 1);
+            int rarityForNew = ArknightsApplication.getCharRarity(charId);
+            if (classicSource) {
+                // 中坚来源首次获得：发中坚通用凭证（官服分级），不发黄票
+                int shard = classicShardCountOf(rarityForNew);
+                if (shard > 0) {
+                    itemGet.add(classicShardItem(shard));
+                    addClassicShard(user, shard);
+                }
+                user.getJSONObject("inventory").put("class_p_" + charId, 0);
+            } else {
+                // 首次获得送 1 张高级凭证
+                JSONObject hggShard = new JSONObject(true);
+                hggShard.put("type", "HGG_SHD");
+                hggShard.put("id", "4004");
+                hggShard.put("count", 1);
+                itemGet.add(hggShard);
+                user.getJSONObject("status").put("hggShard",
+                        user.getJSONObject("status").getIntValue("hggShard") + 1);
+
+                // 潜能材料初始化为 0（中坚来源是 class_p_）
+                user.getJSONObject("inventory").put("p_" + charId, 0);
+            }
 
             // 角色组
             JSONObject charGroup = new JSONObject(true);
             charGroup.put("favorPoint", 0);
             troop.getJSONObject("charGroup").put(charId, charGroup);
 
-            // 潜能材料初始化为 0
-            user.getJSONObject("inventory").put("p_" + charId, 0);
-
-            // 图鉴
-            putDexNav(user, charId, charInstId, 1);
+            // 图鉴（中坚来源同时把 classicCount 记 1）
+            putDexNav(user, charId, charInstId, 1, classicSource);
         } else {
             charInstId = Integer.parseInt(existInstId);
             JSONObject existingChar = chars.getJSONObject(existInstId);
             int potentialRank = existingChar.getIntValue("potentialRank");
             int rarity = ArknightsApplication.getCharRarity(charId);
+            // old6/02 二.2/三.1：背包里未消耗的信物也算潜能进度，
+            // 官服 5★/6★「满潜后再获得」的高档黄票（8/15）按 (potentialRank + 持有信物数) 判定
+            String tokenKey = (classicSource ? "class_p_" : "p_") + charId;
+            int existingTokens = Math.max(0, user.getJSONObject("inventory").getIntValue(tokenKey));
+            int effectiveRank = Math.min(5, potentialRank + existingTokens);
 
-            // 信物按稀有度折算
-            JSONObject shardItem = new JSONObject(true);
-            if (rarity <= 3) {
-                shardItem.put("type", "LGG_SHD");
-                shardItem.put("id", "4005");
-                shardItem.put("count", rarity == 3 ? 30 : (rarity == 2 ? 5 : 1));
-                user.getJSONObject("status").put("lggShard",
-                        user.getJSONObject("status").getIntValue("lggShard")
-                                + shardItem.getIntValue("count"));
+            if (classicSource) {
+                // 中坚来源重复获得：发中坚通用凭证 + class_p_ 中坚信物
+                int shard = classicShardCountOf(rarity);
+                if (shard > 0) {
+                    itemGet.add(classicShardItem(shard));
+                    addClassicShard(user, shard);
+                }
+                JSONObject classicPotential = new JSONObject(true);
+                classicPotential.put("type", "MATERIAL");
+                classicPotential.put("id", "class_p_" + charId);
+                classicPotential.put("count", 1);
+                itemGet.add(classicPotential);
+                user.getJSONObject("inventory").put("class_p_" + charId, existingTokens + 1);
             } else {
-                shardItem.put("type", "HGG_SHD");
-                shardItem.put("id", "4004");
-                shardItem.put("count", rarity == 5
-                        ? (potentialRank < 5 ? 10 : 15)
-                        : (potentialRank < 5 ? 5 : 8));
-                user.getJSONObject("status").put("hggShard",
-                        user.getJSONObject("status").getIntValue("hggShard")
-                                + shardItem.getIntValue("count"));
+                // 信物按稀有度折算。
+                // 官服抓包实测（parsed_1723/010_19~21、parsed_2_8_20261101/002_08）：
+                // 重复 4★（rarity==3）= LGG 30 + p_ 信物 ×1，**没有** +1 黄票；
+                // 文档 old6/02 第五条的「重复 4★ +1 黄票」与官服抓包冲突，这里以抓包为准不实现。
+                JSONObject shardItem = new JSONObject(true);
+                if (rarity <= 3) {
+                    shardItem.put("type", "LGG_SHD");
+                    shardItem.put("id", "4005");
+                    shardItem.put("count", rarity == 3 ? 30 : (rarity == 2 ? 5 : 1));
+                    user.getJSONObject("status").put("lggShard",
+                            user.getJSONObject("status").getIntValue("lggShard")
+                                    + shardItem.getIntValue("count"));
+                } else {
+                    shardItem.put("type", "HGG_SHD");
+                    shardItem.put("id", "4004");
+                    shardItem.put("count", rarity == 5
+                            ? (effectiveRank < 5 ? 10 : 15)
+                            : (effectiveRank < 5 ? 5 : 8));
+                    user.getJSONObject("status").put("hggShard",
+                            user.getJSONObject("status").getIntValue("hggShard")
+                                    + shardItem.getIntValue("count"));
+                }
+                itemGet.add(shardItem);
+
+                // 潜能材料
+                JSONObject potentialItem = new JSONObject(true);
+                potentialItem.put("type", "MATERIAL");
+                potentialItem.put("id", "p_" + charId);
+                potentialItem.put("count", 1);
+                itemGet.add(potentialItem);
+                user.getJSONObject("inventory").put("p_" + charId, existingTokens + 1);
             }
-            itemGet.add(shardItem);
 
-            // 潜能材料
-            JSONObject potentialItem = new JSONObject(true);
-            potentialItem.put("type", "MATERIAL");
-            potentialItem.put("id", "p_" + charId);
-            potentialItem.put("count", 1);
-            itemGet.add(potentialItem);
-            user.getJSONObject("inventory").put("p_" + charId,
-                    user.getJSONObject("inventory").getIntValue("p_" + charId) + 1);
-
-            // 图鉴获得次数 +1
-            putDexNav(user, charId, charInstId, -1);
+            // 图鉴获得次数 +1（中坚来源同时累加 classicCount）
+            putDexNav(user, charId, charInstId, -1, classicSource);
         }
 
         JSONObject charGet = new JSONObject(true);
@@ -124,6 +185,27 @@ public class processArray {
         item.put("count", 1);
         item.put("charGet", charGet);
         return item;
+    }
+
+    /** 中坚通用凭证 itemGet 条目（官服 type=CLASSIC_SHD / id=classic_normal_ticket） */
+    static JSONObject classicShardItem(int count) {
+        JSONObject item = new JSONObject(true);
+        item.put("type", "CLASSIC_SHD");
+        item.put("id", "classic_normal_ticket");
+        item.put("count", count);
+        return item;
+    }
+
+    /** 累加 status.classicShard（与 shop/gacha 的读取口径一致，用 long 避免大额溢出） */
+    static void addClassicShard(JSONObject user, int count) {
+        if (count <= 0 || user == null) {
+            return;
+        }
+        JSONObject status = user.getJSONObject("status");
+        if (status == null) {
+            return;
+        }
+        status.put("classicShard", status.getLongValue("classicShard") + count);
     }
 
     private static JSONObject createNewCharacter(String charId, int instId) {
@@ -156,7 +238,8 @@ public class processArray {
         charData.put("potentialRank", 0);
         charData.put("mainSkillLvl", 1);
         charData.put("skin", charId + "#1");
-        charData.put("gainTime", System.currentTimeMillis() / 1000L);
+        // old6/02 二.2：统一走服务器时间基准（config.json 的 timer 基线），不再用 JVM 时钟
+        charData.put("gainTime", ArknightsApplication.getTimestamp());
         charData.put("skills", skills);
         charData.put("currentEquip", null);
         charData.put("equip", createEquipSlots(charId));
@@ -172,7 +255,8 @@ public class processArray {
     private static JSONObject createBuildingCharacter(String charId) {
         JSONObject buildingChar = new JSONObject(true);
         buildingChar.put("charId", charId);
-        buildingChar.put("lastApAddTime", System.currentTimeMillis() / 1000L);
+        // old6/02 二.2：与 gainTime 一致，统一使用服务器时间基准
+        buildingChar.put("lastApAddTime", ArknightsApplication.getTimestamp());
         buildingChar.put("ap", 8640000);
         buildingChar.put("roomSlotId", "");
         buildingChar.put("index", -1);
@@ -443,6 +527,12 @@ public class processArray {
     }
 
     private static void putDexNav(JSONObject user, String charId, int charInstId, int count) {
+        putDexNav(user, charId, charInstId, count, false);
+    }
+
+    /** 图鉴入账；classicGain=true 时同时累加 classicCount（中坚来源，old6/02 二.2） */
+    private static void putDexNav(JSONObject user, String charId, int charInstId, int count,
+                                  boolean classicGain) {
         JSONObject dexNav = user.getJSONObject("dexNav");
         if (dexNav == null) {
             return;
@@ -457,10 +547,13 @@ public class processArray {
             entry = new JSONObject(true);
             entry.put("charInstId", charInstId);
             entry.put("count", Math.max(1, count));
-            entry.put("classicCount", 0);
+            entry.put("classicCount", classicGain ? 1 : 0);
             dexChar.put(charId, entry);
         } else {
             entry.put("count", entry.getIntValue("count") + Math.max(1, count));
+            if (classicGain) {
+                entry.put("classicCount", entry.getIntValue("classicCount") + 1);
+            }
         }
     }
 
@@ -484,6 +577,13 @@ public class processArray {
         String id = obj.getString("id");
         String type = obj.getString("type");
         int T = ArknightsApplication.checkCheckInItemType(type);
+        // old6/01 契约：T >= 18 的新增物品类型统一委托 ArknightsApplication.grantSpecialItem
+        // （编号与落库实现由 o601 在 ArknightsApplication 统一维护，这里只做路由，不自造编号）
+        // old6/02：第二批 T = 28..35（券/活动代币/蚀刻章/理智/见习积分/合约赏金/自走棋点/兜底）
+        // 同样落在 T >= 18 的委托区间里，因此本文件不需要为新类型再加分支——链尾不再是丢弃点。
+        if (T >= 18) {
+            return ArknightsApplication.grantSpecialItem(user, modified, type, id, count);
+        }
         JSONObject changedStatus = new JSONObject();
         JSONObject status = user.getJSONObject("status");
         JSONObject inventory = user.getJSONObject("inventory");
@@ -651,8 +751,11 @@ public class processArray {
             return modified;
         }
         else if (T == 11) {
+            // 官服 building.furniture[id] 是对象形态 {count, inUse}（gf_full 存档 40 条全如此），
+            // 不是裸整数；家具可叠加，不能取 max（会吞数量）。老存档若被写成整数则迁移成对象。
+            JSONObject node = grantFurnitureItem(user, id, count);
             JSONObject fd = new JSONObject(true);
-            fd.put(id, count);
+            fd.put(id, node.clone());
             JSONObject bd = new JSONObject(true);
             bd.put("furniture", fd);
             mergeNode(modified, "building", bd);
@@ -667,11 +770,43 @@ public class processArray {
             return modified;
         }
         else if (T == 13 || T == 14) {
-            // 表情 / 名片皮肤：暂无独立存档字段，落 inventory 兜底不丢物品
+            // 表情 / 卫戍协议皮肤：暂无独立存档字段，落 inventory 兜底不丢物品
             JSONObject inv = new JSONObject(true);
             inv.put(id, inventory.getIntValue(id) + count);
             mergeNode(modified, "inventory", inv);
             return modified;
+        }
+        else if (T == 15) {
+            // 贴纸：gallery.stickerMap[id] = 秒级整数（old5/06）
+            long ts = putSticker(user, id);
+            JSONObject map = new JSONObject(true);
+            map.put(id, ts);
+            JSONObject gd = new JSONObject(true);
+            gd.put("stickerMap", map);
+            mergeNode(modified, "gallery", gd);
+            return modified;
+        }
+        else if (T == 16) {
+            // 名片皮肤：仍走 inventory 兜底，保证不丢
+            JSONObject inv = new JSONObject(true);
+            inv.put(id, inventory.getIntValue(id) + count);
+            mergeNode(modified, "inventory", inv);
+            return modified;
+        }
+        else if (T == 17) {
+            // 特辑页：gallery.leafMap[id] = {leafId,charSkin,decorList,getTs,version}（old5/06）
+            JSONObject one = putLeaf(user, id);
+            JSONObject map = new JSONObject(true);
+            map.put(id, one);
+            JSONObject gd = new JSONObject(true);
+            gd.put("leafMap", map);
+            mergeNode(modified, "gallery", gd);
+            return modified;
+        }
+        // 可观测性：T=-1（checkCheckInItemType 未映射）现在会被静默丢弃，打日志便于发现漏映射
+        if (T < 0) {
+            ArknightsApplication.LOGGER.warn("[processArray] 未映射物品类型被丢弃: type={} id={} count={}",
+                    type, id, count);
         }
         return modified;
     }
@@ -714,12 +849,21 @@ public class processArray {
         String id = obj.getString("id");
         String type = obj.getString("type");
         int T = ArknightsApplication.checkCheckInItemType(type);
+        // old6/01 契约：T >= 18 统一委托 ArknightsApplication.grantSpecialItem。
+        // 放在 T 计算之后、票券拦截（下面 T==3 分支里的 ticketStatusField）之前，
+        // 两者编号互斥，不会影响票券归位逻辑。
+        // old6/02：第二批 T = 28..35 也在这一区间内，同样不会掉到链尾丢弃。
+        if (T >= 18) {
+            ArknightsApplication.grantSpecialItem(user, null, type, id, count);
+            return user;
+        }
         JSONObject changedStatus = new JSONObject();
         JSONObject status = user.getJSONObject("status");
         JSONObject inventory = user.getJSONObject("inventory");
         JSONObject inventoryChanged = new JSONObject();
         JSONObject consumable = user.getJSONObject("consumable");
         JSONObject consumableChanged = new JSONObject();
+
 
         // T == 7 干员（唯一实现在 processArray.grantChar）
         if (T == 7) {
@@ -909,17 +1053,8 @@ public class processArray {
             return user;
         }
         else if (T == 11) {
-            JSONObject building = user.getJSONObject("building");
-            if (building == null) {
-                building = new JSONObject(true);
-                user.put("building", building);
-            }
-            JSONObject furniture = building.getJSONObject("furniture");
-            if (furniture == null) {
-                furniture = new JSONObject(true);
-                building.put("furniture", furniture);
-            }
-            furniture.put(id, Math.max(furniture.getIntValue(id), count));
+            // 官服 building.furniture[id] = {count, inUse}（对象形态，可叠加）
+            grantFurnitureItem(user, id, count);
             return user;
         }
         else if (T == 12) {
@@ -945,7 +1080,114 @@ public class processArray {
             inv.put(id, inv.getIntValue(id) + count);
             return user;
         }
+        else if (T == 15) {
+            putSticker(user, id);
+            return user;
+        }
+        else if (T == 16) {
+            JSONObject inv = user.getJSONObject("inventory");
+            if (inv == null) {
+                inv = new JSONObject(true);
+                user.put("inventory", inv);
+            }
+            inv.put(id, inv.getIntValue(id) + count);
+            return user;
+        }
+        else if (T == 17) {
+            putLeaf(user, id);
+            return user;
+        }
+        // 可观测性：T=-1（checkCheckInItemType 未映射）现在会被静默丢弃，打日志便于发现漏映射
+        if (T < 0) {
+            ArknightsApplication.LOGGER.warn("[processArray] 未映射物品类型被丢弃: type={} id={} count={}",
+                    type, id, count);
+        }
         return user;
+    }
+
+
+    /**
+     * 贴纸入账：官服 {@code gallery.stickerMap[id]} 是**裸秒级整数**（不是 {"ts":...} 对象）。
+     *
+     * @return 写入的时间戳；user 缺 gallery/stickerMap 时自动补建
+     */
+    static long putSticker(JSONObject user, String id) {
+        JSONObject gallery = user.getJSONObject("gallery");
+        if (gallery == null) {
+            gallery = new JSONObject(true);
+            user.put("gallery", gallery);
+        }
+        JSONObject stickerMap = gallery.getJSONObject("stickerMap");
+        if (stickerMap == null) {
+            stickerMap = new JSONObject(true);
+            gallery.put("stickerMap", stickerMap);
+        }
+        long now = ArknightsApplication.getTimestamp();
+        stickerMap.put(id, now);
+        return now;
+    }
+
+    /**
+     * 特辑页入账：官服 {@code gallery.leafMap[id] = {leafId, charSkin, decorList, getTs, version}}。
+     */
+    static JSONObject putLeaf(JSONObject user, String id) {
+        JSONObject gallery = user.getJSONObject("gallery");
+        if (gallery == null) {
+            gallery = new JSONObject(true);
+            user.put("gallery", gallery);
+        }
+        JSONObject leafMap = gallery.getJSONObject("leafMap");
+        if (leafMap == null) {
+            leafMap = new JSONObject(true);
+            gallery.put("leafMap", leafMap);
+        }
+        JSONObject one = new JSONObject(true);
+        one.put("leafId", id);
+        one.put("charSkin", null);
+        one.put("decorList", new com.alibaba.fastjson.JSONArray());
+        one.put("getTs", ArknightsApplication.getTimestamp());
+        one.put("version", 0);
+        leafMap.put(id, one);
+        return one;
+    }
+
+    /**
+     * 家具入账：官服 {@code building.furniture[id] = {count, inUse}}（对象形态，可叠加）。
+     *
+     * <p>实测证据：{@code gf_full_20261116033116/syncData.json} 的 40 条家具全是
+     * {@code {"count":4,"inUse":4}} 这种对象。旧实现写裸整数且 {@code max(旧值, count)}，
+     * 既形态错误又会被吞数量。老存档若被写成数字，这里兼容迁移成对象（inUse 归 0）。
+     *
+     * @return 更新后的家具节点
+     */
+    static JSONObject grantFurnitureItem(JSONObject user, String id, int count) {
+        JSONObject building = user.getJSONObject("building");
+        if (building == null) {
+            building = new JSONObject(true);
+            user.put("building", building);
+        }
+        JSONObject furniture = building.getJSONObject("furniture");
+        if (furniture == null) {
+            furniture = new JSONObject(true);
+            building.put("furniture", furniture);
+        }
+        int add = Math.max(0, count);
+        Object cur = furniture.get(id);
+        JSONObject node;
+        if (cur instanceof JSONObject) {
+            node = (JSONObject) cur;
+            node.put("count", node.getIntValue("count") + add);
+            if (!node.containsKey("inUse")) {
+                node.put("inUse", 0);
+            }
+        } else {
+            int old = cur instanceof Number ? ((Number) cur).intValue() : 0;
+            node = new JSONObject(true);
+            node.put("count", old + add);
+            node.put("inUse", 0);
+        }
+        furniture.put(id, node);
+        return node;
     }
 
     private static void mergeNode(JSONObject modified, String node, JSONObject delta) {
@@ -973,7 +1215,7 @@ public class processArray {
         }
     }
 
-    private static String ticketStatusField(String type) {
+    public static String ticketStatusField(String type) {
         if (type == null) {
             return null;
         }
@@ -989,84 +1231,92 @@ public class processArray {
         };
     }
 
+    /**
+     * 剿灭模块自愈：直接委托 {@code campaignV2.syncRotationAndWeekly}，
+     * 避免与主流程各自维护一份硬编码的过期期次（group_tr_75 / camp_r_01..33）。
+     */
     public static int repairCampaignsV2(JSONObject user) {
         if (user == null) {
             return 0;
         }
-        JSONObject c = user.getJSONObject("campaignsV2");
-        if (c == null) {
-            c = new JSONObject(true);
-            user.put("campaignsV2", c);
-        }
-        JSONObject open = c.getJSONObject("open");
-        if (open == null) {
-            open = new JSONObject(true);
-            c.put("open", open);
-        }
-        JSONArray per = new JSONArray();
-        per.add("camp_01");
-        per.add("camp_02");
-        per.add("camp_03");
-        open.put("permanent", per);
-        open.put("rotate", "camp_r_34");
-        open.put("rGroup", "group_r_34");
-        open.put("tGroup", "group_tr_75");
-        open.put("tAllOpen", "group_tr_all_12");
-        JSONArray training = new JSONArray();
-        for (int i = 1; i <= 33; i++) {
-            training.add(String.format("camp_r_%02d", i));
-        }
-        open.put("training", training);
-
-        JSONObject oldInst = c.getJSONObject("instances");
-        JSONObject inst = new JSONObject(true);
-        java.util.List<String> ids = new java.util.ArrayList<>();
-        ids.add("camp_01");
-        ids.add("camp_02");
-        ids.add("camp_03");
-        ids.add("camp_r_34");
-        for (int i = 1; i <= 33; i++) {
-            ids.add(String.format("camp_r_%02d", i));
-        }
-        for (String id : ids) {
-            JSONObject keep = oldInst == null ? null : oldInst.getJSONObject(id);
-            if (keep != null) {
-                inst.put(id, keep);
-            } else {
-                JSONObject one = new JSONObject(true);
-                one.put("maxKills", 0);
-                JSONArray rs = new JSONArray();
-                for (int i = 0; i < 8; i++) {
-                    rs.add(0);
-                }
-                one.put("rewardStatus", rs);
-                inst.put(id, one);
-            }
-        }
-        c.put("instances", inst);
-        if (c.get("campaignTotalFee") == null) {
-            c.put("campaignTotalFee", 1200);
-        }
-        if (c.get("campaignCurrentFee") == null) {
-            c.put("campaignCurrentFee", 0);
-        }
-        if (c.getJSONObject("sweepMaxKills") == null) {
-            c.put("sweepMaxKills", new JSONObject(true));
-        }
-        if (c.getJSONObject("missions") == null) {
-            JSONObject m = new JSONObject(true);
-            for (int i = 1; i <= 4; i++) {
-                m.put("exterminateActivity_" + i, 0);
-            }
-            c.put("missions", m);
-        }
-        return 1;
+        return com.hypergryph.arknights.game.campaignV2.syncRotationAndWeekly(user) ? 1 : 0;
     }
 
     public static long defaultConsumableTs(String id, String type) {
         boolean timeLimited = "AP_SUPPLY".equalsIgnoreCase(type == null ? "" : type.trim())
                 || (id != null && id.startsWith("ap_supply"));
         return timeLimited ? ArknightsApplication.getTimestamp() + 14L * 86400 : -1L;
+    }
+
+
+    /**
+     * 老存档清理：{@code dungeon.stages} 里的非官方字段 {@code noCostCnt}。
+     *
+     * <p>官服实测（gf_full_20261116033116/syncData.json）421 个关卡条目只有
+     * {@code stageId/completeTimes/startTimes/practiceTimes/state/hasBattleReplay} 六个键；
+     * 我们早期版本写进去的 noCostCnt 会让客户端/后续逻辑产生歧义，这里统一清掉。
+     *
+     * @return 清理的关卡条目数
+     */
+
+    /**
+     * 老存档票券归位：把 {@code inventory} 里的票券条目搬到 {@code status} 对应标量。
+     * 官服实测 inventory 里没有 7xxx/6xxx 票券（它们都是 status 标量）。
+     *
+     * @return 迁移的条目数
+     */
+    public static int repairTicketPlacement(JSONObject userData) {
+        if (userData == null) {
+            return 0;
+        }
+        JSONObject inventory = userData.getJSONObject("inventory");
+        JSONObject status = userData.getJSONObject("status");
+        JSONObject itemTable = ArknightsApplication.itemTable;
+        JSONObject items = itemTable == null ? null : itemTable.getJSONObject("items");
+        if (inventory == null || status == null || items == null) {
+            return 0;
+        }
+        int fixed = 0;
+        for (String id : new java.util.ArrayList<>(inventory.keySet())) {
+            JSONObject def = items.getJSONObject(id);
+            String itemType = def == null ? null : def.getString("itemType");
+            String field = ticketStatusField(itemType);
+            if (field == null) {
+                continue;
+            }
+            Object raw = inventory.get(id);
+            if (!(raw instanceof Number)) {
+                continue;               // 槽位形态不是票券，别乱搬
+            }
+            int n = ((Number) raw).intValue();
+            if (n <= 0) {
+                continue;
+            }
+            status.put(field, status.getIntValue(field) + n);
+            inventory.remove(id);
+            fixed++;
+        }
+        return fixed;
+    }
+
+    public static int repairLegacyStageFields(JSONObject userData) {
+        if (userData == null) {
+            return 0;
+        }
+        JSONObject dungeon = userData.getJSONObject("dungeon");
+        JSONObject stages = dungeon == null ? null : dungeon.getJSONObject("stages");
+        if (stages == null) {
+            return 0;
+        }
+        int fixed = 0;
+        for (String sid : new java.util.ArrayList<>(stages.keySet())) {
+            JSONObject rec = stages.getJSONObject(sid);
+            if (rec != null && rec.containsKey("noCostCnt")) {
+                rec.remove("noCostCnt");
+                fixed++;
+            }
+        }
+        return fixed;
     }
 
     public static int repairConsumableTs(JSONObject user) {

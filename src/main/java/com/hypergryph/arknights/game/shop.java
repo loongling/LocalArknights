@@ -207,7 +207,12 @@ public class shop {
             return banned;
         }
 
-        JSONObject userData = JSONObject.parseObject(account.getUser());
+        Long gpUid = account.getUid();
+        // 账号级锁 + 锁内重读：礼包发放涉及扣费与多处入账，并发点击会互相覆盖（old5/06）
+        synchronized (ArknightsApplication.userLock(gpUid)) {
+        List<Account> gpFresh = userDao.queryAccountBySecret(secret);
+        Account gpLatest = (gpFresh != null && gpFresh.size() == 1) ? gpFresh.get(0) : account;
+        JSONObject userData = JSONObject.parseObject(gpLatest.getUser());
         // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
         String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
         JSONObject good = findGood(goodId);
@@ -242,10 +247,33 @@ public class shop {
             }
         }
 
+        // DIAMOND 定价礼包：发奖前先扣源石（android/ios 双端同步，任一不足即拒绝，old5/06）
+        boolean gpCharged = false;
+        if (com.hypergryph.arknights.core.work.getProduct.isDiamondGood(good)) {
+            JSONObject gpStatus = userData.getJSONObject("status");
+            if (!com.hypergryph.arknights.core.work.getProduct.chargeDiamondForGood(gpStatus, good)) {
+                ArknightsApplication.LOGGER.warn("[shop] buyGPGood 源石不足或定价异常 goodId={} status={}",
+                        goodId, gpStatus);
+                return badRequest(response, "源石不足，无法购买该礼包");
+            }
+            gpCharged = true;
+        }
+
         JSONObject modified = new JSONObject(true);
-        JSONArray items = grant(userData, good, account.getUid(), modified);
+        JSONArray items = grant(userData, good, gpUid, modified);
+        if (gpCharged) {
+            // 扣费后的源石余额必须随增量下发，否则客户端显示不回退
+            JSONObject gpSt = modified.getJSONObject("status");
+            if (gpSt == null) {
+                gpSt = new JSONObject(true);
+                modified.put("status", gpSt);
+            }
+            JSONObject now = userData.getJSONObject("status");
+            gpSt.put("androidDiamond", now.getIntValue("androidDiamond"));
+            gpSt.put("iosDiamond", now.getIntValue("iosDiamond"));
+        }
         com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-        userDao.setUserData(account.getUid(), userData);
+        userDao.setUserData(gpUid, userData);
 
         JSONObject playerDataDelta = new JSONObject(true);
         // 实时重算任务并把 mission/openServerV3 增量带给客户端
@@ -256,9 +284,540 @@ public class shop {
         JSONObject result = new JSONObject(true);
         result.put("items", items);
         result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[shop] buyGPGood uid={} goodId={} modified={}",
-                account.getUid(), goodId, modified.toJSONString());
+        ArknightsApplication.LOGGER.info("[shop] buyGPGood uid={} goodId={} charged={} modified={}",
+                gpUid, goodId, gpCharged, modified.toJSONString());
         return result;
+        }   // synchronized (userLock)
+    }
+
+    /**
+     * 组合包商店：用「可露希尔特需券」兑换礼包
+     * （客户端 ServiceCode {@code SHOP_BUY_GP_GOOD_WITH_TICKET = "/shop/buyGPGoodWithTicket"}）。
+     *
+     * <p>请求 {@code {goodId, ticketId}}（Torappu.BuyGpGoodWithTicketRequest），
+     * 响应 {@code {items, playerDataDelta}}（Torappu.BuyGpGoodWithTicketResponse）。
+     *
+     * <p>校验链（任一不满足都<b>不扣券、不发货</b>，直接 400）：
+     * <ol>
+     *   <li>礼包必须存在于 GPGoodList；</li>
+     *   <li>礼包的可兑换券清单非空：优先 {@code gpTicketIdList}，缺失时按礼包 {@code price}
+     *       （￥金额）反查 item_table 里的可露希尔券（usage 写着「可兑换……￥168 组合包」）；</li>
+     *   <li>客户端传的 {@code ticketId} 必须是该礼包允许的那张券 —— 否则可以拿 ￥6 的券换 ￥328 礼包；</li>
+     *   <li>券在 item_table 里的真实类型必须是 {@code GIFTPACKAGE_TKT} —— 挡住拿任意 itemId 冒充券；</li>
+     *   <li>券余额 ≥ 1（inventory / consumable 两处都认）；</li>
+     *   <li>礼包 availCount 未售罄。</li>
+     * </ol>
+     */
+    @PostMapping(value = {"/buyGPGoodWithTicket"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject buyGPGoodWithTicket(@RequestHeader(value = "secret", required = false) String secret,
+                                          @RequestBody JSONObject JsonBody,
+                                          HttpServletResponse response, HttpServletRequest request) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /shop/buyGPGoodWithTicket body="
+                + (JsonBody == null ? "{}" : JsonBody.toJSONString()));
+        if (!ArknightsApplication.enableServer) {
+            return badRequest(response, "server is close");
+        }
+        String goodId = JsonBody == null ? null : JsonBody.getString("goodId");
+        String ticketId = JsonBody == null ? null : JsonBody.getString("ticketId");
+        List<Account> Accounts = userDao.queryAccountBySecret(secret);
+        if (Accounts.size() != 1) {
+            JSONObject result = new JSONObject(true);
+            result.put("result", 2);
+            result.put("error", "无法查询到此账户");
+            return result;
+        }
+        Account account = Accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(403);
+            JSONObject banned = new JSONObject(true);
+            banned.put("statusCode", 403);
+            banned.put("error", "Bad Request");
+            banned.put("message", "account banned");
+            return banned;
+        }
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重读：同一张券并发下只能兑一次（防两个请求同时扣到 0 以上）
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+
+            JSONObject good = findGood(goodId);
+            if (good == null) {
+                return badRequest(response, "good not found: " + goodId);
+            }
+            java.util.List<String> allowedTickets = gpTicketIdsFor(good);
+            if (allowedTickets.isEmpty()) {
+                return badRequest(response, "该礼包不支持特需券兑换: " + goodId);
+            }
+            String useTicket = (ticketId == null || ticketId.isEmpty()) ? allowedTickets.get(0) : ticketId;
+            if (!allowedTickets.contains(useTicket)) {
+                return badRequest(response, "特需券与礼包不匹配: goodId=" + goodId + ", ticketId=" + useTicket
+                        + "（该礼包可用: " + allowedTickets + "）");
+            }
+            String ticketType = gpTicketItemType(useTicket);
+            if (!"GIFTPACKAGE_TKT".equalsIgnoreCase(ticketType == null ? "" : ticketType.trim())) {
+                return badRequest(response, "不是可露希尔特需券: " + useTicket + " (itemType=" + ticketType + ")");
+            }
+            String[] gpPath = gpShopPath(goodId);
+            if (gpPath != null) {
+                String soldOut = checkAvailCount(good, userData, gpPath, goodId, 1);
+                if (soldOut != null) {
+                    return badRequest(response, soldOut);
+                }
+            }
+
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
+            }
+            JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
+            JSONObject consumableBefore = userData.getJSONObject("consumable");
+            boolean ticketInConsumable = consumableBefore != null
+                    && consumableBefore.getJSONObject(useTicket) != null;
+            int have = ticketBalance(userData, useTicket);
+            if (have < 1) {
+                return badRequest(response, "特需券不足: 需要 1 张 " + useTicket + "，当前 " + have);
+            }
+            if (!spendTicket(userData, useTicket, 1)) {
+                return badRequest(response, "特需券不足: 需要 1 张 " + useTicket + "，当前 " + have);
+            }
+
+            // ── 发货（和现金购买走同一条 GPGoodGrant 链路：礼包内容 + 月卡 + 限购记账）──
+            JSONObject modified = new JSONObject(true);
+            JSONArray items = grant(userData, good, uid, modified);
+            // inventory 覆盖成精确增量（券扣减 + 礼包物品 + 源石等一起下发）
+            JSONObject invDelta = diffChanged(inventorySnap, userData.getJSONObject("inventory"));
+            if (!invDelta.isEmpty()) {
+                modified.put("inventory", invDelta);
+            }
+            if (ticketInConsumable) {
+                JSONObject consNode = userData.getJSONObject("consumable");
+                JSONObject cell = consNode == null ? null : consNode.getJSONObject(useTicket);
+                if (cell != null) {
+                    JSONObject consDelta = new JSONObject(true);
+                    consDelta.put(useTicket, cell);
+                    modified.put("consumable", consDelta);
+                }
+            }
+
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(uid, userData);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            result.put("result", 0);
+            ArknightsApplication.LOGGER.info("[shop] uid={} 用特需券 {} 兑换礼包 {}，券余 {}",
+                    uid, useTicket, goodId, ticketBalance(userData, useTicket));
+            return result;
+        }
+    }
+
+    /**
+     * 礼包可用的「可露希尔券」清单。
+     *
+     * <p>优先礼包配置的 {@code gpTicketIdList}（GPGoodList.json 里每件可券兑礼包都登记了）；
+     * 老配置缺失时按礼包 {@code price} 反查：item_table 里 {@code GIFTPACKAGE_TKT} 的
+     * {@code usage} 写着「可兑换一个组合包商店正在售卖且符合兑换条件的￥168 组合包」，
+     * ￥ 后面的金额就是价格。{@code price} 若本身是 {@code {id,count}} 对象（别的商店表写法），
+     * 也把 {@code id} 当作券 id。
+     */
+    static java.util.List<String> gpTicketIdsFor(JSONObject good) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (good == null) {
+            return out;
+        }
+        Object priceObj = good.get("price");
+        if (priceObj instanceof JSONObject) {
+            String pid = ((JSONObject) priceObj).getString("id");
+            if (pid != null && !pid.isEmpty()) {
+                out.add(pid);
+            }
+        }
+        JSONArray ticketList = good.getJSONArray("gpTicketIdList");
+        if (ticketList != null) {
+            for (int i = 0; i < ticketList.size(); i++) {
+                String one = ticketList.getString(i);
+                if (one != null && !one.isEmpty() && !out.contains(one)) {
+                    out.add(one);
+                }
+            }
+        }
+        if (!out.isEmpty()) {
+            return out;
+        }
+        int price = good.getIntValue("price");
+        JSONObject table = ArknightsApplication.itemTable;
+        if (price <= 0 || table == null) {
+            return out;
+        }
+        String marker = "￥" + price;
+        for (String itemId : table.keySet()) {
+            JSONObject meta = table.getJSONObject(itemId);
+            if (meta == null || !"GIFTPACKAGE_TKT".equalsIgnoreCase(
+                    String.valueOf(meta.getString("itemType")))) {
+                continue;
+            }
+            String usage = meta.getString("usage");
+            if (usage != null && usage.contains(marker)) {
+                out.add(itemId);
+            }
+        }
+        return out;
+    }
+
+    /** item_table 里的真实物品类型（拿不到返回 null；用于挡住「任意 itemId 当券」） */
+    static String gpTicketItemType(String itemId) {
+        JSONObject table = ArknightsApplication.itemTable;
+        JSONObject meta = (table == null || itemId == null) ? null : table.getJSONObject(itemId);
+        return meta == null ? null : meta.getString("itemType");
+    }
+
+    /** 特需券余额：inventory 与 consumable 两处都认（不同版本存档落在不同位置） */
+    static int ticketBalance(JSONObject userData, String ticketId) {
+        if (userData == null || ticketId == null) {
+            return 0;
+        }
+        int total = 0;
+        JSONObject consumable = userData.getJSONObject("consumable");
+        JSONObject cell = consumable == null ? null : consumable.getJSONObject(ticketId);
+        if (cell != null) {
+            for (String slotKey : cell.keySet()) {
+                JSONObject slot = cell.getJSONObject(slotKey);
+                if (slot != null) {
+                    total += Math.max(0, slot.getIntValue("count"));
+                }
+            }
+        }
+        JSONObject inventory = userData.getJSONObject("inventory");
+        if (inventory != null) {
+            total += Math.max(0, inventory.getIntValue(ticketId));
+        }
+        return total;
+    }
+
+    /**
+     * 扣特需券：先扣 consumable 各槽位，不足部分再扣 inventory。
+     * 调用前先用 {@link #ticketBalance} 判余额；余额不足返回 false 且不做任何修改。
+     */
+    static boolean spendTicket(JSONObject userData, String ticketId, int need) {
+        if (userData == null || ticketId == null || need <= 0) {
+            return false;
+        }
+        if (ticketBalance(userData, ticketId) < need) {
+            return false;
+        }
+        int remain = need;
+        JSONObject consumable = userData.getJSONObject("consumable");
+        JSONObject cell = consumable == null ? null : consumable.getJSONObject(ticketId);
+        if (cell != null) {
+            for (String slotKey : new java.util.ArrayList<>(cell.keySet())) {
+                if (remain <= 0) {
+                    break;
+                }
+                JSONObject slot = cell.getJSONObject(slotKey);
+                int count = slot == null ? 0 : slot.getIntValue("count");
+                if (count <= 0) {
+                    continue;
+                }
+                int take = Math.min(count, remain);
+                slot.put("count", count - take);
+                remain -= take;
+            }
+        }
+        if (remain > 0) {
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                return false;
+            }
+            inventory.put(ticketId, inventory.getIntValue(ticketId) - remain);
+            remain = 0;
+        }
+        return remain == 0;
+    }
+
+    /** 时装自选凭证默认 id（item_table: voucher_skin「时装自选凭证」；voucher_skin_2 是回顾入场券） */
+    private static final String DEFAULT_SKIN_VOUCHER_ID = "voucher_skin";
+
+    /** 是不是时装自选券（VOUCHER_SKIN / VOUCHER_SKIN_V2） */
+    static boolean isSkinVoucherType(String itemType) {
+        if (itemType == null) {
+            return false;
+        }
+        return itemType.trim().toUpperCase(java.util.Locale.ROOT).startsWith("VOUCHER_SKIN");
+    }
+
+    private static String resolveSkinVoucherItemId(String itemId) {
+        return (itemId == null || itemId.isEmpty()) ? DEFAULT_SKIN_VOUCHER_ID : itemId;
+    }
+
+    /**
+     * 时装自选券允许兑换的目标：券池表 itemList 里的 SKIN 条目（skinId → 单次上限）。
+     *
+     * <p>券池表里没登记这张券时回退「时装商店当前在售时装」，保证老存档也能兑换。
+     *
+     * @return 空 Map 表示没有任何可兑换目标（调用方必须按拒绝处理，不能当成「不限」）
+     */
+    static java.util.Map<String, Integer> voucherSkinTargets(String itemId) {
+        java.util.Map<String, Integer> out = new java.util.LinkedHashMap<>();
+        JSONArray list = com.hypergryph.arknights.core.voucher.VoucherTable
+                .itemList(resolveSkinVoucherItemId(itemId));
+        if (list != null) {
+            for (int i = 0; i < list.size(); i++) {
+                JSONObject e = list.getJSONObject(i);
+                if (e == null) {
+                    continue;
+                }
+                String type = e.getString("type");
+                String skinId = e.getString("id");
+                if (skinId == null || skinId.isEmpty()) {
+                    continue;
+                }
+                if (type != null && !"SKIN".equalsIgnoreCase(type)) {
+                    continue;
+                }
+                int limit = e.getIntValue("count");
+                out.merge(skinId, limit <= 0 ? 1 : limit, Math::max);
+            }
+            if (!out.isEmpty()) {
+                return out;
+            }
+        }
+        for (String skinId : skinGoodListIndex().keySet()) {
+            out.put(skinId, 1);
+        }
+        return out;
+    }
+
+    /**
+     * 时装自选券可选清单（客户端 ServiceCode
+     * {@code SHOP_GET_VOUCHER_SKIN_GOOD_LIST = "shop/getVoucherSkinGoodList"}）。
+     *
+     * <p>响应 {@code {goodList: [ShopSkinItemViewModel...]}}，条目形状与 /shop/getSkinGoodList 一致；
+     * 已拥有的时装不返回（官服「已拥有不可选」）。请求体可带 {@code itemId} 指定某张券，
+     * 不带则按默认的时装自选凭证（voucher_skin）。
+     */
+    @RequestMapping(value = {"/getVoucherSkinGoodList"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject getVoucherSkinGoodList(@RequestHeader(value = "secret", required = false) String secret,
+                                             @RequestBody(required = false) JSONObject JsonBody,
+                                             HttpServletResponse response, HttpServletRequest request) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        String itemId = JsonBody == null ? null : JsonBody.getString("itemId");
+        ArknightsApplication.LOGGER.info("[" + clientIp + "] /shop/getVoucherSkinGoodList itemId=" + itemId);
+        java.util.Map<String, Integer> targets = voucherSkinTargets(itemId);
+        java.util.Set<String> owned = ownedSkins(secret);
+        java.util.Map<String, JSONObject> fromFile = skinGoodListIndex();
+        JSONArray goodList = new JSONArray();
+        for (String skinId : targets.keySet()) {
+            if (owned.contains(skinId)) {
+                continue;                       // 已拥有的不可再选
+            }
+            JSONObject skinData = ArknightsApplication.skinTable == null ? null
+                    : ArknightsApplication.skinTable.getJSONObject(skinId);
+            if (skinData == null) {
+                continue;                       // 券池里有、时装表里没有 → 不返回脏数据
+            }
+            JSONObject displaySkin = skinData.getJSONObject("displaySkin");
+            JSONObject cfg = fromFile.get(skinId);
+            JSONObject good = new JSONObject(true);
+            good.put("charId", skinData.getString("charId"));
+            good.put("skinId", skinId);
+            good.put("goodId", cfg != null && cfg.getString("goodId") != null
+                    ? cfg.getString("goodId") : "SS_" + skinId);
+            good.put("slotId", cfg != null && cfg.containsKey("slotId") ? cfg.getIntValue("slotId")
+                    : (displaySkin == null ? 0 : displaySkin.getIntValue("sortId")));
+            good.put("skinName", cfg != null && cfg.getString("skinName") != null
+                    ? cfg.getString("skinName")
+                    : (displaySkin == null ? null : displaySkin.getString("skinName")));
+            good.put("originPrice", 0);
+            good.put("price", 0);
+            good.put("discount", 0);
+            good.put("currencyUnit", "DIAMOND");
+            good.put("desc1", (Object) null);
+            good.put("desc2", (Object) null);
+            good.put("startDateTime", -1);
+            good.put("endDateTime", -1);
+            good.put("isRedeem", true);
+            goodList.add(good);
+        }
+        JSONObject result = new JSONObject(true);
+        result.put("goodList", goodList);
+        ArknightsApplication.LOGGER.info("[shop] getVoucherSkinGoodList 返回 {} 件可兑换时装（券 {}）",
+                goodList.size(), resolveSkinVoucherItemId(itemId));
+        return result;
+    }
+
+    /**
+     * 时装自选券兑换（客户端 ServiceCode {@code SHOP_USE_VOUCHER_SKIN = "shop/useVoucherSkin"}）。
+     *
+     * <p>请求 {@code {goodId, skinId, itemId, instId}}（Torappu.VoucherSkinUseRequest），
+     * 响应 {@code {items, playerDataDelta}}（Torappu.VoucherSkinUseResponse）。
+     *
+     * <p>校验链（任一不满足都<b>不扣券、不发时装</b>）：
+     * <ol>
+     *   <li>itemId 必须存在且 item_table 真实类型是 {@code VOUCHER_SKIN*}（挡住拿任意 itemId 冒充券）；</li>
+     *   <li>skinId 必须在该券允许清单内（券池表 itemList；缺表时回退时装商店在售）；</li>
+     *   <li>该槽位券余额 ≥ 1（instId 对不上时取第一个有余额的槽位）；</li>
+     *   <li>尚未拥有该时装。</li>
+     * </ol>
+     */
+    @PostMapping(value = {"/useVoucherSkin"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject useVoucherSkin(@RequestHeader(value = "secret", required = false) String secret,
+                                     @RequestBody JSONObject JsonBody,
+                                     HttpServletResponse response, HttpServletRequest request) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[" + clientIp + "] /shop/useVoucherSkin body="
+                + (JsonBody == null ? "{}" : JsonBody.toJSONString()));
+        if (!ArknightsApplication.enableServer) {
+            return badRequest(response, "server is close");
+        }
+        String itemId = JsonBody == null ? null : JsonBody.getString("itemId");
+        String instId = JsonBody == null ? null : JsonBody.getString("instId");
+        String skinId = JsonBody == null ? null : JsonBody.getString("skinId");
+        String goodId = JsonBody == null ? null : JsonBody.getString("goodId");
+        if (skinId == null || skinId.isEmpty()) {
+            skinId = deriveSkinId(goodId);          // 客户端也可能只给 goodId
+        }
+        if (itemId == null || itemId.isEmpty()) {
+            return badRequest(response, "缺少 itemId（时装自选凭证）");
+        }
+        if (skinId == null || skinId.isEmpty()) {
+            return badRequest(response, "缺少 skinId");
+        }
+        List<Account> Accounts = userDao.queryAccountBySecret(secret);
+        if (Accounts.size() != 1) {
+            JSONObject result = new JSONObject(true);
+            result.put("result", 2);
+            result.put("error", "无法查询到此账户");
+            return result;
+        }
+        Account account = Accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(403);
+            JSONObject banned = new JSONObject(true);
+            banned.put("statusCode", 403);
+            banned.put("error", "Bad Request");
+            banned.put("message", "account banned");
+            return banned;
+        }
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+
+            JSONObject itemMeta = ArknightsApplication.itemTable == null ? null
+                    : ArknightsApplication.itemTable.getJSONObject(itemId);
+            String itemType = itemMeta == null ? null : itemMeta.getString("itemType");
+            if (!isSkinVoucherType(itemType)) {
+                return badRequest(response, "不是时装自选凭证: " + itemId + " (itemType=" + itemType + ")");
+            }
+            java.util.Map<String, Integer> targets = voucherSkinTargets(itemId);
+            if (!targets.containsKey(skinId)) {
+                return badRequest(response, "该时装不在这张券的可兑换范围内: " + skinId);
+            }
+            if (targets.get(skinId) < 1) {
+                return badRequest(response, "这张券不能兑换该时装: " + skinId);
+            }
+            if (ArknightsApplication.skinTable == null
+                    || ArknightsApplication.skinTable.getJSONObject(skinId) == null) {
+                return badRequest(response, "未知时装: " + skinId);
+            }
+            JSONObject consumable = userData.getJSONObject("consumable");
+            JSONObject stack = consumable == null ? null : consumable.getJSONObject(itemId);
+            JSONObject slot = null;
+            String usedInstId = instId;
+            if (stack != null) {
+                if (instId != null && !instId.isEmpty()) {
+                    slot = stack.getJSONObject(instId);
+                }
+                if (slot == null || slot.getIntValue("count") <= 0) {
+                    // instId 对不上时取第一个有余额的槽位（官方券位是账号内自增索引）
+                    for (String key : stack.keySet()) {
+                        JSONObject one = stack.getJSONObject(key);
+                        if (one != null && one.getIntValue("count") > 0) {
+                            slot = one;
+                            usedInstId = key;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (slot == null || slot.getIntValue("count") <= 0) {
+                return badRequest(response, "没有这张时装自选凭证: " + itemId + "/"
+                        + (instId == null ? "?" : instId));
+            }
+            JSONObject skinNode = userData.getJSONObject("skin");
+            if (skinNode == null) {
+                skinNode = new JSONObject(true);
+                userData.put("skin", skinNode);
+            }
+            JSONObject characterSkins = skinNode.getJSONObject("characterSkins");
+            if (characterSkins == null) {
+                characterSkins = new JSONObject(true);
+                skinNode.put("characterSkins", characterSkins);
+            }
+            if (characterSkins.containsKey(skinId)) {
+                return badRequest(response, "已拥有该时装: " + skinId);
+            }
+            JSONObject skinTs = skinNode.getJSONObject("skinTs");
+            if (skinTs == null) {
+                skinTs = new JSONObject(true);
+                skinNode.put("skinTs", skinTs);
+            }
+
+            // ── 扣券 + 发时装 ──
+            int left = slot.getIntValue("count") - 1;
+            slot.put("count", left);                // 官方保留 count:0 的槽位
+            long nowTs = ArknightsApplication.getTimestamp();
+            characterSkins.put(skinId, 1);
+            skinTs.put(skinId, nowTs);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(uid, userData);
+
+            JSONObject modified = new JSONObject(true);
+            JSONObject stackDelta = new JSONObject(true);
+            stackDelta.put(usedInstId, slot);
+            JSONObject consDelta = new JSONObject(true);
+            consDelta.put(itemId, stackDelta);
+            modified.put("consumable", consDelta);
+            JSONObject skinsDelta = new JSONObject(true);
+            skinsDelta.put(skinId, 1);
+            JSONObject skinTsDelta = new JSONObject(true);
+            skinTsDelta.put(skinId, nowTs);
+            JSONObject skinDelta = new JSONObject(true);
+            skinDelta.put("characterSkins", skinsDelta);
+            skinDelta.put("skinTs", skinTsDelta);
+            modified.put("skin", skinDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject itemGet = new JSONObject(true);
+            itemGet.put("id", skinId);
+            itemGet.put("type", "CHAR_SKIN");
+            itemGet.put("count", 1);
+            JSONArray items = new JSONArray();
+            items.add(itemGet);
+            JSONObject result = new JSONObject(true);
+            result.put("items", items);
+            result.put("itemGet", items);
+            result.put("playerDataDelta", playerDataDelta);
+            result.put("result", 0);
+            ArknightsApplication.LOGGER.info("[shop] uid={} 用时装自选券 {}（槽 {}）兑换时装 {}，券剩 {}",
+                    uid, itemId, usedInstId, skinId, left);
+            return result;
+        }
     }
 
     private static void mergeNode(JSONObject modified, String node, JSONObject delta) {
@@ -446,93 +1005,103 @@ public class shop {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
-                JSONObject UserSyncData;
-                if (((Account)Accounts.get(0)).getBan() == 1L) {
-                    response.setStatus(500);
-                    UserSyncData = new JSONObject(true);
-                    UserSyncData.put("statusCode", 403);
-                    UserSyncData.put("error", "Bad Request");
-                    UserSyncData.put("message", "error");
-                    return UserSyncData;
-                } else {
-                    UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
+            synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
+                // old6/01 B7/B12：账号锁 + 锁内重读（先读余额再扣的商店接口并发会双花）
+                Accounts = userDao.queryAccountBySecret(secret);
+                if (Accounts.size() != 1) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 2);
+                    bad.put("error", "无法查询到此账户");
+                    return bad;
+                }
+                    Long uid = ((Account)Accounts.get(0)).getUid();
+                    JSONObject UserSyncData;
+                    if (((Account)Accounts.get(0)).getBan() == 1L) {
+                        response.setStatus(500);
+                        UserSyncData = new JSONObject(true);
+                        UserSyncData.put("statusCode", 403);
+                        UserSyncData.put("error", "Bad Request");
+                        UserSyncData.put("message", "error");
+                        return UserSyncData;
+                    } else {
+                        UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
 
-                    String skinId = deriveSkinId(goodId);
-                    JSONObject skinNode = UserSyncData.getJSONObject("skin");
-                    JSONObject characterSkins = skinNode.getJSONObject("characterSkins");
-                    JSONObject skinTs = skinNode.getJSONObject("skinTs");
+                        String skinId = deriveSkinId(goodId);
+                        JSONObject skinNode = UserSyncData.getJSONObject("skin");
+                        JSONObject characterSkins = skinNode.getJSONObject("characterSkins");
+                        JSONObject skinTs = skinNode.getJSONObject("skinTs");
 
-                    if (characterSkins.containsKey(skinId)) {
-                        response.setStatus(400);
-                        JSONObject dup = new JSONObject(true);
-                        dup.put("code", 5847);
-                        dup.put("msg", "invalid parameter");
-                        dup.put("info", "skin already owned: " + skinId);
-                        dup.put("message", "server error");
-                        return dup;
+                        if (characterSkins.containsKey(skinId)) {
+                            response.setStatus(400);
+                            JSONObject dup = new JSONObject(true);
+                            dup.put("code", 5847);
+                            dup.put("msg", "invalid parameter");
+                            dup.put("info", "skin already owned: " + skinId);
+                            dup.put("message", "server error");
+                            return dup;
+                        }
+
+                        int price = skinPriceOfSkinId(skinId);
+                        if (price <= 0) {
+                            price = DEFAULT_SKIN_PRICE;
+                        }
+                        JSONObject statusNode = UserSyncData.getJSONObject("status");
+                        int androidDiamond = statusNode.getIntValue("androidDiamond");
+                        int iosDiamond = statusNode.getIntValue("iosDiamond");
+                        if (androidDiamond < price || iosDiamond < price) {
+                            response.setStatus(400);
+                            JSONObject poor = new JSONObject(true);
+                            poor.put("code", 5847);
+                            poor.put("msg", "invalid parameter");
+                            poor.put("info", "not enough diamond: need " + price + " in both pools"
+                                    + ", have android=" + androidDiamond + " ios=" + iosDiamond);
+                            poor.put("message", "server error");
+                            return poor;
+                        }
+
+                        statusNode.put("androidDiamond", androidDiamond - price);
+                        statusNode.put("iosDiamond", iosDiamond - price);
+
+                        long nowTs = System.currentTimeMillis() / 1000L;
+                        characterSkins.put(skinId, 1);
+                        skinTs.put(skinId, nowTs);
+                        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
+                        userDao.setUserData(uid, UserSyncData);
+                        JSONObject skinDelta = new JSONObject(true);
+                        JSONObject skinsDelta = new JSONObject(true);
+                        skinsDelta.put(skinId, 1);
+                        JSONObject tsDelta = new JSONObject(true);
+                        tsDelta.put(skinId, nowTs);
+                        skinDelta.put("characterSkins", skinsDelta);
+                        skinDelta.put("skinTs", tsDelta);
+
+                        JSONObject statusDelta = new JSONObject(true);
+                        statusDelta.put("androidDiamond", statusNode.getIntValue("androidDiamond"));
+                        statusDelta.put("iosDiamond", statusNode.getIntValue("iosDiamond"));
+
+                        JSONObject modified = new JSONObject(true);
+                        modified.put("skin", skinDelta);
+                        modified.put("status", statusDelta);
+                        recordPurchase(modified, UserSyncData, new String[]{"CASH"}, goodId, 1, null, 0);
+                        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
+                        userDao.setUserData(uid, UserSyncData);
+
+                        JSONObject playerDataDelta = new JSONObject(true);
+                        playerDataDelta.put("deleted", new JSONObject(true));
+                        playerDataDelta.put("modified", modified);
+
+                        JSONObject result = new JSONObject(true);
+                        result.put("playerDataDelta", playerDataDelta);
+                        result.put("result", 0);
+
+                        ArknightsApplication.LOGGER.info("[shop] uid={} 购买皮肤 {} 花费 {} 源石（android/ios 各扣一份，余额 {}/{}）",
+                                uid, skinId, price, statusNode.getIntValue("androidDiamond"),
+                                statusNode.getIntValue("iosDiamond"));
+                        return result;
                     }
-
-                    int price = skinPriceOfSkinId(skinId);
-                    if (price <= 0) {
-                        price = DEFAULT_SKIN_PRICE;
-                    }
-                    JSONObject statusNode = UserSyncData.getJSONObject("status");
-                    int androidDiamond = statusNode.getIntValue("androidDiamond");
-                    int iosDiamond = statusNode.getIntValue("iosDiamond");
-                    if (androidDiamond < price || iosDiamond < price) {
-                        response.setStatus(400);
-                        JSONObject poor = new JSONObject(true);
-                        poor.put("code", 5847);
-                        poor.put("msg", "invalid parameter");
-                        poor.put("info", "not enough diamond: need " + price + " in both pools"
-                                + ", have android=" + androidDiamond + " ios=" + iosDiamond);
-                        poor.put("message", "server error");
-                        return poor;
-                    }
-
-                    statusNode.put("androidDiamond", androidDiamond - price);
-                    statusNode.put("iosDiamond", iosDiamond - price);
-
-                    long nowTs = System.currentTimeMillis() / 1000L;
-                    characterSkins.put(skinId, 1);
-                    skinTs.put(skinId, nowTs);
-                    com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-                    userDao.setUserData(uid, UserSyncData);
-                    JSONObject skinDelta = new JSONObject(true);
-                    JSONObject skinsDelta = new JSONObject(true);
-                    skinsDelta.put(skinId, 1);
-                    JSONObject tsDelta = new JSONObject(true);
-                    tsDelta.put(skinId, nowTs);
-                    skinDelta.put("characterSkins", skinsDelta);
-                    skinDelta.put("skinTs", tsDelta);
-
-                    JSONObject statusDelta = new JSONObject(true);
-                    statusDelta.put("androidDiamond", statusNode.getIntValue("androidDiamond"));
-                    statusDelta.put("iosDiamond", statusNode.getIntValue("iosDiamond"));
-
-                    JSONObject modified = new JSONObject(true);
-                    modified.put("skin", skinDelta);
-                    modified.put("status", statusDelta);
-                    recordPurchase(modified, UserSyncData, new String[]{"CASH"}, goodId, 1, null, 0);
-                    com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-                    userDao.setUserData(uid, UserSyncData);
-
-                    JSONObject playerDataDelta = new JSONObject(true);
-                    playerDataDelta.put("deleted", new JSONObject(true));
-                    playerDataDelta.put("modified", modified);
-
-                    JSONObject result = new JSONObject(true);
-                    result.put("playerDataDelta", playerDataDelta);
-                    result.put("result", 0);
-
-                    ArknightsApplication.LOGGER.info("[shop] uid={} 购买皮肤 {} 花费 {} 源石（android/ios 各扣一份，余额 {}/{}）",
-                            uid, skinId, price, statusNode.getIntValue("androidDiamond"),
-                            statusNode.getIntValue("iosDiamond"));
-                    return result;
                 }
             }
-        }
+            }
     }
 
     @PostMapping(
@@ -585,12 +1154,16 @@ public class shop {
     }
 
     @PostMapping(
-            value = {"/decomposePotentialItem"},
+            value = {"/decomposePotentialItem", "/decomposeClassicPotentialItem"},
             produces = {"application/json;charset=UTF-8"}
     )
     public JSONObject decomposePotentialItem(@RequestHeader(value = "secret", required = false)String secret,@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
         String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /shop/decomposePotentialItem");
+        // 中坚信物分解走同一方法，只是背包键与返还表不同（old5/04）
+        boolean classic = request != null && request.getRequestURI() != null
+                && request.getRequestURI().contains("decomposeClassicPotentialItem");
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /shop/"
+                + (classic ? "decomposeClassicPotentialItem" : "decomposePotentialItem"));
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
             JSONObject result = new JSONObject(true);
@@ -607,87 +1180,130 @@ public class shop {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
-                JSONObject UserSyncData;
-                if (((Account)Accounts.get(0)).getBan() == 1L) {
-                    response.setStatus(500);
-                    UserSyncData = new JSONObject(true);
-                    UserSyncData.put("statusCode", 403);
-                    UserSyncData.put("error", "Bad Request");
-                    UserSyncData.put("message", "error");
-                    return UserSyncData;
-                } else {
-                    UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                    JSONArray itemGet = new JSONArray();
+            synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
+                // old6/01 B7/B12：账号锁 + 锁内重读（先读余额再扣的商店接口并发会双花）
+                Accounts = userDao.queryAccountBySecret(secret);
+                if (Accounts.size() != 1) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 2);
+                    bad.put("error", "无法查询到此账户");
+                    return bad;
+                }
+                    Long uid = ((Account)Accounts.get(0)).getUid();
+                    JSONObject UserSyncData;
+                    if (((Account)Accounts.get(0)).getBan() == 1L) {
+                        response.setStatus(500);
+                        UserSyncData = new JSONObject(true);
+                        UserSyncData.put("statusCode", 403);
+                        UserSyncData.put("error", "Bad Request");
+                        UserSyncData.put("message", "error");
+                        return UserSyncData;
+                    } else {
+                        UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
+                        JSONArray itemGet = new JSONArray();
 
-                    JSONObject status;
-                    for(int i = 0; i < charInstIdList.size(); ++i) {
-                        int lggShard = UserSyncData.getJSONObject("status").getIntValue("lggShard");
-                        int hggShard = UserSyncData.getJSONObject("status").getIntValue("hggShard");
-                        status = UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstIdList.get(i)));
-                        String CharId = status.getString("charId");
-                        int pcount = UserSyncData.getJSONObject("inventory").getIntValue("p_" + CharId);
-                        UserSyncData.getJSONObject("inventory").put("p_" + CharId, 0);
-                        int rarity = ArknightsApplication.getCharRarity(CharId);
-                        JSONObject item = new JSONObject(true);
-                        if (rarity == 0) {
-                            item.put("type", "LGG_SHD");
-                            item.put("id", "4005");
-                            item.put("count", pcount * 1);
-                            itemGet.add(item);
-                            UserSyncData.getJSONObject("status").put("lggShard", lggShard + pcount * 1);
-                        } else if (rarity == 1) {
-                            item.put("type", "LGG_SHD");
-                            item.put("id", "4005");
-                            item.put("count", pcount * 1);
-                            itemGet.add(item);
-                            UserSyncData.getJSONObject("status").put("lggShard", lggShard + pcount * 1);
-                        } else if (rarity == 2) {
-                            item.put("type", "LGG_SHD");
-                            item.put("id", "4005");
-                            item.put("count", pcount * 5);
-                            itemGet.add(item);
-                            UserSyncData.getJSONObject("status").put("lggShard", lggShard + pcount * 5);
-                        } else if (rarity == 3) {
-                            item.put("type", "HGG_SHD");
-                            item.put("id", "4004");
-                            item.put("count", pcount * 1);
-                            itemGet.add(item);
-                            UserSyncData.getJSONObject("status").put("hggShard", hggShard + pcount * 1);
-                        } else if (rarity == 4) {
-                            item.put("type", "HGG_SHD");
-                            item.put("id", "4004");
-                            item.put("count", pcount * 5);
-                            itemGet.add(item);
-                            UserSyncData.getJSONObject("status").put("hggShard", hggShard + pcount * 5);
-                        } else if (rarity == 5) {
-                            item.put("type", "HGG_SHD");
-                            item.put("id", "4004");
-                            item.put("count", pcount * 10);
-                            itemGet.add(item);
-                            UserSyncData.getJSONObject("status").put("hggShard", hggShard + pcount * 10);
+                        JSONObject status;
+                        for(int i = 0; i < charInstIdList.size(); ++i) {
+                            int lggShard = UserSyncData.getJSONObject("status").getIntValue("lggShard");
+                            int hggShard = UserSyncData.getJSONObject("status").getIntValue("hggShard");
+                            status = UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstIdList.get(i)));
+                            String CharId = status.getString("charId");
+                            // 中坚池信物叫 class_p_<charId>，普通池叫 p_<charId>
+                            String bagKey = (classic ? "class_p_" : "p_") + CharId;
+                            int pcount = UserSyncData.getJSONObject("inventory").getIntValue(bagKey);
+                            UserSyncData.getJSONObject("inventory").put(bagKey, 0);
+                            int rarity = ArknightsApplication.getCharRarity(CharId);
+                            if (classic) {
+                                // 官服 classicPotentialMaterialConverter：<=2→1、3→8、4→80、5→200
+                                long classicGain = (long) pcount * classicPotentialConverter(rarity);
+                                if (classicGain > 0) {
+                                    JSONObject cItem = new JSONObject(true);
+                                    cItem.put("type", "CLASSIC_SHD");
+                                    cItem.put("id", "classic_normal_ticket");
+                                    cItem.put("count", classicGain);
+                                    itemGet.add(cItem);
+                                    UserSyncData.getJSONObject("status").put("classicShard",
+                                            UserSyncData.getJSONObject("status").getLongValue("classicShard") + classicGain);
+                                }
+                                continue;
+                            }
+                            JSONObject item = new JSONObject(true);
+                            if (rarity == 0) {
+                                item.put("type", "LGG_SHD");
+                                item.put("id", "4005");
+                                item.put("count", pcount * 1);
+                                itemGet.add(item);
+                                UserSyncData.getJSONObject("status").put("lggShard", lggShard + pcount * 1);
+                            } else if (rarity == 1) {
+                                item.put("type", "LGG_SHD");
+                                item.put("id", "4005");
+                                item.put("count", pcount * 1);
+                                itemGet.add(item);
+                                UserSyncData.getJSONObject("status").put("lggShard", lggShard + pcount * 1);
+                            } else if (rarity == 2) {
+                                item.put("type", "LGG_SHD");
+                                item.put("id", "4005");
+                                item.put("count", pcount * 5);
+                                itemGet.add(item);
+                                UserSyncData.getJSONObject("status").put("lggShard", lggShard + pcount * 5);
+                            } else if (rarity == 3) {
+                                item.put("type", "HGG_SHD");
+                                item.put("id", "4004");
+                                item.put("count", pcount * 1);
+                                itemGet.add(item);
+                                UserSyncData.getJSONObject("status").put("hggShard", hggShard + pcount * 1);
+                            } else if (rarity == 4) {
+                                item.put("type", "HGG_SHD");
+                                item.put("id", "4004");
+                                item.put("count", pcount * 5);
+                                itemGet.add(item);
+                                UserSyncData.getJSONObject("status").put("hggShard", hggShard + pcount * 5);
+                            } else if (rarity == 5) {
+                                item.put("type", "HGG_SHD");
+                                item.put("id", "4004");
+                                item.put("count", pcount * 10);
+                                itemGet.add(item);
+                                UserSyncData.getJSONObject("status").put("hggShard", hggShard + pcount * 10);
+                            }
                         }
-                    }
 
-                    com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-                    userDao.setUserData(uid, UserSyncData);
-                    JSONObject result = new JSONObject(true);
-                    JSONObject playerDataDelta = new JSONObject(true);
-                    JSONObject modified = new JSONObject(true);
-                    status = new JSONObject(true);
-                    status.put("lggShard", UserSyncData.getJSONObject("status").getIntValue("lggShard"));
-                    status.put("hggShard", UserSyncData.getJSONObject("status").getIntValue("hggShard"));
-                    modified.put("status", status);
-                    modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-                    playerDataDelta.put("modified", modified);
-                    playerDataDelta.put("deleted", new JSONObject(true));
-                    result.put("items", itemGet);
-                    result.put("playerDataDelta", playerDataDelta);
-                    result.put("result", 0);
-                    return result;
+                        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
+                        userDao.setUserData(uid, UserSyncData);
+                        JSONObject result = new JSONObject(true);
+                        JSONObject playerDataDelta = new JSONObject(true);
+                        JSONObject modified = new JSONObject(true);
+                        status = new JSONObject(true);
+                        status.put("lggShard", UserSyncData.getJSONObject("status").getIntValue("lggShard"));
+                        status.put("hggShard", UserSyncData.getJSONObject("status").getIntValue("hggShard"));
+                        status.put("classicShard", UserSyncData.getJSONObject("status").getLongValue("classicShard"));
+                        modified.put("status", status);
+                        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+                        playerDataDelta.put("modified", modified);
+                        playerDataDelta.put("deleted", new JSONObject(true));
+                        result.put("items", itemGet);
+                        result.put("playerDataDelta", playerDataDelta);
+                        result.put("result", 0);
+                        return result;
+                    }
                 }
             }
+            }
+    }
+
+    /**
+     * 中坚信物分解转换表（官服 {@code classicPotentialMaterialConverter}）：
+     * rarityRank &lt;= 2 → 1、3 → 8、4 → 80、5 → 200。
+     */
+    static int classicPotentialConverter(int rarity) {
+        if (rarity <= 2) {
+            return 1;
         }
+        return switch (rarity) {
+            case 3 -> 8;
+            case 4 -> 80;
+            case 5 -> 200;
+            default -> 1;
+        };
     }
 
     @RequestMapping({"/getCashGoodList"})
@@ -829,13 +1445,16 @@ public class shop {
         String coinId = priceDef.getString("id");
         int unitPrice = priceDef.getIntValue("count");
         int total = unitPrice * count;
-        int balance = inventory.getIntValue(coinId);
+        // 限定池货币在 user.consumable[coinId] = {"<slot>": {ts, count}}（gacha 实测），
+        // 老存档可能还在 inventory 里 → 读取两处都看，扣减优先写回 consumable。
+        JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
+        int balance = lmtgsCoinBalance(userData, coinId);
         if (balance < total) {
             return badRequest(response, "not enough " + coinId + ": need " + total + ", have " + balance);
         }
-
-        JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
-        inventory.put(coinId, balance - total);
+        if (!spendLmtgsCoin(userData, coinId, total)) {
+            return badRequest(response, "not enough " + coinId + ": need " + total + ", have " + balance);
+        }
 
         JSONObject grant = new JSONObject(true);
         grant.put("id", itemDef.getString("id"));
@@ -868,8 +1487,16 @@ public class shop {
         JSONObject modified = new JSONObject(true);
         mergeNodeDiff(modified, userData, before);
         JSONObject invDelta = diffChanged(inventorySnap, userData.getJSONObject("inventory"));
-        invDelta.put(coinId, userData.getJSONObject("inventory").getIntValue(coinId));
         modified.put("inventory", invDelta);
+        // 限定货币在 consumable 里时也要随 delta 下发（客户端按槽位读）
+        JSONObject consumableNode = userData.getJSONObject("consumable");
+        if (consumableNode != null && consumableNode.getJSONObject(coinId) != null) {
+            JSONObject consDelta = new JSONObject(true);
+            JSONObject oneCoin = new JSONObject(true);
+            oneCoin.put(coinId, consumableNode.getJSONObject(coinId));
+            consDelta.putAll(oneCoin);
+            modified.put("consumable", consDelta);
+        }
         JSONObject shopDelta = new JSONObject(true);
         JSONObject one = new JSONObject(true);
         one.put("info", info);
@@ -889,8 +1516,79 @@ public class shop {
         result.put("result", 0);
         ArknightsApplication.LOGGER.info("[shop] uid={} 买限定契约商品 {} x{}，花 {} {}，余额 {}",
                 account.getUid(), goodId, count, total, coinId,
-                userData.getJSONObject("inventory").getIntValue(coinId));
+                lmtgsCoinBalance(userData, coinId));
         return result;
+    }
+
+
+    /**
+     * 限定池货币余额：优先 {@code user.consumable[coinId][slot].count}，读不到回退 {@code inventory[coinId]}（老档兼容）。
+     *
+     * <p>官服实测（work/captures/bili_cap/parsed_2_8_20261101）：抽限定池后货币写在
+     * {@code consumable.LMTGS_COIN_xxxx = {"<slot>": {"ts": <店铺截止>, "count": n}}}。
+     */
+    static int lmtgsCoinBalance(JSONObject userData, String coinId) {
+        if (userData == null || coinId == null) {
+            return 0;
+        }
+        JSONObject consumable = userData.getJSONObject("consumable");
+        JSONObject cell = consumable == null ? null : consumable.getJSONObject(coinId);
+        String slot = lmtgsCoinSlot(userData, coinId);
+        if (cell != null && slot != null) {
+            JSONObject one = cell.getJSONObject(slot);
+            if (one != null) {
+                return one.getIntValue("count");
+            }
+        }
+        JSONObject inv = userData.getJSONObject("inventory");
+        return inv == null ? 0 : inv.getIntValue(coinId);
+    }
+
+    /** consumable 里该货币的第一槽位键（没有则 null） */
+    static String lmtgsCoinSlot(JSONObject userData, String coinId) {
+        JSONObject consumable = userData == null ? null : userData.getJSONObject("consumable");
+        JSONObject cell = consumable == null ? null : consumable.getJSONObject(coinId);
+        if (cell == null) {
+            return null;
+        }
+        for (String k : cell.keySet()) {
+            if (cell.getJSONObject(k) != null) {
+                return k;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 扣减限定池货币：命中 consumable 时写回该槽位（不足返回 false，不做任何修改），
+     * 否则回退扣 {@code inventory}。
+     */
+    static boolean spendLmtgsCoin(JSONObject userData, String coinId, int amount) {
+        if (userData == null || coinId == null || amount < 0) {
+            return false;
+        }
+        String slot = lmtgsCoinSlot(userData, coinId);
+        JSONObject cell = slot == null ? null
+                : userData.getJSONObject("consumable").getJSONObject(coinId);
+        if (cell != null && slot != null) {
+            JSONObject one = cell.getJSONObject(slot);
+            int have = one.getIntValue("count");
+            if (have < amount) {
+                return false;
+            }
+            one.put("count", have - amount);
+            return true;
+        }
+        JSONObject inv = userData.getJSONObject("inventory");
+        if (inv == null) {
+            return false;
+        }
+        int have = inv.getIntValue(coinId);
+        if (have < amount) {
+            return false;
+        }
+        inv.put(coinId, have - amount);
+        return true;
     }
 
     @RequestMapping({"/getFurniGoodList"})
@@ -1053,9 +1751,15 @@ public class shop {
         }
     }
 
+    /** 信用店业务日（Asia/Shanghai 04:00 切日）：yyyyMMdd；curShopId = "SOCIAL" + day */
+    static String currentSocialShopDay() {
+        return java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))
+                .minusHours(4)
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
+    }
+
     private static JSONObject buildSocialGoodList(JSONObject userData, String uid) {
-        java.time.ZonedDateTime nowCn = java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"));
-        String day = String.format("%04d%02d%02d", nowCn.getYear(), nowCn.getMonthValue(), nowCn.getDayOfMonth());
+        String day = currentSocialShopDay();
         String shopId = "SOCIAL" + day;
 
         JSONObject socialShop = null;
@@ -1206,6 +1910,9 @@ public class shop {
 
         String goodId = JsonBody.getString("goodId");
         int count = Math.max(1, JsonBody.getIntValue("count"));
+        // old6/02：写接口统一账号级锁 + 锁内重读存档（Accounts 查询在锁内）
+        long lockUid = userDao.queryUidBySecret(secret);
+        synchronized (ArknightsApplication.userLock(lockUid > 0 ? Long.valueOf(lockUid) : null)) {
 
         List<Account> Accounts = userDao.queryAccountBySecret(secret);
         if (Accounts.size() != 1) {
@@ -1291,7 +1998,14 @@ public class shop {
         if ("CHAR".equals(grant.getString("type"))) {
             ArknightsApplication.LOGGER.info("[shop] uid={} 购买干员 {} x{}",
                     account.getUid(), grant.getString("id"), grant.getIntValue("count"));
-            userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
+            if ("CLASSIC".equals(shopKey)) {
+                // old6/02 二.2：中坚凭证店（CLASSIC）买干员走中坚规则：
+                // CLASSIC_SHD（classic_normal_ticket，6★100/5★25/4★5/≤3★1）+ class_p_ 信物 + dexNav.classicCount
+                items.addAll(com.hypergryph.arknights.core.work.processArray
+                        .grantChar(userData, grant.getString("id"), grant.getIntValue("count"), true));
+            } else {
+                userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
+            }
             // 官方实测（057_05 / 057_07）：troop/building/dexNav 都只发受影响的那一个干员，
             // 重复购买时 troop.chars 为空对象，只更新 curCharInstId。
             int newInstId = 0;
@@ -1420,6 +2134,7 @@ public class shop {
                 account.getUid(), goodId, count, price, currencyField, modified.toJSONString());
         return result;
     }
+        } // synchronized (ArknightsApplication.userLock(uid)) old6/02
 
     /**
      * 进度商品购买（高级凭证店 HS_3091 / 采购凭证店同构）
@@ -1520,8 +2235,15 @@ public class shop {
         JSONArray items = new JSONArray();
         if ("CHAR".equals(grant.getString("type"))) {
             java.util.Map<String, String> before = snapshotUserNodes(userData);
-            userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
-            mergeShopCharGrant(modified, before, userData);
+            if ("CLASSIC".equals(shopKey)) {
+                // old6/02 二.2：中坚凭证店的进度奖励干员也走中坚规则
+                items.addAll(com.hypergryph.arknights.core.work.processArray
+                        .grantChar(userData, grant.getString("id"), grant.getIntValue("count"), true));
+                mergeNodeDiff(modified, userData, before);
+            } else {
+                userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
+                mergeShopCharGrant(modified, before, userData);
+            }
         } else {
             // 只走 handleUserDataChange（handleModifiedBuild 也会改 userData，两个都调会发双份）
             userData = handleUserDataChange(grant, userData, account.getUid(), 0);
@@ -1737,146 +2459,162 @@ public class shop {
         int count = Math.max(1, JsonBody.getIntValue("count"));
         List<Account> Accounts = userDao.queryAccountBySecret(secret);
         if (Accounts.size() != 1) {
-            JSONObject result = new JSONObject(true);
-            result.put("result", 2);
-            result.put("error", "无法查询到此账户");
-            return result;
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 2);
+            bad.put("error", "无法查询到此账户");
+            return bad;
         }
-        Account account = Accounts.get(0);
-        if (account.getBan() == 1L) {
-            response.setStatus(403);
-            JSONObject banned = new JSONObject(true);
-            banned.put("statusCode", 403);
-            banned.put("error", "Bad Request");
-            banned.put("message", "account banned");
-            return banned;
-        }
-        JSONObject table = ArknightsApplication.EPGSGoodList;
-        JSONArray goodList = table == null ? null : table.getJSONArray("goodList");
-        JSONObject good = null;
-        if (goodList != null && goodId != null) {
-            for (int i = 0; i < goodList.size(); i++) {
-                JSONObject g = goodList.getJSONObject(i);
-                if (g != null && goodId.equals(g.getString("goodId"))) {
-                    good = g;
+        synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
+            // old6/01 B7/B12：账号锁 + 锁内重读（先读余额再扣的商店接口并发会双花）
+            Accounts = userDao.queryAccountBySecret(secret);
+            if (Accounts.size() != 1) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 2);
+                bad.put("error", "无法查询到此账户");
+                return bad;
+            }
+            if (Accounts.size() != 1) {
+                JSONObject result = new JSONObject(true);
+                result.put("result", 2);
+                result.put("error", "无法查询到此账户");
+                return result;
+            }
+            Account account = Accounts.get(0);
+            if (account.getBan() == 1L) {
+                response.setStatus(403);
+                JSONObject banned = new JSONObject(true);
+                banned.put("statusCode", 403);
+                banned.put("error", "Bad Request");
+                banned.put("message", "account banned");
+                return banned;
+            }
+            JSONObject table = ArknightsApplication.EPGSGoodList;
+            JSONArray goodList = table == null ? null : table.getJSONArray("goodList");
+            JSONObject good = null;
+            if (goodList != null && goodId != null) {
+                for (int i = 0; i < goodList.size(); i++) {
+                    JSONObject g = goodList.getJSONObject(i);
+                    if (g != null && goodId.equals(g.getString("goodId"))) {
+                        good = g;
+                        break;
+                    }
+                }
+            }
+            if (good == null) {
+                return badRequest(response, "good not found: " + goodId);
+            }
+            JSONObject itemDef = good.getJSONObject("item");
+            if (itemDef == null) {
+                return badRequest(response, "good has no item: " + goodId);
+            }
+
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject inventory = userData.getJSONObject("inventory");
+            JSONObject shopNode = userData.getJSONObject("shop");
+            if (shopNode == null) {
+                shopNode = new JSONObject(true);
+                userData.put("shop", shopNode);
+            }
+            JSONObject epgsShop = shopNode.getJSONObject("EPGS");
+            if (epgsShop == null) {
+                epgsShop = new JSONObject(true);
+                epgsShop.put("info", new JSONArray());
+                shopNode.put("EPGS", epgsShop);
+            }
+            JSONArray info = epgsShop.getJSONArray("info");
+            if (info == null) {
+                info = new JSONArray();
+                epgsShop.put("info", info);
+            }
+
+            // 限购：availCount < 0 无限；否则与已买次数比
+            int avail = good.getIntValue("availCount");
+            int bought = 0;
+            for (int i = 0; i < info.size(); i++) {
+                JSONObject e = info.getJSONObject(i);
+                if (e != null && goodId.equals(e.getString("id"))) {
+                    bought = e.getIntValue("count");
                     break;
                 }
             }
-        }
-        if (good == null) {
-            return badRequest(response, "good not found: " + goodId);
-        }
-        JSONObject itemDef = good.getJSONObject("item");
-        if (itemDef == null) {
-            return badRequest(response, "good has no item: " + goodId);
-        }
-
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject inventory = userData.getJSONObject("inventory");
-        JSONObject shopNode = userData.getJSONObject("shop");
-        if (shopNode == null) {
-            shopNode = new JSONObject(true);
-            userData.put("shop", shopNode);
-        }
-        JSONObject epgsShop = shopNode.getJSONObject("EPGS");
-        if (epgsShop == null) {
-            epgsShop = new JSONObject(true);
-            epgsShop.put("info", new JSONArray());
-            shopNode.put("EPGS", epgsShop);
-        }
-        JSONArray info = epgsShop.getJSONArray("info");
-        if (info == null) {
-            info = new JSONArray();
-            epgsShop.put("info", info);
-        }
-
-        // 限购：availCount < 0 无限；否则与已买次数比
-        int avail = good.getIntValue("availCount");
-        int bought = 0;
-        for (int i = 0; i < info.size(); i++) {
-            JSONObject e = info.getJSONObject(i);
-            if (e != null && goodId.equals(e.getString("id"))) {
-                bought = e.getIntValue("count");
-                break;
+            if (avail >= 0 && bought + count > avail) {
+                return badRequest(response, "good sold out: " + goodId + " availCount=" + avail + ", already bought=" + bought);
             }
-        }
-        if (avail >= 0 && bought + count > avail) {
-            return badRequest(response, "good sold out: " + goodId + " availCount=" + avail + ", already bought=" + bought);
-        }
 
-        int unitPrice = good.getIntValue("price");
-        int total = unitPrice * count;
-        int balance = inventory.getIntValue("EPGS_COIN");
-        if (balance < total) {
-            return badRequest(response, "not enough EPGS_COIN: need " + total + ", have " + balance);
-        }
-
-        JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
-        inventory.put("EPGS_COIN", balance - total);
-
-        JSONObject grant = new JSONObject(true);
-        grant.put("id", itemDef.getString("id"));
-        grant.put("type", itemDef.getString("type"));
-        grant.put("count", itemDef.getIntValue("count") * count);
-        JSONArray items = new JSONArray();
-        java.util.Map<String, String> before = snapshotUserNodes(userData);
-        userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
-        if (items.isEmpty()) {
-            items.add(grant);
-        }
-
-        // 记账 shop.EPGS.info
-        boolean merged = false;
-        for (int i = 0; i < info.size(); i++) {
-            JSONObject e = info.getJSONObject(i);
-            if (e != null && goodId.equals(e.getString("id"))) {
-                e.put("count", e.getIntValue("count") + count);
-                merged = true;
-                break;
+            int unitPrice = good.getIntValue("price");
+            int total = unitPrice * count;
+            int balance = inventory.getIntValue("EPGS_COIN");
+            if (balance < total) {
+                return badRequest(response, "not enough EPGS_COIN: need " + total + ", have " + balance);
             }
-        }
-        if (!merged) {
-            JSONObject e = new JSONObject(true);
-            e.put("id", goodId);
-            e.put("count", count);
-            info.add(e);
-        }
 
-        JSONObject modified = new JSONObject(true);
-        mergeNodeDiff(modified, userData, before);
-        // inventory 最后覆盖成精确增量（官服就是 {物品id: 数量, EPGS_COIN: 余额}）
-        JSONObject invDelta = diffChanged(inventorySnap, userData.getJSONObject("inventory"));
-        if (invDelta.isEmpty()) {
-            invDelta = singleItemInventoryDelta(itemDef.getString("id"),
-                    userData.getJSONObject("inventory"), inventory.getIntValue("EPGS_COIN"));
+            JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
+            inventory.put("EPGS_COIN", balance - total);
+
+            JSONObject grant = new JSONObject(true);
+            grant.put("id", itemDef.getString("id"));
+            grant.put("type", itemDef.getString("type"));
+            grant.put("count", itemDef.getIntValue("count") * count);
+            JSONArray items = new JSONArray();
+            java.util.Map<String, String> before = snapshotUserNodes(userData);
+            userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
+            if (items.isEmpty()) {
+                items.add(grant);
+            }
+
+            // 记账 shop.EPGS.info
+            boolean merged = false;
+            for (int i = 0; i < info.size(); i++) {
+                JSONObject e = info.getJSONObject(i);
+                if (e != null && goodId.equals(e.getString("id"))) {
+                    e.put("count", e.getIntValue("count") + count);
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                JSONObject e = new JSONObject(true);
+                e.put("id", goodId);
+                e.put("count", count);
+                info.add(e);
+            }
+
+            JSONObject modified = new JSONObject(true);
+            mergeNodeDiff(modified, userData, before);
+            // inventory 最后覆盖成精确增量（官服就是 {物品id: 数量, EPGS_COIN: 余额}）
+            JSONObject invDelta = diffChanged(inventorySnap, userData.getJSONObject("inventory"));
+            if (invDelta.isEmpty()) {
+                invDelta = singleItemInventoryDelta(itemDef.getString("id"),
+                        userData.getJSONObject("inventory"), inventory.getIntValue("EPGS_COIN"));
+            }
+            modified.put("inventory", invDelta);
+            modified.remove("troop");
+            modified.remove("dexNav");
+            modified.remove("status");
+            JSONObject epgsDelta = new JSONObject(true);
+            JSONObject epgsOne = new JSONObject(true);
+            epgsOne.put("info", info);
+            epgsDelta.put("EPGS", epgsOne);
+            modified.put("shop", epgsDelta);
+
+            com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "BuyShopItem", "0", null, 1);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            result.put("result", 0);
+            ArknightsApplication.LOGGER.info("[shop] uid={} 买 EPGS 商品 {} x{}，花 {} EPGS_COIN，余额 {}",
+                    account.getUid(), goodId, count, total, userData.getJSONObject("inventory").getIntValue("EPGS_COIN"));
+            return result;
         }
-        modified.put("inventory", invDelta);
-        modified.remove("troop");
-        modified.remove("dexNav");
-        modified.remove("status");
-        JSONObject epgsDelta = new JSONObject(true);
-        JSONObject epgsOne = new JSONObject(true);
-        epgsOne.put("info", info);
-        epgsDelta.put("EPGS", epgsOne);
-        modified.put("shop", epgsDelta);
-
-        com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "BuyShopItem", "0", null, 1);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        result.put("result", 0);
-        ArknightsApplication.LOGGER.info("[shop] uid={} 买 EPGS 商品 {} x{}，花 {} EPGS_COIN，余额 {}",
-                account.getUid(), goodId, count, total, userData.getJSONObject("inventory").getIntValue("EPGS_COIN"));
-        return result;
     }
     @PostMapping(value = {"/buyRepGood"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject buyRepGood(@RequestHeader(value = "secret", required = false) String secret,
@@ -1895,146 +2633,162 @@ public class shop {
         int count = Math.max(1, JsonBody.getIntValue("count"));
         List<Account> Accounts = userDao.queryAccountBySecret(secret);
         if (Accounts.size() != 1) {
-            JSONObject result = new JSONObject(true);
-            result.put("result", 2);
-            result.put("error", "无法查询到此账户");
-            return result;
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 2);
+            bad.put("error", "无法查询到此账户");
+            return bad;
         }
-        Account account = Accounts.get(0);
-        if (account.getBan() == 1L) {
-            response.setStatus(403);
-            JSONObject banned = new JSONObject(true);
-            banned.put("statusCode", 403);
-            banned.put("error", "Bad Request");
-            banned.put("message", "account banned");
-            return banned;
-        }
-        JSONObject table = ArknightsApplication.RepGoodList;
-        JSONArray goodList = table == null ? null : table.getJSONArray("goodList");
-        JSONObject good = null;
-        if (goodList != null && goodId != null) {
-            for (int i = 0; i < goodList.size(); i++) {
-                JSONObject g = goodList.getJSONObject(i);
-                if (g != null && goodId.equals(g.getString("goodId"))) {
-                    good = g;
+        synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
+            // old6/01 B7/B12：账号锁 + 锁内重读（先读余额再扣的商店接口并发会双花）
+            Accounts = userDao.queryAccountBySecret(secret);
+            if (Accounts.size() != 1) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 2);
+                bad.put("error", "无法查询到此账户");
+                return bad;
+            }
+            if (Accounts.size() != 1) {
+                JSONObject result = new JSONObject(true);
+                result.put("result", 2);
+                result.put("error", "无法查询到此账户");
+                return result;
+            }
+            Account account = Accounts.get(0);
+            if (account.getBan() == 1L) {
+                response.setStatus(403);
+                JSONObject banned = new JSONObject(true);
+                banned.put("statusCode", 403);
+                banned.put("error", "Bad Request");
+                banned.put("message", "account banned");
+                return banned;
+            }
+            JSONObject table = ArknightsApplication.RepGoodList;
+            JSONArray goodList = table == null ? null : table.getJSONArray("goodList");
+            JSONObject good = null;
+            if (goodList != null && goodId != null) {
+                for (int i = 0; i < goodList.size(); i++) {
+                    JSONObject g = goodList.getJSONObject(i);
+                    if (g != null && goodId.equals(g.getString("goodId"))) {
+                        good = g;
+                        break;
+                    }
+                }
+            }
+            if (good == null) {
+                return badRequest(response, "good not found: " + goodId);
+            }
+            JSONObject itemDef = good.getJSONObject("item");
+            if (itemDef == null) {
+                return badRequest(response, "good has no item: " + goodId);
+            }
+
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject inventory = userData.getJSONObject("inventory");
+            JSONObject shopNode = userData.getJSONObject("shop");
+            if (shopNode == null) {
+                shopNode = new JSONObject(true);
+                userData.put("shop", shopNode);
+            }
+            JSONObject repShop = shopNode.getJSONObject("REP");
+            if (repShop == null) {
+                repShop = new JSONObject(true);
+                repShop.put("info", new JSONArray());
+                shopNode.put("REP", repShop);
+            }
+            JSONArray info = repShop.getJSONArray("info");
+            if (info == null) {
+                info = new JSONArray();
+                repShop.put("info", info);
+            }
+
+            // 限购：availCount < 0 无限；否则与已买次数比
+            int avail = good.getIntValue("availCount");
+            int bought = 0;
+            for (int i = 0; i < info.size(); i++) {
+                JSONObject e = info.getJSONObject(i);
+                if (e != null && goodId.equals(e.getString("id"))) {
+                    bought = e.getIntValue("count");
                     break;
                 }
             }
-        }
-        if (good == null) {
-            return badRequest(response, "good not found: " + goodId);
-        }
-        JSONObject itemDef = good.getJSONObject("item");
-        if (itemDef == null) {
-            return badRequest(response, "good has no item: " + goodId);
-        }
-
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject inventory = userData.getJSONObject("inventory");
-        JSONObject shopNode = userData.getJSONObject("shop");
-        if (shopNode == null) {
-            shopNode = new JSONObject(true);
-            userData.put("shop", shopNode);
-        }
-        JSONObject repShop = shopNode.getJSONObject("REP");
-        if (repShop == null) {
-            repShop = new JSONObject(true);
-            repShop.put("info", new JSONArray());
-            shopNode.put("REP", repShop);
-        }
-        JSONArray info = repShop.getJSONArray("info");
-        if (info == null) {
-            info = new JSONArray();
-            repShop.put("info", info);
-        }
-
-        // 限购：availCount < 0 无限；否则与已买次数比
-        int avail = good.getIntValue("availCount");
-        int bought = 0;
-        for (int i = 0; i < info.size(); i++) {
-            JSONObject e = info.getJSONObject(i);
-            if (e != null && goodId.equals(e.getString("id"))) {
-                bought = e.getIntValue("count");
-                break;
+            if (avail >= 0 && bought + count > avail) {
+                return badRequest(response, "good sold out: " + goodId + " availCount=" + avail + ", already bought=" + bought);
             }
-        }
-        if (avail >= 0 && bought + count > avail) {
-            return badRequest(response, "good sold out: " + goodId + " availCount=" + avail + ", already bought=" + bought);
-        }
 
-        int unitPrice = good.getIntValue("price");
-        int total = unitPrice * count;
-        int balance = inventory.getIntValue("REP_COIN");
-        if (balance < total) {
-            return badRequest(response, "not enough REP_COIN: need " + total + ", have " + balance);
-        }
-
-        JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
-        inventory.put("REP_COIN", balance - total);
-
-        JSONObject grant = new JSONObject(true);
-        grant.put("id", itemDef.getString("id"));
-        grant.put("type", itemDef.getString("type"));
-        grant.put("count", itemDef.getIntValue("count") * count);
-        JSONArray items = new JSONArray();
-        java.util.Map<String, String> before = snapshotUserNodes(userData);
-        userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
-        if (items.isEmpty()) {
-            items.add(grant);
-        }
-
-        // 记账 shop.EPGS.info
-        boolean merged = false;
-        for (int i = 0; i < info.size(); i++) {
-            JSONObject e = info.getJSONObject(i);
-            if (e != null && goodId.equals(e.getString("id"))) {
-                e.put("count", e.getIntValue("count") + count);
-                merged = true;
-                break;
+            int unitPrice = good.getIntValue("price");
+            int total = unitPrice * count;
+            int balance = inventory.getIntValue("REP_COIN");
+            if (balance < total) {
+                return badRequest(response, "not enough REP_COIN: need " + total + ", have " + balance);
             }
-        }
-        if (!merged) {
-            JSONObject e = new JSONObject(true);
-            e.put("id", goodId);
-            e.put("count", count);
-            info.add(e);
-        }
 
-        JSONObject modified = new JSONObject(true);
-        mergeNodeDiff(modified, userData, before);
-        // inventory 最后覆盖成精确增量（官服就是 {物品id: 数量, REP_COIN: 余额}）
-        JSONObject invDelta = diffChanged(inventorySnap, userData.getJSONObject("inventory"));
-        if (invDelta.isEmpty()) {
-            invDelta = singleItemInventoryDelta(itemDef.getString("id"),
-                    userData.getJSONObject("inventory"), inventory.getIntValue("REP_COIN"));
+            JSONObject inventorySnap = JSONObject.parseObject(inventory.toJSONString());
+            inventory.put("REP_COIN", balance - total);
+
+            JSONObject grant = new JSONObject(true);
+            grant.put("id", itemDef.getString("id"));
+            grant.put("type", itemDef.getString("type"));
+            grant.put("count", itemDef.getIntValue("count") * count);
+            JSONArray items = new JSONArray();
+            java.util.Map<String, String> before = snapshotUserNodes(userData);
+            userData = handleUserDataChange(grant, userData, account.getUid(), 0, items);
+            if (items.isEmpty()) {
+                items.add(grant);
+            }
+
+            // 记账 shop.EPGS.info
+            boolean merged = false;
+            for (int i = 0; i < info.size(); i++) {
+                JSONObject e = info.getJSONObject(i);
+                if (e != null && goodId.equals(e.getString("id"))) {
+                    e.put("count", e.getIntValue("count") + count);
+                    merged = true;
+                    break;
+                }
+            }
+            if (!merged) {
+                JSONObject e = new JSONObject(true);
+                e.put("id", goodId);
+                e.put("count", count);
+                info.add(e);
+            }
+
+            JSONObject modified = new JSONObject(true);
+            mergeNodeDiff(modified, userData, before);
+            // inventory 最后覆盖成精确增量（官服就是 {物品id: 数量, REP_COIN: 余额}）
+            JSONObject invDelta = diffChanged(inventorySnap, userData.getJSONObject("inventory"));
+            if (invDelta.isEmpty()) {
+                invDelta = singleItemInventoryDelta(itemDef.getString("id"),
+                        userData.getJSONObject("inventory"), inventory.getIntValue("REP_COIN"));
+            }
+            modified.put("inventory", invDelta);
+            modified.remove("troop");
+            modified.remove("dexNav");
+            modified.remove("status");
+            JSONObject epgsDelta = new JSONObject(true);
+            JSONObject epgsOne = new JSONObject(true);
+            epgsOne.put("info", info);
+            epgsDelta.put("REP", epgsOne);
+            modified.put("shop", epgsDelta);
+
+            com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "BuyShopItem", "0", null, 1);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            result.put("result", 0);
+            ArknightsApplication.LOGGER.info("[shop] uid={} 买 复刻商品 {} x{}，花 {} REP_COIN，余额 {}",
+                    account.getUid(), goodId, count, total, userData.getJSONObject("inventory").getIntValue("REP_COIN"));
+            return result;
         }
-        modified.put("inventory", invDelta);
-        modified.remove("troop");
-        modified.remove("dexNav");
-        modified.remove("status");
-        JSONObject epgsDelta = new JSONObject(true);
-        JSONObject epgsOne = new JSONObject(true);
-        epgsOne.put("info", info);
-        epgsDelta.put("REP", epgsOne);
-        modified.put("shop", epgsDelta);
-
-        com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "BuyShopItem", "0", null, 1);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        result.put("result", 0);
-        ArknightsApplication.LOGGER.info("[shop] uid={} 买 复刻商品 {} x{}，花 {} REP_COIN，余额 {}",
-                account.getUid(), goodId, count, total, userData.getJSONObject("inventory").getIntValue("REP_COIN"));
-        return result;
     }
 
 
@@ -2064,6 +2818,9 @@ public class shop {
 
         String goodId = JsonBody.getString("goodId");
         int count = Math.max(1, JsonBody.getIntValue("count"));
+        // old6/02：写接口统一账号级锁 + 锁内重读存档（Accounts 查询在锁内）
+        long lockUid = userDao.queryUidBySecret(secret);
+        synchronized (ArknightsApplication.userLock(lockUid > 0 ? Long.valueOf(lockUid) : null)) {
 
         List<Account> Accounts = userDao.queryAccountBySecret(secret);
         if (Accounts.size() != 1) {
@@ -2151,8 +2908,9 @@ public class shop {
             shopNode.put("SOCIAL", socialShop);
         }
         // 换天就先清上一天的货架记录（costSocialPoint 是累计值，不动）
-        String todayShopId = "SOCIAL" + java.time.ZonedDateTime.now(java.time.ZoneId.of("Asia/Shanghai"))
-                .format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd"));
+        // old6/02 二.2：与 buildSocialGoodList 共用同一个 04:00 业务日，彻底消除
+        // 凌晨 00:00~03:59 两边 curShopId 错位导致的「购买报错/跨天串单」
+        String todayShopId = "SOCIAL" + currentSocialShopDay();
         JSONArray info = socialShop.getJSONArray("info");
         if (info == null || !todayShopId.equals(socialShop.getString("curShopId"))) {
             info = new JSONArray();
@@ -2225,6 +2983,7 @@ public class shop {
                 account.getUid(), goodId, count, price, balance - price);
         return result;
     }
+        } // synchronized (ArknightsApplication.userLock(uid)) old6/02
 
     /** 有时间窗、需要按当前时间过滤的商店表（皮肤表不过滤：全量可购） */
     private static final java.util.Set<String> TIME_FILTERED_SHOPS = new java.util.HashSet<>(
@@ -2732,111 +3491,127 @@ public class shop {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts.size() != 1) {
-            response.setStatus(401);
-            result.put("result", 2);
-            return result;
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 2);
+            bad.put("error", "无法查询到此账户");
+            return bad;
         }
-        Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject good = findFurniGood(goodId);
-        if (good == null || good.getString("furniId") == null) {
-            result.put("result", 1);
-            result.put("error", "未知家具商品: " + goodId);
-            return result;
-        }
-        String furniId = good.getString("furniId");
-        int priceCoin = good.getIntValue("priceCoin");
-        int priceDia = good.getIntValue("priceDia");
-
-        JSONObject inventory = userData.getJSONObject("inventory");
-        JSONObject status = userData.getJSONObject("status");
-        JSONObject modified = new JSONObject(true);
-
-        boolean payDia = priceDia > 0 && !"COIN_FURN".equals(costType);
-        if (payDia) {
-            int cost = priceDia * buyCount;
-            int have = status.getIntValue("androidDiamond");
-            if (!spendDiamond(status, cost)) {
-                result.put("result", 1);
-                result.put("error", "至纯源石不足: 需要 " + cost + "，android="
-                        + status.getIntValue("androidDiamond") + " ios=" + status.getIntValue("iosDiamond"));
+        synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
+            // old6/01 B7/B12：账号锁 + 锁内重读（先读余额再扣的商店接口并发会双花）
+            accounts = userDao.queryAccountBySecret(secret);
+            if (accounts.size() != 1) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 2);
+                bad.put("error", "无法查询到此账户");
+                return bad;
+            }
+            if (accounts.size() != 1) {
+                response.setStatus(401);
+                result.put("result", 2);
                 return result;
             }
-            JSONObject sd = new JSONObject(true);
-            sd.put("androidDiamond", status.getIntValue("androidDiamond"));
-            sd.put("iosDiamond", status.getIntValue("iosDiamond"));
-            modified.put("status", sd);
-        } else {
-            int cost = priceCoin * buyCount;
-            int have = inventory.getIntValue("3401");
-            if (have < cost) {
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject good = findFurniGood(goodId);
+            if (good == null || good.getString("furniId") == null) {
                 result.put("result", 1);
-                result.put("error", "家具零件不足: 需要 " + cost + "，只有 " + have);
+                result.put("error", "未知家具商品: " + goodId);
                 return result;
             }
-            JSONObject inv = new JSONObject(true);
-            inv.put("3401", have - cost);
-            inventory.put("3401", have - cost);
-            modified.put("inventory", inv);
+            String furniId = good.getString("furniId");
+            int priceCoin = good.getIntValue("priceCoin");
+            int priceDia = good.getIntValue("priceDia");
+
+            JSONObject inventory = userData.getJSONObject("inventory");
+            JSONObject status = userData.getJSONObject("status");
+            JSONObject modified = new JSONObject(true);
+
+            boolean payDia = priceDia > 0 && !"COIN_FURN".equals(costType);
+            if (payDia) {
+                int cost = priceDia * buyCount;
+                int have = status.getIntValue("androidDiamond");
+                if (!spendDiamond(status, cost)) {
+                    result.put("result", 1);
+                    result.put("error", "至纯源石不足: 需要 " + cost + "，android="
+                            + status.getIntValue("androidDiamond") + " ios=" + status.getIntValue("iosDiamond"));
+                    return result;
+                }
+                JSONObject sd = new JSONObject(true);
+                sd.put("androidDiamond", status.getIntValue("androidDiamond"));
+                sd.put("iosDiamond", status.getIntValue("iosDiamond"));
+                modified.put("status", sd);
+            } else {
+                int cost = priceCoin * buyCount;
+                int have = inventory.getIntValue("3401");
+                if (have < cost) {
+                    result.put("result", 1);
+                    result.put("error", "家具零件不足: 需要 " + cost + "，只有 " + have);
+                    return result;
+                }
+                JSONObject inv = new JSONObject(true);
+                inv.put("3401", have - cost);
+                inventory.put("3401", have - cost);
+                modified.put("inventory", inv);
+            }
+
+            JSONObject entryOut = addFurniToSave(userData, furniId, buyCount, ArknightsApplication.getTimestamp());
+            int newShopCount = bumpFurniShopCount(userData, goodId, buyCount);
+
+            JSONObject buildingDelta = new JSONObject(true);
+            JSONObject furniDelta = new JSONObject(true);
+            furniDelta.put(furniId, entryOut);
+            buildingDelta.put("furniture", furniDelta);
+            JSONObject solutionDelta = new JSONObject(true);
+            JSONObject tsDelta = new JSONObject(true);
+            tsDelta.put(furniId, ArknightsApplication.getTimestamp());
+            solutionDelta.put("furnitureTs", tsDelta);
+            buildingDelta.put("solution", solutionDelta);
+            modified.put("building", buildingDelta);
+
+            JSONObject shopDelta = new JSONObject(true);
+            JSONObject furniShopDelta = new JSONObject(true);
+            JSONArray infoDelta = new JSONArray();
+            JSONObject infoItem = new JSONObject(true);
+            infoItem.put("id", goodId);
+            infoItem.put("count", newShopCount);
+            infoDelta.add(infoItem);
+            furniShopDelta.put("info", infoDelta);
+            shopDelta.put("FURNI", furniShopDelta);
+            modified.put("shop", shopDelta);
+
+            JSONObject carouselDelta = new JSONObject(true);
+            JSONObject furniCarousel = new JSONObject(true);
+            JSONObject goodsMark = new JSONObject(true);
+            goodsMark.put(goodId, 1);
+            furniCarousel.put("goods", goodsMark);
+            carouselDelta.put("furnitureShop", furniCarousel);
+            modified.put("carousel", carouselDelta);
+
+            userData.put("carousel", mergeCarousel(userData.getJSONObject("carousel"), goodId, null));
+
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONArray items = new JSONArray();
+            JSONObject item = new JSONObject(true);
+            item.put("type", "FURN");
+            item.put("id", furniId);
+            item.put("count", buyCount);
+            items.add(item);
+
+            JSONObject delta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            delta.put("modified", modified);
+            delta.put("deleted", new JSONObject(true));
+            result.put("items", items);
+            result.put("playerDataDelta", delta);
+            ArknightsApplication.LOGGER.info("[shop] uid={} 买家具 {} x{} → {}", account.getUid(), goodId, buyCount, furniId);
+            return result;
         }
-
-        JSONObject entryOut = addFurniToSave(userData, furniId, buyCount, ArknightsApplication.getTimestamp());
-        int newShopCount = bumpFurniShopCount(userData, goodId, buyCount);
-
-        JSONObject buildingDelta = new JSONObject(true);
-        JSONObject furniDelta = new JSONObject(true);
-        furniDelta.put(furniId, entryOut);
-        buildingDelta.put("furniture", furniDelta);
-        JSONObject solutionDelta = new JSONObject(true);
-        JSONObject tsDelta = new JSONObject(true);
-        tsDelta.put(furniId, ArknightsApplication.getTimestamp());
-        solutionDelta.put("furnitureTs", tsDelta);
-        buildingDelta.put("solution", solutionDelta);
-        modified.put("building", buildingDelta);
-
-        JSONObject shopDelta = new JSONObject(true);
-        JSONObject furniShopDelta = new JSONObject(true);
-        JSONArray infoDelta = new JSONArray();
-        JSONObject infoItem = new JSONObject(true);
-        infoItem.put("id", goodId);
-        infoItem.put("count", newShopCount);
-        infoDelta.add(infoItem);
-        furniShopDelta.put("info", infoDelta);
-        shopDelta.put("FURNI", furniShopDelta);
-        modified.put("shop", shopDelta);
-
-        JSONObject carouselDelta = new JSONObject(true);
-        JSONObject furniCarousel = new JSONObject(true);
-        JSONObject goodsMark = new JSONObject(true);
-        goodsMark.put(goodId, 1);
-        furniCarousel.put("goods", goodsMark);
-        carouselDelta.put("furnitureShop", furniCarousel);
-        modified.put("carousel", carouselDelta);
-
-        userData.put("carousel", mergeCarousel(userData.getJSONObject("carousel"), goodId, null));
-
-        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONArray items = new JSONArray();
-        JSONObject item = new JSONObject(true);
-        item.put("type", "FURN");
-        item.put("id", furniId);
-        item.put("count", buyCount);
-        items.add(item);
-
-        JSONObject delta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        delta.put("modified", modified);
-        delta.put("deleted", new JSONObject(true));
-        result.put("items", items);
-        result.put("playerDataDelta", delta);
-        ArknightsApplication.LOGGER.info("[shop] uid={} 买家具 {} x{} → {}", account.getUid(), goodId, buyCount, furniId);
-        return result;
     }
 
     private static JSONObject mergeCarousel(JSONObject carousel, String goodId, String groupId) {
@@ -2878,116 +3653,132 @@ public class shop {
         JSONObject result = new JSONObject(true);
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts.size() != 1) {
-            response.setStatus(401);
-            result.put("result", 2);
-            return result;
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 2);
+            bad.put("error", "无法查询到此账户");
+            return bad;
         }
-        if (goodsReq == null || goodsReq.isEmpty()) {
-            result.put("result", 1);
-            result.put("error", "goods 不能为空");
-            return result;
-        }
-        Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject status = userData.getJSONObject("status");
-
-        int totalDia = 0;
-        JSONArray items = new JSONArray();
-        StringBuilder err = new StringBuilder();
-        for (int i = 0; i < goodsReq.size(); i++) {
-            JSONObject g = goodsReq.getJSONObject(i);
-            String goodId = g.getString("id");
-            int cnt = Math.max(1, g.getIntValue("count"));
-            JSONObject def = findFurniGood(goodId);
-            if (def == null || def.getString("furniId") == null) {
-                err.append("未知商品 ").append(goodId).append("; ");
-                continue;
+        synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
+            // old6/01 B7/B12：账号锁 + 锁内重读（先读余额再扣的商店接口并发会双花）
+            accounts = userDao.queryAccountBySecret(secret);
+            if (accounts.size() != 1) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 2);
+                bad.put("error", "无法查询到此账户");
+                return bad;
             }
-            totalDia += def.getIntValue("priceDia") * cnt;
-            JSONObject item = new JSONObject(true);
-            item.put("type", "FURN");
-            item.put("id", def.getString("furniId"));
-            item.put("count", cnt);
-            items.add(item);
-        }
-        if (err.length() > 0) {
-            result.put("result", 1);
-            result.put("error", err.toString());
-            return result;
-        }
-
-        JSONObject modified = new JSONObject(true);
-        if (totalDia > 0) {
-            if (!spendDiamond(status, totalDia)) {
-                result.put("result", 1);
-                result.put("error", "至纯源石不足: 需要 " + totalDia + "，android="
-                        + status.getIntValue("androidDiamond") + " ios=" + status.getIntValue("iosDiamond"));
+            if (accounts.size() != 1) {
+                response.setStatus(401);
+                result.put("result", 2);
                 return result;
             }
-            JSONObject sd = new JSONObject(true);
-            sd.put("androidDiamond", status.getIntValue("androidDiamond"));
-            sd.put("iosDiamond", status.getIntValue("iosDiamond"));
-            modified.put("status", sd);
+            if (goodsReq == null || goodsReq.isEmpty()) {
+                result.put("result", 1);
+                result.put("error", "goods 不能为空");
+                return result;
+            }
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject status = userData.getJSONObject("status");
+
+            int totalDia = 0;
+            JSONArray items = new JSONArray();
+            StringBuilder err = new StringBuilder();
+            for (int i = 0; i < goodsReq.size(); i++) {
+                JSONObject g = goodsReq.getJSONObject(i);
+                String goodId = g.getString("id");
+                int cnt = Math.max(1, g.getIntValue("count"));
+                JSONObject def = findFurniGood(goodId);
+                if (def == null || def.getString("furniId") == null) {
+                    err.append("未知商品 ").append(goodId).append("; ");
+                    continue;
+                }
+                totalDia += def.getIntValue("priceDia") * cnt;
+                JSONObject item = new JSONObject(true);
+                item.put("type", "FURN");
+                item.put("id", def.getString("furniId"));
+                item.put("count", cnt);
+                items.add(item);
+            }
+            if (err.length() > 0) {
+                result.put("result", 1);
+                result.put("error", err.toString());
+                return result;
+            }
+
+            JSONObject modified = new JSONObject(true);
+            if (totalDia > 0) {
+                if (!spendDiamond(status, totalDia)) {
+                    result.put("result", 1);
+                    result.put("error", "至纯源石不足: 需要 " + totalDia + "，android="
+                            + status.getIntValue("androidDiamond") + " ios=" + status.getIntValue("iosDiamond"));
+                    return result;
+                }
+                JSONObject sd = new JSONObject(true);
+                sd.put("androidDiamond", status.getIntValue("androidDiamond"));
+                sd.put("iosDiamond", status.getIntValue("iosDiamond"));
+                modified.put("status", sd);
+            }
+
+            JSONObject furniDelta = new JSONObject(true);
+            JSONObject tsDelta = new JSONObject(true);
+            long now = ArknightsApplication.getTimestamp();
+            JSONObject shopInfo = new JSONObject(true);
+            for (int i = 0; i < goodsReq.size(); i++) {
+                JSONObject g = goodsReq.getJSONObject(i);
+                String goodId = g.getString("id");
+                int cnt = Math.max(1, g.getIntValue("count"));
+                JSONObject def = findFurniGood(goodId);
+                String furniId = def.getString("furniId");
+                furniDelta.put(furniId, addFurniToSave(userData, furniId, cnt, now));
+                tsDelta.put(furniId, now);
+                shopInfo.put(goodId, bumpFurniShopCount(userData, goodId, cnt));
+            }
+
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("furniture", furniDelta);
+            JSONObject solutionDelta = new JSONObject(true);
+            solutionDelta.put("furnitureTs", tsDelta);
+            buildingDelta.put("solution", solutionDelta);
+            modified.put("building", buildingDelta);
+
+            JSONObject shopDelta = new JSONObject(true);
+            JSONObject furniShopDelta = new JSONObject(true);
+            JSONArray infoDelta = new JSONArray();
+            for (Map.Entry<String, Object> e : shopInfo.entrySet()) {
+                JSONObject it = new JSONObject(true);
+                it.put("id", e.getKey());
+                it.put("count", e.getValue());
+                infoDelta.add(it);
+            }
+            furniShopDelta.put("info", infoDelta);
+            shopDelta.put("FURNI", furniShopDelta);
+            modified.put("shop", shopDelta);
+
+            JSONObject carouselDelta = new JSONObject(true);
+            JSONObject furniCarousel = new JSONObject(true);
+            JSONObject groupsMark = new JSONObject(true);
+            groupsMark.put(groupId, 1);
+            furniCarousel.put("groups", groupsMark);
+            carouselDelta.put("furnitureShop", furniCarousel);
+            modified.put("carousel", carouselDelta);
+
+            userData.put("carousel", mergeCarousel(userData.getJSONObject("carousel"), null, groupId));
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject delta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            delta.put("modified", modified);
+            delta.put("deleted", new JSONObject(true));
+            result.put("items", items);
+            result.put("playerDataDelta", delta);
+            ArknightsApplication.LOGGER.info("[shop] uid={} 买家具套组 {} → {} 件，花 {} 源石",
+                    account.getUid(), groupId, items.size(), totalDia);
+            return result;
         }
-
-        JSONObject furniDelta = new JSONObject(true);
-        JSONObject tsDelta = new JSONObject(true);
-        long now = ArknightsApplication.getTimestamp();
-        JSONObject shopInfo = new JSONObject(true);
-        for (int i = 0; i < goodsReq.size(); i++) {
-            JSONObject g = goodsReq.getJSONObject(i);
-            String goodId = g.getString("id");
-            int cnt = Math.max(1, g.getIntValue("count"));
-            JSONObject def = findFurniGood(goodId);
-            String furniId = def.getString("furniId");
-            furniDelta.put(furniId, addFurniToSave(userData, furniId, cnt, now));
-            tsDelta.put(furniId, now);
-            shopInfo.put(goodId, bumpFurniShopCount(userData, goodId, cnt));
-        }
-
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("furniture", furniDelta);
-        JSONObject solutionDelta = new JSONObject(true);
-        solutionDelta.put("furnitureTs", tsDelta);
-        buildingDelta.put("solution", solutionDelta);
-        modified.put("building", buildingDelta);
-
-        JSONObject shopDelta = new JSONObject(true);
-        JSONObject furniShopDelta = new JSONObject(true);
-        JSONArray infoDelta = new JSONArray();
-        for (Map.Entry<String, Object> e : shopInfo.entrySet()) {
-            JSONObject it = new JSONObject(true);
-            it.put("id", e.getKey());
-            it.put("count", e.getValue());
-            infoDelta.add(it);
-        }
-        furniShopDelta.put("info", infoDelta);
-        shopDelta.put("FURNI", furniShopDelta);
-        modified.put("shop", shopDelta);
-
-        JSONObject carouselDelta = new JSONObject(true);
-        JSONObject furniCarousel = new JSONObject(true);
-        JSONObject groupsMark = new JSONObject(true);
-        groupsMark.put(groupId, 1);
-        furniCarousel.put("groups", groupsMark);
-        carouselDelta.put("furnitureShop", furniCarousel);
-        modified.put("carousel", carouselDelta);
-
-        userData.put("carousel", mergeCarousel(userData.getJSONObject("carousel"), null, groupId));
-        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject delta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        delta.put("modified", modified);
-        delta.put("deleted", new JSONObject(true));
-        result.put("items", items);
-        result.put("playerDataDelta", delta);
-        ArknightsApplication.LOGGER.info("[shop] uid={} 买家具套组 {} → {} 件，花 {} 源石",
-                account.getUid(), groupId, items.size(), totalDia);
-        return result;
     }
 }

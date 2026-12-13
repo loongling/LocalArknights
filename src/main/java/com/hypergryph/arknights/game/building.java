@@ -31,6 +31,22 @@ import static com.hypergryph.arknights.core.work.checkCanCheckIn.getTomorrow4Am;
 @RequestMapping("/building")
 public class building {
 
+    /**
+     * HTTP 200 的业务早退分支也要带 {@code playerDataDelta}，否则客户端增量同步器拿不到它
+     * 会反序列化异常 / 状态机卡滞（old6/03：settleManufacture、deliveryBatchOrder、
+     * changeManufactureSolution 的早退分支原来只回 supplement/change）。
+     */
+    private static JSONObject withEmptyDelta(JSONObject result) {
+        if (result != null && !result.containsKey("playerDataDelta")) {
+            JSONObject delta = new JSONObject(true);
+            delta.put("modified", new JSONObject(true));
+            delta.put("deleted", new JSONObject(true));
+            result.put("playerDataDelta", delta);
+        }
+        return result;
+    }
+
+
     @PostMapping(
             value = {"/sync"},
             produces = {"application/json;charset=UTF-8"}
@@ -44,120 +60,127 @@ public class building {
         if(checkAccount(secret)){
             List<Account> accounts = userDao.queryAccountBySecret(secret);
             Account account = accounts.get(0);
-            JSONObject userData = JSON.parseObject(account.getUser());
-            JSONObject playerDataDelta = new JSONObject();
-            JSONObject modified = new JSONObject();
-            JSONObject deleted = new JSONObject();
-            result.put("ts", ts);
-            JSONObject building = new JSONObject();
-            if (canCheckIn(userData.getJSONObject("event").getLong("building"), ArknightsApplication.getTimestamp())) {
-                userData.getJSONObject("event").put("building", getTomorrow4Am());
-                JSONObject rlv2 = userData.getJSONObject("rlv2");
-                JSONObject mission = userData.getJSONObject("mission");
-                JSONObject openServer = userData.getJSONObject("openServer");
-                JSONObject gachaNew = userData.getJSONObject("gacha").getJSONObject("newbee");
-                JSONObject gacha = new JSONObject();
-                gacha.put("gacha", gachaNew);
-                JSONObject social = userData.getJSONObject("social");
-                JSONObject retro = userData.getJSONObject("retro");
-                JSONObject crisisV2 = userData.getJSONObject("crisisV2");
-                JSONObject campaignsV2 = userData.getJSONObject("campaignsV2");
-                JSONObject sandboxPerm = userData.getJSONObject("sandboxPerm");
-                JSONObject dungeon = userData.getJSONObject("dungeon");
-                JSONObject mainline = userData.getJSONObject("mainline");
-                JSONObject shop = userData.getJSONObject("shop");
-                JSONObject nameCardStyle = userData.getJSONObject("nameCardStyle");
-                building =userData.getJSONObject("building");
-                JSONObject buildingRoom = new JSONObject();
-                buildingRoom = userData.getJSONObject("building").getJSONObject("rooms");
-                building.put("rooms", buildingRoom);
-                playerDataDelta.put("deleted", deleted);
-                modified.put("rlv2", rlv2);
-                modified.put("mission", mission);
-                modified.put("gacha", gacha);
-                modified.put("social", social);
-                modified.put("openServer", openServer);
-                modified.put("campaigns", campaignsV2);
-                modified.put("sandboxPerm", sandboxPerm);
-                modified.put("dungeon", dungeon);
-                modified.put("mainline", mainline);
-                modified.put("shop", shop);
-                modified.put("nameCardStyle", nameCardStyle);
-                modified.put("retro", retro);
-                modified.put("crisisV2", crisisV2);
-                // 跨日重置路径也必须推进基建时间（产出/心情/线索）并补齐增量字段，
-                // 否则跨日后的第一次 /building/sync 只会把「重置结果」下发，
-                // 房间数据还是跨日前的旧值，客户端要再刷一次才更新
-                long nowReset = ArknightsApplication.getTimestamp();
-                advanceBuildingTime(userData, nowReset);
-                repairRoomData(userData);
-                JSONObject buildingFull = userData.getJSONObject("building");
-                building.put("rooms", buildingFull.getJSONObject("rooms"));
-                building.put("roomSlots", buildingFull.getJSONObject("roomSlots"));
-                building.put("status", buildingFull.getJSONObject("status"));
-                building.put("chars", buildingFull.getJSONObject("chars"));
-                building.put("assist", buildingFull.getJSONArray("assist"));
-                modified.put("building", building);
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                try {
-                    userDao.setUserData(account.getUid(), userData);
-                } catch (Exception e) {
-                    ArknightsApplication.LOGGER.error("[building/sync] 每日重置落库失败", e);
-                }
-                ArknightsApplication.LOGGER.info("[building/sync] 每日重置已落库event.building={}",
-                        userData.getJSONObject("event").getLong("building"));
-                return result;
-            } else {
-                JSONObject eventBuilding = new JSONObject();
-                long nowTs = ArknightsApplication.getTimestamp();
-                long buildingEvent = userData.getJSONObject("event").getLongValue("building");
-                boolean needSave = false;
-                if (buildingEvent < nowTs) {
-                    buildingEvent = getTomorrow4Am();
-                    userData.getJSONObject("event").put("building", buildingEvent);
-                    needSave = true;
-                }
-                eventBuilding.put("building", buildingEvent);
-                modified.put("event", eventBuilding);
-
-                if (advanceBuildingTime(userData, nowTs)) {
-                    needSave = true;
-                }
-
-                // 每日任务 RecoverCharBaseAp：有干员正在宿舍恢复心情就记一次
-                try {
-                    if (hasDormRecovering(userData)) {
-                        com.hypergryph.arknights.core.function.MissionHelper
-                                .addProgress(userData, "RecoverCharBaseAp", 1);
-                        needSave = true;
-                    }
-                } catch (Exception ignored) {
-                }
-
-                JSONObject buildingStatus = userData.getJSONObject("building").getJSONObject("status");
-                JSONObject buildingRoom = userData.getJSONObject("building").getJSONObject("rooms");
-                JSONObject buildingChar = userData.getJSONObject("building").getJSONObject("chars");
-                JSONObject buildingRoomSlot = userData.getJSONObject("building").getJSONObject("roomSlots");
-                JSONObject Building = new JSONObject();
-                Building.put("rooms", buildingRoom);
-                Building.put("roomSlots", buildingRoomSlot);
-                Building.put("status", buildingStatus);
-                Building.put("chars", buildingChar);
-                Building.put("assist", userData.getJSONObject("building").getJSONArray("assist"));
-                modified.put("building", Building);
-                building.put("status", buildingStatus);
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-
-                if (needSave) {
+            Long uid = account.getUid();
+            // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+            synchronized (ArknightsApplication.userLock(uid)) {
+                // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+                List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+                Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+                JSONObject userData = JSON.parseObject(latestAccount.getUser());
+                JSONObject playerDataDelta = new JSONObject();
+                JSONObject modified = new JSONObject();
+                JSONObject deleted = new JSONObject();
+                result.put("ts", ts);
+                JSONObject building = new JSONObject();
+                if (canCheckIn(userData.getJSONObject("event").getLong("building"), ArknightsApplication.getTimestamp())) {
+                    userData.getJSONObject("event").put("building", getTomorrow4Am());
+                    JSONObject rlv2 = userData.getJSONObject("rlv2");
+                    JSONObject mission = userData.getJSONObject("mission");
+                    JSONObject openServer = userData.getJSONObject("openServer");
+                    JSONObject gachaNew = userData.getJSONObject("gacha").getJSONObject("newbee");
+                    JSONObject gacha = new JSONObject();
+                    gacha.put("gacha", gachaNew);
+                    JSONObject social = userData.getJSONObject("social");
+                    JSONObject retro = userData.getJSONObject("retro");
+                    JSONObject crisisV2 = userData.getJSONObject("crisisV2");
+                    JSONObject campaignsV2 = userData.getJSONObject("campaignsV2");
+                    JSONObject sandboxPerm = userData.getJSONObject("sandboxPerm");
+                    JSONObject dungeon = userData.getJSONObject("dungeon");
+                    JSONObject mainline = userData.getJSONObject("mainline");
+                    JSONObject shop = userData.getJSONObject("shop");
+                    JSONObject nameCardStyle = userData.getJSONObject("nameCardStyle");
+                    building =userData.getJSONObject("building");
+                    JSONObject buildingRoom = new JSONObject();
+                    buildingRoom = userData.getJSONObject("building").getJSONObject("rooms");
+                    building.put("rooms", buildingRoom);
+                    playerDataDelta.put("deleted", deleted);
+                    modified.put("rlv2", rlv2);
+                    modified.put("mission", mission);
+                    modified.put("gacha", gacha);
+                    modified.put("social", social);
+                    modified.put("openServer", openServer);
+                    modified.put("campaigns", campaignsV2);
+                    modified.put("sandboxPerm", sandboxPerm);
+                    modified.put("dungeon", dungeon);
+                    modified.put("mainline", mainline);
+                    modified.put("shop", shop);
+                    modified.put("nameCardStyle", nameCardStyle);
+                    modified.put("retro", retro);
+                    modified.put("crisisV2", crisisV2);
+                    // 跨日重置路径也必须推进基建时间（产出/心情/线索）并补齐增量字段，
+                    // 否则跨日后的第一次 /building/sync 只会把「重置结果」下发，
+                    // 房间数据还是跨日前的旧值，客户端要再刷一次才更新
+                    long nowReset = ArknightsApplication.getTimestamp();
+                    advanceBuildingTime(userData, nowReset);
+                    repairRoomData(userData);
+                    JSONObject buildingFull = userData.getJSONObject("building");
+                    building.put("rooms", buildingFull.getJSONObject("rooms"));
+                    building.put("roomSlots", buildingFull.getJSONObject("roomSlots"));
+                    building.put("status", buildingFull.getJSONObject("status"));
+                    building.put("chars", buildingFull.getJSONObject("chars"));
+                    building.put("assist", buildingFull.getJSONArray("assist"));
+                    modified.put("building", building);
+                    playerDataDelta.put("modified", modified);
+                    result.put("playerDataDelta", playerDataDelta);
                     try {
                         userDao.setUserData(account.getUid(), userData);
                     } catch (Exception e) {
-                        ArknightsApplication.LOGGER.error("[building/sync] 落库失败", e);
+                        ArknightsApplication.LOGGER.error("[building/sync] 每日重置落库失败", e);
                     }
+                    ArknightsApplication.LOGGER.info("[building/sync] 每日重置已落库event.building={}",
+                            userData.getJSONObject("event").getLong("building"));
+                    return result;
+                } else {
+                    JSONObject eventBuilding = new JSONObject();
+                    long nowTs = ArknightsApplication.getTimestamp();
+                    long buildingEvent = userData.getJSONObject("event").getLongValue("building");
+                    boolean needSave = false;
+                    if (buildingEvent < nowTs) {
+                        buildingEvent = getTomorrow4Am();
+                        userData.getJSONObject("event").put("building", buildingEvent);
+                        needSave = true;
+                    }
+                    eventBuilding.put("building", buildingEvent);
+                    modified.put("event", eventBuilding);
+
+                    if (advanceBuildingTime(userData, nowTs)) {
+                        needSave = true;
+                    }
+
+                    // 每日任务 RecoverCharBaseAp：有干员正在宿舍恢复心情就记一次
+                    try {
+                        if (hasDormRecovering(userData)) {
+                            com.hypergryph.arknights.core.function.MissionHelper
+                                    .addProgress(userData, "RecoverCharBaseAp", 1);
+                            needSave = true;
+                        }
+                    } catch (Exception ignored) {
+                    }
+
+                    JSONObject buildingStatus = userData.getJSONObject("building").getJSONObject("status");
+                    JSONObject buildingRoom = userData.getJSONObject("building").getJSONObject("rooms");
+                    JSONObject buildingChar = userData.getJSONObject("building").getJSONObject("chars");
+                    JSONObject buildingRoomSlot = userData.getJSONObject("building").getJSONObject("roomSlots");
+                    JSONObject Building = new JSONObject();
+                    Building.put("rooms", buildingRoom);
+                    Building.put("roomSlots", buildingRoomSlot);
+                    Building.put("status", buildingStatus);
+                    Building.put("chars", buildingChar);
+                    Building.put("assist", userData.getJSONObject("building").getJSONArray("assist"));
+                    modified.put("building", Building);
+                    building.put("status", buildingStatus);
+                    playerDataDelta.put("modified", modified);
+                    result.put("playerDataDelta", playerDataDelta);
+
+                    if (needSave) {
+                        try {
+                            userDao.setUserData(account.getUid(), userData);
+                        } catch (Exception e) {
+                            ArknightsApplication.LOGGER.error("[building/sync] 落库失败", e);
+                        }
+                    }
+                    return result;
                 }
-                return result;
             }
         }
         else{
@@ -256,41 +279,13 @@ public class building {
     private static JSONObject RECYCLE_POOLS;
     private static JSONObject RECYCLE_POOL_CONTENT;
 
+    /**
+     * 槽位排班自愈入口（保留老方法名给既有调用方）。
+     * old5/09 第 2 项起统一走 {@link #syncBuildingCharsPlacement}：清理非法干员时**保留稀疏下标**、
+     * 按 maxStationedNum 补齐 -1 占位、并把 building.chars 的 roomSlotId/index/changeScale 对齐槽位。
+     */
     private static boolean sanitizeRoomSlots(JSONObject building, JSONObject userData) {
-        JSONObject slots = building.getJSONObject("roomSlots");
-        if (slots == null || slots.isEmpty()) {
-            return false;
-        }
-        JSONObject troop = userData.getJSONObject("troop");
-        JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
-        boolean changed = false;
-        for (String slotId : new ArrayList<>(slots.keySet())) {
-            JSONObject slot = slots.getJSONObject(slotId);
-            if (slot == null) {
-                continue;
-            }
-            JSONArray ids = slot.getJSONArray("charInstIds");
-            if (ids == null) {
-                continue;
-            }
-            JSONArray kept = new JSONArray();
-            for (int i = 0; i < ids.size(); i++) {
-                Integer v = ids.getInteger(i);
-                if (v == null || v <= 0) {
-                    changed = true;
-                    continue;
-                }
-                if (chars != null && chars.getJSONObject(String.valueOf(v)) == null) {
-                    changed = true;
-                    continue;
-                }
-                kept.add(v);
-            }
-            if (changed) {
-                slot.put("charInstIds", kept);
-            }
-        }
-        return changed;
+        return syncBuildingCharsPlacement(building, userData);
     }
 
     public static boolean advanceBuildingTime(JSONObject userData, long now) {
@@ -306,12 +301,20 @@ public class building {
             dirty = true;
         }
 
+        // 槽位 charInstIds 占位自愈 + 干员排班对齐（old5/09 第 2 项：老存档空数组 [] 在这里补成 -1 占位，
+        // 顺便把 building.chars 的 roomSlotId/index/changeScale 纠正到真实槽位，避免床位错位）
+        if (syncBuildingCharsPlacement(building, userData)) {
+            dirty = true;
+        }
+
         // 信赖气泡：每个 04:00 / 16:00 刷新点生成一次
         if (refreshFavorBubbles(building, now)) {
             dirty = true;
         }
 
-        if (sanitizeRoomSlots(building, userData)) {
+        // old5/09 第 2 项：空闲干员身上残留的 bubble.normal 会变成右上角点不到的「幽灵气泡」，
+        // 每次时间推进顺手清掉（只清 normal，assist/private 保留）
+        if (clearIdleCharBubbles(userData)) {
             dirty = true;
         }
 
@@ -635,7 +638,8 @@ public class building {
                     node.put("lastUpdateTime", now);
                     continue;
                 }
-                long elapsed = Math.min(now - last, 3600);
+                // 不截断离线时长：办公室招募刷新按真实离线时间补算（原来 3600s 上限会吞进度，old5/05）
+                long elapsed = now - last;
                 // 办公室速度：基础 100 ×（1 + 干员技能），并写回顶层 speed 供客户端显示
                 double speed = hireSpeed(node);
                 if (node.getDoubleValue("speed") != speed) {
@@ -850,6 +854,282 @@ public class building {
         return -CHAR_AP_PER_SECOND;
     }
 
+    /**
+     * old5/09 第 2 项：读取 data/excel/building_data.json 里
+     * {@code rooms.<roomId>.phases[level-1].maxStationedNum}。
+     * 房间不存在 / 等级越界 / 该房间本来就不住人（电梯井、走廊 maxStationedNum=0）返回 0。
+     */
+    private static int maxStationedNumOf(String roomId, int level) {
+        if (roomId == null || roomId.isEmpty() || "NONE".equals(roomId)) {
+            return 0;
+        }
+        loadLayout();
+        JSONObject def = ROOMS_TABLE == null ? null : ROOMS_TABLE.getJSONObject(roomId);
+        JSONArray phases = def == null ? null : def.getJSONArray("phases");
+        if (phases == null || phases.isEmpty()) {
+            return 0;
+        }
+        int idx = Math.max(0, Math.min(phases.size() - 1, level - 1));
+        JSONObject phase = phases.getJSONObject(idx);
+        return phase == null ? 0 : Math.max(0, phase.getIntValue("maxStationedNum"));
+    }
+
+    /**
+     * old5/09 第 2 项：把槽位 {@code charInstIds} 幂等补齐成官服形状
+     * {@code [id,...,-1,...]}，长度 = maxStationedNum。
+     * 老存档里硬写成空数组 {@code []}（长度 0）的宿舍会在这里自愈；已有干员的**下标位置一律保留**，
+     * 只有长度不足才在尾部补 -1。返回是否真的改了。
+     */
+    private static boolean normalizeSlotCharInstIds(JSONObject slot, String roomId) {
+        if (slot == null) {
+            return false;
+        }
+        int level = Math.max(1, slot.getIntValue("level"));
+        int max = maxStationedNumOf(roomId, level);
+        if (max <= 0) {
+            return false;
+        }
+        JSONArray ids = slot.getJSONArray("charInstIds");
+        if (ids == null) {
+            JSONArray fresh = new JSONArray();
+            for (int i = 0; i < max; i++) {
+                fresh.add(-1);
+            }
+            slot.put("charInstIds", fresh);
+            return true;
+        }
+        if (ids.size() < max) {
+            while (ids.size() < max) {
+                ids.add(-1);
+            }
+            return true;
+        }
+        if (ids.size() == max) {
+            return false;
+        }
+        // 历史脏数据超长：先裁尾部空占位，尾部全是真实干员才按 max 截断（保住靠前的真实下标）
+        boolean changed = false;
+        while (ids.size() > max) {
+            Integer tail = ids.getInteger(ids.size() - 1);
+            if (tail != null && tail > 0) {
+                break;
+            }
+            ids.remove(ids.size() - 1);
+            changed = true;
+        }
+        while (ids.size() > max) {
+            ids.remove(ids.size() - 1);
+            changed = true;
+        }
+        return changed;
+    }
+
+    /** old5/09 第 2 项：遍历 building.roomSlots 全量补齐 charInstIds 占位，返回修补的槽位数 */
+    static int normalizeAllSlotCharInstIds(JSONObject building) {
+        JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
+        if (slots == null || slots.isEmpty()) {
+            return 0;
+        }
+        int fixed = 0;
+        for (String slotId : new ArrayList<>(slots.keySet())) {
+            JSONObject slot = slots.getJSONObject(slotId);
+            if (slot == null) {
+                continue;
+            }
+            if (normalizeSlotCharInstIds(slot, slot.getString("roomId"))) {
+                fixed++;
+            }
+        }
+        return fixed;
+    }
+
+    /**
+     * old5/09 第 2 项：清掉单个干员残留的普通信赖气泡 {@code bubble.normal}。
+     * **只动 normal**，基建副手 {@code bubble.assist} 与私人宿舍 {@code bubble.private} 完整保留。
+     */
+    private static boolean clearCharNormalBubble(JSONObject c) {
+        if (c == null) {
+            return false;
+        }
+        JSONObject bubble = c.getJSONObject("bubble");
+        JSONObject normal = bubble == null ? null : bubble.getJSONObject("normal");
+        if (normal == null) {
+            return false;
+        }
+        if (normal.getIntValue("add") <= 0 && normal.getLongValue("ts") <= 0) {
+            return false;
+        }
+        bubble.put("normal", bubbleNode(-1, 0));
+        return true;
+    }
+
+    /**
+     * old5/09 第 2 项：空闲态干员（{@code roomSlotId} 为空）身上不该挂 bubble.normal
+     * （官服只给进驻干员刷普通信赖气泡）。残留的普通气泡就是右上角点不到的「幽灵气泡」。
+     * 返回是否清理过。assist / private 不动。
+     */
+    static boolean clearIdleCharBubbles(JSONObject userData) {
+        JSONObject building = userData == null ? null : userData.getJSONObject("building");
+        JSONObject chars = building == null ? null : building.getJSONObject("chars");
+        if (chars == null || chars.isEmpty()) {
+            return false;
+        }
+        boolean changed = false;
+        for (String key : new ArrayList<>(chars.keySet())) {
+            JSONObject c = chars.getJSONObject(key);
+            if (c == null) {
+                continue;
+            }
+            String slotId = c.getString("roomSlotId");
+            if (slotId != null && !slotId.isEmpty()) {
+                continue;
+            }
+            if (clearCharNormalBubble(c)) {
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /**
+     * old5/09 第 2 项：干员心情变化速率（客户端 {@code changeScale}）。
+     * 宿舍 = 正回复，工作间 = 负消耗，空闲 = 0；与 {@link #charApRate} 同源，
+     * 保证写进 building.chars 的 changeScale 与 advanceBuildingCharsAp 实际结算一致。
+     */
+    private static int calcCharChangeScale(JSONObject charNode, JSONObject roomSlot, String roomId) {
+        return calcCharChangeScale(charNode, roomSlot, roomId, null);
+    }
+
+    /** 带房间节点的重载：宿舍需要 rooms.<type>.<slot>.comfort 才算得出真实回复速率 */
+    private static int calcCharChangeScale(JSONObject charNode, JSONObject roomSlot, String roomId,
+                                           JSONObject roomNode) {
+        if (roomId == null || roomId.isEmpty() || "NONE".equals(roomId)) {
+            return 0;
+        }
+        int level = roomSlot == null ? 1 : Math.max(1, roomSlot.getIntValue("level"));
+        double rate = charApRate(roomNode, roomId, level);
+        return (int) Math.round(rate);
+    }
+
+    /** 深拷贝 building.chars，用于「时间推进前后」对比出同刻刷新的气泡与心情增量 */
+    private static JSONObject snapshotChars(JSONObject chars) {
+        JSONObject snap = new JSONObject(true);
+        if (chars == null) {
+            return snap;
+        }
+        for (String key : new ArrayList<>(chars.keySet())) {
+            JSONObject c = chars.getJSONObject(key);
+            if (c != null) {
+                snap.put(key, c.clone());
+            }
+        }
+        return snap;
+    }
+
+    /**
+     * old5/09 第 2 项：槽位 ↔ 干员排班自愈。
+     * 1) 清理槽位 charInstIds 里的非法/已不存在干员（保留稀疏下标，位置填 -1，不压缩）；
+     * 2) 按 maxStationedNum 幂等补齐 -1 占位（老存档空数组 [] 自愈）；
+     * 3) 把 building.chars 的 roomSlotId/index 对齐槽位真实位置，并按房间写回 changeScale；
+     * 4) 干员自称在某槽位、槽位里却没有他 → 视为空闲（清 roomSlotId/index、清残留 bubble.normal）。
+     * 返回是否发生了修改。
+     */
+    static boolean syncBuildingCharsPlacement(JSONObject building, JSONObject userData) {
+        JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
+        if (slots == null || slots.isEmpty()) {
+            return false;
+        }
+        JSONObject troop = userData == null ? null : userData.getJSONObject("troop");
+        JSONObject troopChars = troop == null ? null : troop.getJSONObject("chars");
+        JSONObject chars = building.getJSONObject("chars");
+        JSONObject rooms = building.getJSONObject("rooms");
+        boolean changed = false;
+
+        java.util.Map<String, Object[]> stationed = new java.util.HashMap<>();
+        for (String slotId : new ArrayList<>(slots.keySet())) {
+            JSONObject slot = slots.getJSONObject(slotId);
+            if (slot == null) {
+                continue;
+            }
+            String roomId = slot.getString("roomId");
+            JSONArray ids = slot.getJSONArray("charInstIds");
+            if (ids != null) {
+                boolean slotChanged = false;
+                for (int i = 0; i < ids.size(); i++) {
+                    Integer v = ids.getInteger(i);
+                    if (v == null || v <= 0) {
+                        if (v == null || v != -1) {
+                            ids.set(i, -1);
+                            slotChanged = true;
+                        }
+                        continue;
+                    }
+                    if (troopChars != null && !troopChars.containsKey(String.valueOf(v))) {
+                        ids.set(i, -1);
+                        slotChanged = true;
+                        continue;
+                    }
+                    stationed.put(String.valueOf(v), new Object[]{slotId, i});
+                }
+                if (slotChanged) {
+                    changed = true;
+                }
+            }
+            if (normalizeSlotCharInstIds(slot, roomId)) {
+                changed = true;
+            }
+        }
+
+        if (chars != null) {
+            for (String key : new ArrayList<>(chars.keySet())) {
+                JSONObject c = chars.getJSONObject(key);
+                if (c == null) {
+                    continue;
+                }
+                Object[] hit = stationed.get(key);
+                String own = c.getString("roomSlotId");
+                if (hit == null) {
+                    if (own != null && !own.isEmpty()) {
+                        c.put("roomSlotId", "");
+                        c.put("index", -1);
+                        c.put("changeScale", 0);
+                        c.put("lastApAddTime", ArknightsApplication.getTimestamp());
+                        clearCharNormalBubble(c);
+                        changed = true;
+                    }
+                    continue;
+                }
+                String slotId = (String) hit[0];
+                int index = (Integer) hit[1];
+                JSONObject slot = slots.getJSONObject(slotId);
+                String roomId = slot == null ? null : slot.getString("roomId");
+                JSONObject roomNode = null;
+                if (rooms != null && roomId != null) {
+                    JSONObject bucket = rooms.getJSONObject(roomId);
+                    roomNode = bucket == null ? null : bucket.getJSONObject(slotId);
+                }
+                int scale = calcCharChangeScale(c, slot, roomId, roomNode);
+                boolean dirtyChar = false;
+                if (!slotId.equals(own)) {
+                    c.put("roomSlotId", slotId);
+                    dirtyChar = true;
+                }
+                if (c.getIntValue("index") != index) {
+                    c.put("index", index);
+                    dirtyChar = true;
+                }
+                if (c.getIntValue("changeScale") != scale) {
+                    c.put("changeScale", scale);
+                    dirtyChar = true;
+                }
+                if (dirtyChar) {
+                    changed = true;
+                }
+            }
+        }
+        return changed;
+    }
+
     private static boolean advanceBuildingCharsAp(JSONObject building, JSONObject userData, long now) {
         JSONObject chars = building.getJSONObject("chars");
         if (chars == null || chars.isEmpty()) {
@@ -891,9 +1171,7 @@ public class building {
             if (elapsed <= 0) {
                 continue;
             }
-            if (elapsed > 600) {
-                elapsed = 600;
-            }
+            // 干员心情按真实离线时长恢复，不再截断到 600s（old5/05）
 
             String slotId = dutySlot.get(key);
             if (slotId == null) {
@@ -1185,18 +1463,26 @@ public class building {
         }
     }
 
+    /**
+     * 回收站容量 = {@code recycleBaseCapacity} + {@code phases[level-1].recycleCapacity}。
+     *
+     * <p>官服样本（bugs/friend_recycle_userdata_10000001.json，RECYCLE level 3）实测
+     * {@code "capacity": 10}，而 {@code recycleData.phases[2].recycleCapacity = 5}、
+     * {@code recycleRoomConsts.recycleBaseCapacity = 5} → 5+5=10。
+     * 旧实现只取 phase 值（得到 5）会少一半容量。
+     */
     private static int recycleCapacity(int level) {
-        JSONObject ph = recyclePhase(level);
-        int cap = ph == null ? 0 : ph.getIntValue("recycleCapacity");
-        if (cap > 0) {
-            return cap;
-        }
+        int base = 5;
         try {
-            int base = RECYCLE_CONSTS.getIntValue("recycleBaseCapacity");
-            return base > 0 ? base : 5;
-        } catch (Exception e) {
-            return 5;
+            int cfgBase = RECYCLE_CONSTS.getIntValue("recycleBaseCapacity");
+            if (cfgBase > 0) {
+                base = cfgBase;
+            }
+        } catch (Exception ignored) {
         }
+        JSONObject ph = recyclePhase(level);
+        int phaseCap = ph == null ? 0 : ph.getIntValue("recycleCapacity");
+        return base + Math.max(0, phaseCap);
     }
 
     private static double recycleBaseSpeed(int level) {
@@ -1246,6 +1532,20 @@ public class building {
     }
 
     /** 补齐回收站节点字段（新建/升级/登录自愈都走这里） */
+    /**
+     * 回收站 {@code buff.apCost} 的**官方真实形态**（证据：官服玩家存档样本
+     * {@code C:/Users/lingj/Downloads/bugs/friend_recycle_userdata_10000001.json}）：
+     * <pre>"apCost": {"all": 0, "self": {}}</pre>
+     * ⚠ 与 DORMITORY 不同：DORMITORY 是 {@code {all,single{target,value},self,exclude}} 四键，
+     * 回收站只有**两键**（与 MANUFACTURE 同）。写成整数 0 或四键都对不上。
+     */
+    private static JSONObject recycleApCost() {
+        JSONObject apCost = new JSONObject(true);
+        apCost.put("all", 0);
+        apCost.put("self", new JSONObject(true));
+        return apCost;
+    }
+
     private static void ensureRecycleNode(JSONObject node, int level) {
         if (node == null) {
             return;
@@ -1280,6 +1580,22 @@ public class building {
         if (!node.containsKey("presetQueue")) {
             node.put("presetQueue", new JSONArray());
         }
+        // 官方样本 RECYCLE 节点还带 capacity 与 display{base:-100,buff:25}
+        if (!node.containsKey("capacity")) {
+            node.put("capacity", recycleCapacity(level));
+        }
+        JSONObject disp = node.getJSONObject("display");
+        if (disp == null) {
+            disp = new JSONObject(true);
+            node.put("display", disp);
+        }
+        if (!disp.containsKey("base")) {
+            disp.put("base", -100);
+        }
+        // buff 固定 25%，旧建造路径写的是 0，这里强制归一（不能只在缺键时补）
+        if (disp.getIntValue("buff") != 25) {
+            disp.put("buff", 25);
+        }
         JSONObject buff = node.getJSONObject("buff");
         if (buff == null) {
             buff = new JSONObject(true);
@@ -1288,12 +1604,15 @@ public class building {
         if (!buff.containsKey("speed")) {
             buff.put("speed", 0.0);
         }
-        if (!buff.containsKey("apCost")) {
-            // 官服回收站的 apCost 是对象 {all, self}，写成整数 0 会让客户端反序列化报错
-            JSONObject apCost = new JSONObject(true);
-            apCost.put("all", 0);
-            apCost.put("self", new JSONObject(true));
-            buff.put("apCost", apCost);
+        Object apCostRaw = buff.get("apCost");
+        // 官方样本：回收站 apCost 只有 {all, self} 两键；旧存档可能是整数 0 或 DORMITORY 风格四键，
+        // 这里统一归一成官方形态（自愈链也要产出正确形状）
+        boolean apCostOk = apCostRaw instanceof JSONObject
+                && ((JSONObject) apCostRaw).size() == 2
+                && ((JSONObject) apCostRaw).containsKey("all")
+                && ((JSONObject) apCostRaw).containsKey("self");
+        if (!apCostOk) {
+            buff.put("apCost", recycleApCost());
         }
         if (!buff.containsKey("boostSpeed")) {
             buff.put("boostSpeed", 0.5);
@@ -1534,7 +1853,11 @@ public class building {
             node.put("level", 1);
             node.put("state", 2);
             node.put("roomId", autoRoom);
-            if (node.getJSONArray("charInstIds") == null) {
+            // old5/09 第 2 项：自动建成的 1 级宿舍/房间不能再写空数组 []，
+            // 必须按 maxStationedNum 补成 -1 占位（否则「一键休息」算出 0 个空床位）
+            if (normalizeSlotCharInstIds(node, autoRoom)) {
+                fixed++;
+            } else if (node.getJSONArray("charInstIds") == null) {
                 node.put("charInstIds", new JSONArray());
             }
             if (!node.containsKey("completeConstructTime")) {
@@ -1600,10 +1923,32 @@ public class building {
                 continue;
             }
             String roomType = slot.getString("roomId");
-            if (roomType == null || "NONE".equals(roomType) || "ELEVATOR".equals(roomType) || "CORRIDOR".equals(roomType)) {
+            if (roomType == null || "NONE".equals(roomType)) {
+                continue;
+            }
+            // 电梯井/走廊等自动生成房间：官服 building.rooms.<type>.<slot> 是空对象 {}，也要建出来，
+            // 否则客户端按 rooms.<type>.<slot> 访问会不同步/空指针（old5/05）
+            if ("ELEVATOR".equals(roomType) || "CORRIDOR".equals(roomType)) {
+                JSONObject autoBucket = rooms.getJSONObject(roomType);
+                if (autoBucket == null) {
+                    autoBucket = new JSONObject(true);
+                    rooms.put(roomType, autoBucket);
+                }
+                if (!autoBucket.containsKey(slotId)) {
+                    autoBucket.put(slotId, new JSONObject(true));
+                    fixed++;
+                    ArknightsApplication.LOGGER.info("[building] 补建自动房间 {}", roomType + "/" + slotId);
+                }
                 continue;
             }
             int level = Math.max(1, slot.getIntValue("level"));
+            // old5/09 第 2 项：repairRoomData 是每次 sync / 时间推进都会跑的自愈入口，
+            // 在这里统一把 charInstIds 按 maxStationedNum 补齐 -1 占位（老存档 [] 自动无损自愈）
+            if (normalizeSlotCharInstIds(slot, roomType)) {
+                fixed++;
+                ArknightsApplication.LOGGER.info("[building] 槽位 {} ({}) charInstIds 补齐 {} 个占位",
+                        slotId, roomType, maxStationedNumOf(roomType, level));
+            }
             JSONObject bucket = rooms.getJSONObject(roomType);
             if (bucket == null) {
                 bucket = new JSONObject(true);
@@ -1617,6 +1962,8 @@ public class building {
                     bucket.put(slotId, defaultRoomData(roomType, level, now));
                     fixed++;
                     ArknightsApplication.LOGGER.info("[building] 补建制造站数据 {} (capacity={})", slotId, cap);
+                    // 补建后必须重新取回节点，否则下面的 buff/容量计算会 NPE（old5/09 顺手补的健壮性守卫）
+                    node = bucket.getJSONObject(slotId);
                 } else if (node.getIntValue("capacity") <= 0) {
                     node.put("capacity", cap);
                     if (node.getIntValue("remainSolutionCnt") <= 0) {
@@ -2139,151 +2486,187 @@ public class building {
             return result;
         }
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject roomSlots = building.getJSONObject("roomSlots");
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject roomSlots = building.getJSONObject("roomSlots");
 
-        // 先按当前时间结算自然恢复的无人机，再校验材料（否则可能拿旧值判断不足）
-        try {
-            advanceBuildingTime(userData, ArknightsApplication.getTimestamp());
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[building] cleanRoomSlot 时间推进失败: {}", e.toString());
-        }
-        loadLayout();
+            // 先按当前时间结算自然恢复的无人机，再校验材料（否则可能拿旧值判断不足）
+            try {
+                advanceBuildingTime(userData, ArknightsApplication.getTimestamp());
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[building] cleanRoomSlot 时间推进失败: {}", e.toString());
+            }
+            loadLayout();
 
-        JSONObject slotDef = LAYOUT_SLOTS.getJSONObject(roomSlotId);
-        if (slotDef == null) {
-            result.put("result", 1);
-            result.put("error", "unknown roomSlotId: " + roomSlotId);
+            JSONObject slotDef = LAYOUT_SLOTS.getJSONObject(roomSlotId);
+            if (slotDef == null) {
+                result.put("result", 1);
+                result.put("error", "unknown roomSlotId: " + roomSlotId);
+                return result;
+            }
+
+            if (roomSlots.containsKey(roomSlotId)) {
+                result.put("result", 1);
+                result.put("error", "roomSlot already cleaned: " + roomSlotId);
+                return result;
+            }
+
+            String cleanCostId = slotDef.getString("cleanCostId");
+            int index = cleanCostIndex(roomSlotId, cleanCostId, roomSlots);
+            List<JSONObject> costItems = new ArrayList<>();
+            if (index >= 0) {
+                JSONObject costDef = LAYOUT_CLEAN_COSTS.getJSONObject(cleanCostId);
+                JSONObject byNum = costDef == null ? null : costDef.getJSONObject("number");
+                JSONObject one = byNum == null ? null : byNum.getJSONObject(String.valueOf(index));
+                JSONArray items = one == null ? null : one.getJSONArray("items");
+                if (items != null) {
+                    for (int i = 0; i < items.size(); i++) {
+                        costItems.add(items.getJSONObject(i));
+                    }
+                }
+            }
+
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
+            }
+
+            boolean lenient = true;
+            try {
+                lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
+            } catch (Exception ignored) {
+            }
+
+            for (JSONObject it : costItems) {
+                String id = it.getString("id");
+                int need = it.getIntValue("count");
+                if (inventory.getIntValue(id) < need) {
+                    if (!lenient) {
+                        result.put("result", 1);
+                        result.put("error", "not enough material: " + id);
+                        return result;
+                    }
+                    ArknightsApplication.LOGGER.warn("[cleanRoomSlot] 材料不足debug 模式: {} need={} have={}",
+                            id, need, inventory.getIntValue(id));
+                }
+            }
+
+            int costLabor = slotDef.getIntValue("costLabor");
+            int provideLabor = slotDef.getIntValue("provideLabor");
+            JSONObject laborDelta = null;
+            JSONObject labor = building.getJSONObject("status").getJSONObject("labor");
+            if (labor != null && (costLabor > 0 || provideLabor > 0)) {
+                int have = labor.getIntValue("value");
+                int maxV = labor.getIntValue("maxValue");
+                if (have < costLabor) {
+                    if (!lenient) {
+                        result.put("result", 1);
+                        result.put("error", "not enough drone");
+                        return result;
+                    }
+                    ArknightsApplication.LOGGER.warn("[cleanRoomSlot] 无人机不足但 debug 放行: need={} have={}", costLabor, have);
+                }
+                maxV = maxV + provideLabor;
+                int val = Math.min(have - costLabor + provideLabor, maxV);
+                if (val < 0) {
+                    val = 0;
+                }
+                labor.put("maxValue", maxV);
+                labor.put("value", val);
+                laborDelta = new JSONObject(true);
+                laborDelta.put("value", val);
+                laborDelta.put("maxValue", maxV);
+            }
+
+            JSONObject inventoryDelta = new JSONObject(true);
+            for (JSONObject it : costItems) {
+                String id = it.getString("id");
+                int left = Math.max(0, inventory.getIntValue(id) - it.getIntValue("count"));
+                inventory.put(id, left);
+                inventoryDelta.put(id, left);
+            }
+
+            String slotCategory = slotDef.getString("category");
+            String autoRoom = AUTO_ROOM.get(slotCategory);
+            JSONObject newSlot = new JSONObject(true);
+            if (autoRoom != null) {
+                newSlot.put("level", 1);
+                newSlot.put("state", 2);
+                newSlot.put("roomId", autoRoom);
+            } else {
+                newSlot.put("level", 0);
+                newSlot.put("state", 0);
+                newSlot.put("roomId", "NONE");
+            }
+            newSlot.put("charInstIds", new JSONArray());
+            newSlot.put("completeConstructTime", -1);
+            // old5/09 第 2 项：新清理出来的槽位（尤其自动建成的 1 级宿舍）必须按 maxStationedNum
+            // 立即补成 -1 占位数组，否则客户端显示空床位为空、batchRestChar 算出 0 个空床位
+            normalizeSlotCharInstIds(newSlot, newSlot.getString("roomId"));
+            roomSlots.put(roomSlotId, newSlot);
+
+            // old5/05 第 4 条：清理出的自动房间（ELEVATOR/CORRIDOR/SPECIAL/CUSTOM/CUSTOM_P …）
+            // 必须在本响应与本轮落库里就补进 building.rooms。advanceBuildingTime 内部的
+            // repairRoomData 是在新槽位写入 roomSlots 之前跑的，赶不上，所以这里写完新槽再补一次，
+            // 并把 rooms 增量一并下发（形状照 buildRoom：rooms.<roomType>.<slotId> = 节点）
+            JSONObject roomsDelta = new JSONObject(true);
+            try {
+                repairRoomData(userData);
+                JSONObject roomsAfter = building.getJSONObject("rooms");
+                String newNodeType = newSlot.getString("roomId");
+                if (roomsAfter != null && newNodeType != null && !"NONE".equals(newNodeType)) {
+                    JSONObject typeBucketAfter = roomsAfter.getJSONObject(newNodeType);
+                    JSONObject nodeAfter = typeBucketAfter == null ? null
+                            : typeBucketAfter.getJSONObject(roomSlotId);
+                    if (nodeAfter != null) {
+                        JSONObject typeDelta = new JSONObject(true);
+                        typeDelta.put(roomSlotId, nodeAfter);
+                        roomsDelta.put(newNodeType, typeDelta);
+                    }
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[cleanRoomSlot] 维护 building.rooms 失败: {}", e.toString());
+            }
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject slotsDelta = new JSONObject(true);
+            slotsDelta.put(roomSlotId, newSlot);
+
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("roomSlots", slotsDelta);
+            if (!roomsDelta.isEmpty()) {
+                buildingDelta.put("rooms", roomsDelta);
+            }
+            if (laborDelta != null) {
+                JSONObject statusDelta = new JSONObject(true);
+                statusDelta.put("labor", laborDelta);
+                buildingDelta.put("status", statusDelta);
+            }
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            if (!inventoryDelta.isEmpty()) {
+                modified.put("inventory", inventoryDelta);
+            }
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("result", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[cleanRoomSlot] {} 清理完成（{} 消{}，labor {}?",
+                    roomSlotId, cleanCostId, costItems, costLabor);
             return result;
         }
-
-        if (roomSlots.containsKey(roomSlotId)) {
-            result.put("result", 1);
-            result.put("error", "roomSlot already cleaned: " + roomSlotId);
-            return result;
-        }
-
-        String cleanCostId = slotDef.getString("cleanCostId");
-        int index = cleanCostIndex(roomSlotId, cleanCostId, roomSlots);
-        List<JSONObject> costItems = new ArrayList<>();
-        if (index >= 0) {
-            JSONObject costDef = LAYOUT_CLEAN_COSTS.getJSONObject(cleanCostId);
-            JSONObject byNum = costDef == null ? null : costDef.getJSONObject("number");
-            JSONObject one = byNum == null ? null : byNum.getJSONObject(String.valueOf(index));
-            JSONArray items = one == null ? null : one.getJSONArray("items");
-            if (items != null) {
-                for (int i = 0; i < items.size(); i++) {
-                    costItems.add(items.getJSONObject(i));
-                }
-            }
-        }
-
-        JSONObject inventory = userData.getJSONObject("inventory");
-        if (inventory == null) {
-            inventory = new JSONObject(true);
-            userData.put("inventory", inventory);
-        }
-
-        boolean lenient = true;
-        try {
-            lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
-        } catch (Exception ignored) {
-        }
-
-        for (JSONObject it : costItems) {
-            String id = it.getString("id");
-            int need = it.getIntValue("count");
-            if (inventory.getIntValue(id) < need) {
-                if (!lenient) {
-                    result.put("result", 1);
-                    result.put("error", "not enough material: " + id);
-                    return result;
-                }
-                ArknightsApplication.LOGGER.warn("[cleanRoomSlot] 材料不足debug 模式: {} need={} have={}",
-                        id, need, inventory.getIntValue(id));
-            }
-        }
-
-        int costLabor = slotDef.getIntValue("costLabor");
-        int provideLabor = slotDef.getIntValue("provideLabor");
-        JSONObject laborDelta = null;
-        JSONObject labor = building.getJSONObject("status").getJSONObject("labor");
-        if (labor != null && (costLabor > 0 || provideLabor > 0)) {
-            int have = labor.getIntValue("value");
-            int maxV = labor.getIntValue("maxValue");
-            if (have < costLabor) {
-                if (!lenient) {
-                    result.put("result", 1);
-                    result.put("error", "not enough drone");
-                    return result;
-                }
-                ArknightsApplication.LOGGER.warn("[cleanRoomSlot] 无人机不足但 debug 放行: need={} have={}", costLabor, have);
-            }
-            maxV = maxV + provideLabor;
-            int val = Math.min(have - costLabor + provideLabor, maxV);
-            if (val < 0) {
-                val = 0;
-            }
-            labor.put("maxValue", maxV);
-            labor.put("value", val);
-            laborDelta = new JSONObject(true);
-            laborDelta.put("value", val);
-            laborDelta.put("maxValue", maxV);
-        }
-
-        JSONObject inventoryDelta = new JSONObject(true);
-        for (JSONObject it : costItems) {
-            String id = it.getString("id");
-            int left = Math.max(0, inventory.getIntValue(id) - it.getIntValue("count"));
-            inventory.put(id, left);
-            inventoryDelta.put(id, left);
-        }
-
-        String slotCategory = slotDef.getString("category");
-        String autoRoom = AUTO_ROOM.get(slotCategory);
-        JSONObject newSlot = new JSONObject(true);
-        if (autoRoom != null) {
-            newSlot.put("level", 1);
-            newSlot.put("state", 2);
-            newSlot.put("roomId", autoRoom);
-        } else {
-            newSlot.put("level", 0);
-            newSlot.put("state", 0);
-            newSlot.put("roomId", "NONE");
-        }
-        newSlot.put("charInstIds", new JSONArray());
-        newSlot.put("completeConstructTime", -1);
-        roomSlots.put(roomSlotId, newSlot);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject slotsDelta = new JSONObject(true);
-        slotsDelta.put(roomSlotId, newSlot);
-
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("roomSlots", slotsDelta);
-        if (laborDelta != null) {
-            JSONObject statusDelta = new JSONObject(true);
-            statusDelta.put("labor", laborDelta);
-            buildingDelta.put("status", statusDelta);
-        }
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        if (!inventoryDelta.isEmpty()) {
-            modified.put("inventory", inventoryDelta);
-        }
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("result", 0);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[cleanRoomSlot] {} 清理完成（{} 消{}，labor {}?",
-                roomSlotId, cleanCostId, costItems, costLabor);
-        return result;
     }
 
     private static int roomCountOfType(JSONObject rooms, String roomId) {
@@ -3198,7 +3581,8 @@ public class building {
             r.put("extraPoolValue", 0);
             JSONObject rbuff = new JSONObject(true);
             rbuff.put("speed", 0.0);
-            rbuff.put("apCost", 0);
+            // old5/05-9：apCost 必须是对象（形状照 DORMITORY 实测样本），写整数 0 客户端反序列化报错
+            rbuff.put("apCost", recycleApCost());
             rbuff.put("boostSpeed", 0.5);
             r.put("buff", rbuff);
             JSONObject rdisplay = new JSONObject(true);
@@ -3337,94 +3721,101 @@ public class building {
         loadLayout();
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        JSONObject bad = new JSONObject(true);
-        if (slot == null) {
-            bad.put("result", 1);
-            bad.put("error", "无此房间: " + roomSlotId);
-            return bad;
-        }
-        if (slot.getIntValue("state") == 1) {
-            bad.put("result", 1);
-            bad.put("error", "房间正在升级: " + roomSlotId);
-            return bad;
-        }
-        int cur = Math.max(1, slot.getIntValue("level"));
-        String roomId = slot.getString("roomId");
-        JSONObject def = ROOMS_TABLE.getJSONObject(roomId);
-        JSONArray phases = def == null ? null : def.getJSONArray("phases");
-        if (phases == null || targetLevel <= cur || targetLevel > phases.size()) {
-            bad.put("result", 1);
-            bad.put("error", "非法槽位等级: " + targetLevel + "（当前" + cur + "，上限" + (phases == null ? 0 : phases.size()) + "?");
-            return bad;
-        }
-        JSONObject cost = phases.getJSONObject(targetLevel - 1).getJSONObject("buildCost");
-        JSONArray items = cost.getJSONArray("items");
-        int laborCost = cost.getIntValue("labor");
-        long buildTime = cost.getLongValue("time");
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            JSONObject bad = new JSONObject(true);
+            if (slot == null) {
+                bad.put("result", 1);
+                bad.put("error", "无此房间: " + roomSlotId);
+                return bad;
+            }
+            if (slot.getIntValue("state") == 1) {
+                bad.put("result", 1);
+                bad.put("error", "房间正在升级: " + roomSlotId);
+                return bad;
+            }
+            int cur = Math.max(1, slot.getIntValue("level"));
+            String roomId = slot.getString("roomId");
+            JSONObject def = ROOMS_TABLE.getJSONObject(roomId);
+            JSONArray phases = def == null ? null : def.getJSONArray("phases");
+            if (phases == null || targetLevel <= cur || targetLevel > phases.size()) {
+                bad.put("result", 1);
+                bad.put("error", "非法槽位等级: " + targetLevel + "（当前" + cur + "，上限" + (phases == null ? 0 : phases.size()) + "?");
+                return bad;
+            }
+            JSONObject cost = phases.getJSONObject(targetLevel - 1).getJSONObject("buildCost");
+            JSONArray items = cost.getJSONArray("items");
+            int laborCost = cost.getIntValue("labor");
+            long buildTime = cost.getLongValue("time");
 
-        JSONObject inventory = userData.getJSONObject("inventory");
-        JSONObject status = building.getJSONObject("status");
-        JSONObject labor = status == null ? null : status.getJSONObject("labor");
-        int haveLabor = labor == null ? 0 : labor.getIntValue("value");
-        if (haveLabor < laborCost) {
-            bad.put("result", 1);
-            bad.put("error", "无人机不足" + laborCost + "，只能" + haveLabor);
-            return bad;
-        }
-        List<String> lack = new ArrayList<>();
-        if (items != null) {
-            for (int i = 0; i < items.size(); i++) {
-                JSONObject it = items.getJSONObject(i);
-                if (inventory.getIntValue(it.getString("id")) < it.getIntValue("count")) {
-                    lack.add(it.getString("id") + " ??" + it.getIntValue("count")
-                            + " ? " + inventory.getIntValue(it.getString("id")));
+            JSONObject inventory = userData.getJSONObject("inventory");
+            JSONObject status = building.getJSONObject("status");
+            JSONObject labor = status == null ? null : status.getJSONObject("labor");
+            int haveLabor = labor == null ? 0 : labor.getIntValue("value");
+            if (haveLabor < laborCost) {
+                bad.put("result", 1);
+                bad.put("error", "无人机不足" + laborCost + "，只能" + haveLabor);
+                return bad;
+            }
+            List<String> lack = new ArrayList<>();
+            if (items != null) {
+                for (int i = 0; i < items.size(); i++) {
+                    JSONObject it = items.getJSONObject(i);
+                    if (inventory.getIntValue(it.getString("id")) < it.getIntValue("count")) {
+                        lack.add(it.getString("id") + " ??" + it.getIntValue("count")
+                                + " ? " + inventory.getIntValue(it.getString("id")));
+                    }
                 }
             }
-        }
-        if (!lack.isEmpty()) {
-            bad.put("result", 1);
-            bad.put("error", "材料不足: " + String.join("?", lack));
-            return bad;
-        }
-        JSONObject inventoryDelta = new JSONObject(true);
-        if (items != null) {
-            for (int i = 0; i < items.size(); i++) {
-                JSONObject it = items.getJSONObject(i);
-                String id = it.getString("id");
-                int left = inventory.getIntValue(id) - it.getIntValue("count");
-                inventory.put(id, left);
-                inventoryDelta.put(id, left);
+            if (!lack.isEmpty()) {
+                bad.put("result", 1);
+                bad.put("error", "材料不足: " + String.join("?", lack));
+                return bad;
             }
+            JSONObject inventoryDelta = new JSONObject(true);
+            if (items != null) {
+                for (int i = 0; i < items.size(); i++) {
+                    JSONObject it = items.getJSONObject(i);
+                    String id = it.getString("id");
+                    int left = inventory.getIntValue(id) - it.getIntValue("count");
+                    inventory.put(id, left);
+                    inventoryDelta.put(id, left);
+                }
+            }
+            if (labor != null) {
+                labor.put("value", haveLabor - laborCost);
+            }
+
+            long now = ArknightsApplication.getTimestamp();
+            slot.put("state", 1);
+            slot.put("completeConstructTime", now + Math.max(1, buildTime));
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            modified.put("inventory", inventoryDelta);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] {} {} 开始升级 Lv{} → Lv{}（无人机 -{}）",
+                    roomSlotId, roomId, cur, targetLevel, laborCost);
+            return result;
         }
-        if (labor != null) {
-            labor.put("value", haveLabor - laborCost);
-        }
-
-        long now = ArknightsApplication.getTimestamp();
-        slot.put("state", 1);
-        slot.put("completeConstructTime", now + Math.max(1, buildTime));
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        modified.put("inventory", inventoryDelta);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] {} {} 开始升级 Lv{} → Lv{}（无人机 -{}）",
-                roomSlotId, roomId, cur, targetLevel, laborCost);
-        return result;
     }
 
     @PostMapping(value = {"/completeUpgradeRoom"}, produces = {"application/json;charset=UTF-8"})
@@ -3441,46 +3832,53 @@ public class building {
         loadLayout();
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        if (slot == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "无此房间: " + roomSlotId);
-            return bad;
-        }
-        if (slot.getIntValue("state") != 1) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "房间不在升级中: " + roomSlotId);
-            return bad;
-        }
-        slot.put("level", targetLevel);
-        slot.put("state", 2);
-        String roomId = slot.getString("roomId");
-        repairRoomData(userData);
-        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-                        userDao.setUserData(account.getUid(), userData);
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            if (slot == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "无此房间: " + roomSlotId);
+                return bad;
+            }
+            if (slot.getIntValue("state") != 1) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "房间不在升级中: " + roomSlotId);
+                return bad;
+            }
+            slot.put("level", targetLevel);
+            slot.put("state", 2);
+            String roomId = slot.getString("roomId");
+            repairRoomData(userData);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(account.getUid(), userData);
 
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] {} {} 升级完成 ?Lv{}", roomSlotId, roomId, targetLevel);
-        return result;
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] {} {} 升级完成 ?Lv{}", roomSlotId, roomId, targetLevel);
+            return result;
+        }
     }
 
     @PostMapping(value = {"/degradeRoom"}, produces = {"application/json;charset=UTF-8"})
@@ -3497,65 +3895,72 @@ public class building {
         loadLayout();
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        JSONObject bad = new JSONObject(true);
-        if (slot == null) {
-            bad.put("result", 1);
-            bad.put("error", "无此房间: " + roomSlotId);
-            return bad;
-        }
-        int cur = Math.max(1, slot.getIntValue("level"));
-        if (targetLevel <= 0 || targetLevel >= cur) {
-            bad.put("result", 1);
-            bad.put("error", "非法槽位等级: " + targetLevel + "（当前" + cur + "?");
-            return bad;
-        }
-        String roomId = slot.getString("roomId");
-        JSONObject def = ROOMS_TABLE.getJSONObject(roomId);
-        JSONArray phases = def == null ? null : def.getJSONArray("phases");
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            JSONObject bad = new JSONObject(true);
+            if (slot == null) {
+                bad.put("result", 1);
+                bad.put("error", "无此房间: " + roomSlotId);
+                return bad;
+            }
+            int cur = Math.max(1, slot.getIntValue("level"));
+            if (targetLevel <= 0 || targetLevel >= cur) {
+                bad.put("result", 1);
+                bad.put("error", "非法槽位等级: " + targetLevel + "（当前" + cur + "?");
+                return bad;
+            }
+            String roomId = slot.getString("roomId");
+            JSONObject def = ROOMS_TABLE.getJSONObject(roomId);
+            JSONArray phases = def == null ? null : def.getJSONArray("phases");
 
-        JSONObject inventory = userData.getJSONObject("inventory");
-        JSONObject inventoryDelta = new JSONObject(true);
-        if (phases != null) {
-            for (int lv = targetLevel + 1; lv <= cur && lv <= phases.size(); lv++) {
-                JSONObject cost = phases.getJSONObject(lv - 1).getJSONObject("buildCost");
-                JSONArray items = cost.getJSONArray("items");
-                if (items == null) {
-                    continue;
-                }
-                for (int i = 0; i < items.size(); i++) {
-                    JSONObject it = items.getJSONObject(i);
-                    String id = it.getString("id");
-                    int after = inventory.getIntValue(id) + it.getIntValue("count");
-                    inventory.put(id, after);
-                    inventoryDelta.put(id, after);
+            JSONObject inventory = userData.getJSONObject("inventory");
+            JSONObject inventoryDelta = new JSONObject(true);
+            if (phases != null) {
+                for (int lv = targetLevel + 1; lv <= cur && lv <= phases.size(); lv++) {
+                    JSONObject cost = phases.getJSONObject(lv - 1).getJSONObject("buildCost");
+                    JSONArray items = cost.getJSONArray("items");
+                    if (items == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < items.size(); i++) {
+                        JSONObject it = items.getJSONObject(i);
+                        String id = it.getString("id");
+                        int after = inventory.getIntValue(id) + it.getIntValue("count");
+                        inventory.put(id, after);
+                        inventoryDelta.put(id, after);
+                    }
                 }
             }
+
+            slot.put("level", targetLevel);
+            slot.put("state", 2);
+            // 降级后按?等级重建房间节点
+            repairRoomData(userData);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            modified.put("inventory", inventoryDelta);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] {} {} 降级 Lv{} → Lv{}，返还 {}", roomSlotId, roomId, cur, targetLevel, inventoryDelta);
+            return result;
         }
-
-        slot.put("level", targetLevel);
-        slot.put("state", 2);
-        // 降级后按?等级重建房间节点
-        repairRoomData(userData);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        modified.put("inventory", inventoryDelta);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] {} {} 降级 Lv{} → Lv{}，返还 {}", roomSlotId, roomId, cur, targetLevel, inventoryDelta);
-        return result;
     }
 
     @PostMapping(value = {"/buyLabor"}, produces = {"application/json;charset=UTF-8"})
@@ -3570,69 +3975,76 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject status = userData.getJSONObject("status");
-        JSONObject labor = building.getJSONObject("status") == null ? null
-                : building.getJSONObject("status").getJSONObject("labor");
-        JSONObject bad = new JSONObject(true);
-        if (labor == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有无人机数量");
-            return bad;
-        }
-        int ap = status.getIntValue("ap");
-        if (ap < costAp) {
-            bad.put("result", 1);
-            bad.put("error", "理智不足: ??" + costAp + "，只能" + ap);
-            return bad;
-        }
-        int maxLabor = labor.getIntValue("maxValue");
-        int curLabor = labor.getIntValue("value");
-        if (curLabor >= maxLabor) {
-            bad.put("result", 1);
-            bad.put("error", "无人机已满（" + curLabor + "/" + maxLabor + "?");
-            return bad;
-        }
-        long now = ArknightsApplication.getTimestamp();
-        int newAp = ap - costAp;
-        status.put("ap", newAp);
-        status.put("lastApAddTime", now);
-        int newLabor = Math.min(maxLabor, curLabor + costAp);
-        labor.put("value", newLabor);
-        labor.put("lastUpdateTime", now);
-        userDao.setUserData(account.getUid(), userData);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject status = userData.getJSONObject("status");
+            JSONObject labor = building.getJSONObject("status") == null ? null
+                    : building.getJSONObject("status").getJSONObject("labor");
+            JSONObject bad = new JSONObject(true);
+            if (labor == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有无人机数量");
+                return bad;
+            }
+            int ap = status.getIntValue("ap");
+            if (ap < costAp) {
+                bad.put("result", 1);
+                bad.put("error", "理智不足: ??" + costAp + "，只能" + ap);
+                return bad;
+            }
+            int maxLabor = labor.getIntValue("maxValue");
+            int curLabor = labor.getIntValue("value");
+            if (curLabor >= maxLabor) {
+                bad.put("result", 1);
+                bad.put("error", "无人机已满（" + curLabor + "/" + maxLabor + "?");
+                return bad;
+            }
+            long now = ArknightsApplication.getTimestamp();
+            int newAp = ap - costAp;
+            status.put("ap", newAp);
+            status.put("lastApAddTime", now);
+            int newLabor = Math.min(maxLabor, curLabor + costAp);
+            labor.put("value", newLabor);
+            labor.put("lastUpdateTime", now);
+            userDao.setUserData(account.getUid(), userData);
 
-        JSONObject statusDelta = new JSONObject(true);
-        statusDelta.put("ap", newAp);
-        statusDelta.put("lastApAddTime", now);
-        JSONObject laborDelta = new JSONObject(true);
-        laborDelta.put("value", newLabor);
-        laborDelta.put("maxValue", maxLabor);
-        laborDelta.put("lastUpdateTime", now);
-        laborDelta.put("buffSpeed", labor.getDoubleValue("buffSpeed"));
-        laborDelta.put("processPoint", labor.getDoubleValue("processPoint"));
-        JSONObject buildingStatusDelta = new JSONObject(true);
-        buildingStatusDelta.put("labor", laborDelta);
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("status", buildingStatusDelta);
+            JSONObject statusDelta = new JSONObject(true);
+            statusDelta.put("ap", newAp);
+            statusDelta.put("lastApAddTime", now);
+            JSONObject laborDelta = new JSONObject(true);
+            laborDelta.put("value", newLabor);
+            laborDelta.put("maxValue", maxLabor);
+            laborDelta.put("lastUpdateTime", now);
+            laborDelta.put("buffSpeed", labor.getDoubleValue("buffSpeed"));
+            laborDelta.put("processPoint", labor.getDoubleValue("processPoint"));
+            JSONObject buildingStatusDelta = new JSONObject(true);
+            buildingStatusDelta.put("labor", laborDelta);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("status", buildingStatusDelta);
 
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        modified.put("status", statusDelta);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            modified.put("status", statusDelta);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
 
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] 买无人机 理智 {}→{}，无人机 {}→{}/{}",
-                ap, newAp, curLabor, newLabor, maxLabor);
-        return result;
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 买无人机 理智 {}→{}，无人机 {}→{}/{}",
+                    ap, newAp, curLabor, newLabor, maxLabor);
+            return result;
+        }
     }
 
     @PostMapping(value = {"/accelerateOrder"}, produces = {"application/json;charset=UTF-8"})
@@ -3649,67 +4061,74 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        JSONObject bad = new JSONObject(true);
-        if (slot == null || !"TRADING".equals(slot.getString("roomId"))) {
-            bad.put("result", 1);
-            bad.put("error", "不是贸易站房间槽: " + roomSlotId);
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            JSONObject bad = new JSONObject(true);
+            if (slot == null || !"TRADING".equals(slot.getString("roomId"))) {
+                bad.put("result", 1);
+                bad.put("error", "不是贸易站房间槽: " + roomSlotId);
+                return bad;
+            }
+            JSONObject rooms2 = building.getJSONObject("rooms");
+            JSONObject tradeBucket = rooms2 == null ? null : rooms2.getJSONObject("TRADING");
+            JSONObject node = tradeBucket == null ? null : tradeBucket.getJSONObject(roomSlotId);
+            JSONObject next = node == null ? null : node.getJSONObject("next");
+            if (next == null || next.getIntValue("order") != orderId) {
+                bad.put("result", 1);
+                bad.put("error", "订单不存在或已完成: " + orderId);
+                return bad;
+            }
+            JSONObject status = building.getJSONObject("status");
+            JSONObject labor = status == null ? null : status.getJSONObject("labor");
+            int haveLabor = labor == null ? 0 : labor.getIntValue("value");
+            if (haveLabor < cost) {
+                bad.put("result", 1);
+                bad.put("error", "无人机不足" + cost + "，只能" + haveLabor);
+                return bad;
+            }
+
+            long now = ArknightsApplication.getTimestamp();
+            long complete = node.getLongValue("completeWorkTime");
+            long newComplete = complete - (long) cost * 180L;      // 1 ?= 3 分钟
+            labor.put("value", haveLabor - cost);
+
+            int level = Math.max(1, slot.getIntValue("level"));
+            JSONArray slotChars = slot.getJSONArray("charInstIds");
+            node.put("completeWorkTime", newComplete);
+            node.put("lastUpdateTime", now);
+            advanceTrading(node, level, now, slotChars);
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "AccelerateOrder", 1);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            JSONObject nextAfter = node.getJSONObject("next");
+            ArknightsApplication.LOGGER.info("[building] 加速{} 消耗 {} 架无人机 {} 分钟），剩余进度 {}",
+                    orderId, cost, cost * 3, nextAfter == null ? "已完成" : nextAfter.getDoubleValue("processPoint"));
+            return result;
         }
-        JSONObject rooms2 = building.getJSONObject("rooms");
-        JSONObject tradeBucket = rooms2 == null ? null : rooms2.getJSONObject("TRADING");
-        JSONObject node = tradeBucket == null ? null : tradeBucket.getJSONObject(roomSlotId);
-        JSONObject next = node == null ? null : node.getJSONObject("next");
-        if (next == null || next.getIntValue("order") != orderId) {
-            bad.put("result", 1);
-            bad.put("error", "订单不存在或已完成: " + orderId);
-            return bad;
-        }
-        JSONObject status = building.getJSONObject("status");
-        JSONObject labor = status == null ? null : status.getJSONObject("labor");
-        int haveLabor = labor == null ? 0 : labor.getIntValue("value");
-        if (haveLabor < cost) {
-            bad.put("result", 1);
-            bad.put("error", "无人机不足" + cost + "，只能" + haveLabor);
-            return bad;
-        }
-
-        long now = ArknightsApplication.getTimestamp();
-        long complete = node.getLongValue("completeWorkTime");
-        long newComplete = complete - (long) cost * 180L;      // 1 ?= 3 分钟
-        labor.put("value", haveLabor - cost);
-
-        int level = Math.max(1, slot.getIntValue("level"));
-        JSONArray slotChars = slot.getJSONArray("charInstIds");
-        node.put("completeWorkTime", newComplete);
-        node.put("lastUpdateTime", now);
-        advanceTrading(node, level, now, slotChars);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "AccelerateOrder", 1);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        JSONObject nextAfter = node.getJSONObject("next");
-        ArknightsApplication.LOGGER.info("[building] 加速{} 消耗 {} 架无人机 {} 分钟），剩余进度 {}",
-                orderId, cost, cost * 3, nextAfter == null ? "已完成" : nextAfter.getDoubleValue("processPoint"));
-        return result;
     }
 
     /**
@@ -3730,31 +4149,38 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject bad = new JSONObject(true);
-        if (slotId == null || strategy == null || strategy.isEmpty()) {
-            bad.put("result", 1);
-            bad.put("error", "slotId / strategy 不能为空");
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject bad = new JSONObject(true);
+            if (slotId == null || strategy == null || strategy.isEmpty()) {
+                bad.put("result", 1);
+                bad.put("error", "slotId / strategy 不能为空");
+                return bad;
+            }
+            Object[] hit = roomOfSlot(userData, slotId);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "房间槽不存在: " + slotId);
+                return bad;
+            }
+            if (!"TRADING".equals(hit[0])) {
+                bad.put("result", 1);
+                bad.put("error", "不是贸易站房间槽: " + slotId);
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            String old = node.getString("strategy");
+            node.put("strategy", strategy);
+            node.put("lastUpdateTime", ArknightsApplication.getTimestamp());
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] 贸易站 {} 订单策略 {} → {}", slotId, old, strategy);
+            return presetResult(userData, userData.getJSONObject("building"));
         }
-        Object[] hit = roomOfSlot(userData, slotId);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + slotId);
-            return bad;
-        }
-        if (!"TRADING".equals(hit[0])) {
-            bad.put("result", 1);
-            bad.put("error", "不是贸易站房间槽: " + slotId);
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        String old = node.getString("strategy");
-        node.put("strategy", strategy);
-        node.put("lastUpdateTime", ArknightsApplication.getTimestamp());
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] 贸易站 {} 订单策略 {} → {}", slotId, old, strategy);
-        return presetResult(userData, userData.getJSONObject("building"));
     }
 
     /**
@@ -3774,39 +4200,46 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject bad = new JSONObject(true);
-        Object[] hit = roomOfSlot(userData, slotId);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + slotId);
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject bad = new JSONObject(true);
+            Object[] hit = roomOfSlot(userData, slotId);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "房间槽不存在: " + slotId);
+                return bad;
+            }
+            if (!"TRADING".equals(hit[0])) {
+                bad.put("result", 1);
+                bad.put("error", "不是贸易站房间槽: " + slotId);
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject slot = (JSONObject) hit[2];
+            JSONObject next = node.getJSONObject("next");
+            if (next == null || next.getIntValue("order") != orderId) {
+                bad.put("result", 1);
+                bad.put("error", "订单不存在或已完成: " + orderId);
+                return bad;
+            }
+            long now = ArknightsApplication.getTimestamp();
+            // 作废旧订单：换新订单号并清零进度，随后交给 advanceTrading 重新排产
+            next.put("order", orderId + 1);
+            next.put("processPoint", 0);
+            node.put("completeWorkTime", now);
+            node.put("lastUpdateTime", now);
+            int level = Math.max(1, slot.getIntValue("level"));
+            advanceTrading(node, level, now, slot.getJSONArray("charInstIds"));
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] 贸易站 {} 删除订单 {}，新订单 {}",
+                    slotId, orderId, next.getIntValue("order"));
+            return presetResult(userData, userData.getJSONObject("building"));
         }
-        if (!"TRADING".equals(hit[0])) {
-            bad.put("result", 1);
-            bad.put("error", "不是贸易站房间槽: " + slotId);
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        JSONObject slot = (JSONObject) hit[2];
-        JSONObject next = node.getJSONObject("next");
-        if (next == null || next.getIntValue("order") != orderId) {
-            bad.put("result", 1);
-            bad.put("error", "订单不存在或已完成: " + orderId);
-            return bad;
-        }
-        long now = ArknightsApplication.getTimestamp();
-        // 作废旧订单：换新订单号并清零进度，随后交给 advanceTrading 重新排产
-        next.put("order", orderId + 1);
-        next.put("processPoint", 0);
-        node.put("completeWorkTime", now);
-        node.put("lastUpdateTime", now);
-        int level = Math.max(1, slot.getIntValue("level"));
-        advanceTrading(node, level, now, slot.getJSONArray("charInstIds"));
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] 贸易站 {} 删除订单 {}，新订单 {}",
-                slotId, orderId, next.getIntValue("order"));
-        return presetResult(userData, userData.getJSONObject("building"));
     }
 
     /** 官服：1 架无人机 = 3 分钟 = 180 点制造进度 */
@@ -3816,7 +4249,12 @@ public class building {
     public JSONObject accelerateSolution(@RequestHeader(value = "secret", required = false) String secret,
                                          @RequestBody JSONObject jsonBody,
                                          HttpServletRequest request, HttpServletResponse response) {
-        String roomSlotId = jsonBody.getString("slotId");
+        // old5/05 第 13 条：官服契约字段是 roomSlotId（不是 slotId），旧写法保留为兼容；
+        // 与同文件 boostRecycleRoom 保持一致的取值顺序：先 roomSlotId，再回退 slotId
+        String roomSlotId = jsonBody.getString("roomSlotId");
+        if (roomSlotId == null) {
+            roomSlotId = jsonBody.getString("slotId");
+        }
         int cost = Math.max(1, jsonBody.getIntValue("cost"));
         ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
                 + "] /building/accelerateSolution slot=" + roomSlotId + " cost=" + cost);
@@ -3824,91 +4262,98 @@ public class building {
             return createError(secret, response);
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject bad = new JSONObject(true);
-        if (building == null) {
-            bad.put("result", 1);
-            bad.put("error", "no building");
-            return bad;
-        }
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        if (slot == null || !"MANUFACTURE".equals(slot.getString("roomId"))) {
-            bad.put("result", 1);
-            bad.put("error", "不是制造站房间槽: " + roomSlotId);
-            return bad;
-        }
-        int level = Math.max(1, slot.getIntValue("level"));
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("MANUFACTURE");
-        JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
-        if (node == null) {
-            bad.put("result", 1);
-            bad.put("error", "制造站数据缺失");
-            return bad;
-        }
-        long now = ArknightsApplication.getTimestamp();
-        // 先把自然时间结算掉，再纯加进度（避免重复计时）
-        advanceManufacture(node, level, now);
-        node.put("lastUpdateTime", now);
-        if (node.getIntValue("state") != 1) {
-            bad.put("result", 1);
-            bad.put("error", "制造站未运行");
-            return bad;
-        }
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject bad = new JSONObject(true);
+            if (building == null) {
+                bad.put("result", 1);
+                bad.put("error", "no building");
+                return bad;
+            }
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            if (slot == null || !"MANUFACTURE".equals(slot.getString("roomId"))) {
+                bad.put("result", 1);
+                bad.put("error", "不是制造站房间槽: " + roomSlotId);
+                return bad;
+            }
+            int level = Math.max(1, slot.getIntValue("level"));
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("MANUFACTURE");
+            JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
+            if (node == null) {
+                bad.put("result", 1);
+                bad.put("error", "制造站数据缺失");
+                return bad;
+            }
+            long now = ArknightsApplication.getTimestamp();
+            // 先把自然时间结算掉，再纯加进度（避免重复计时）
+            advanceManufacture(node, level, now);
+            node.put("lastUpdateTime", now);
+            if (node.getIntValue("state") != 1) {
+                bad.put("result", 1);
+                bad.put("error", "制造站未运行");
+                return bad;
+            }
 
-        JSONObject status = building.getJSONObject("status");
-        JSONObject labor = status == null ? null : status.getJSONObject("labor");
-        int haveLabor = labor == null ? 0 : labor.getIntValue("value");
+            JSONObject status = building.getJSONObject("status");
+            JSONObject labor = status == null ? null : status.getJSONObject("labor");
+            int haveLabor = labor == null ? 0 : labor.getIntValue("value");
 
-        int capacity = node.getIntValue("capacity");
-        if (capacity <= 0) {
-            capacity = manufactOutputCapacity(level);
-        }
-        int remain = node.getIntValue("remainSolutionCnt");
-        int output = node.getIntValue("outputSolutionCnt");
-        double costPoint = manufactCostPoint(node.getString("formulaId"));
-        int canMake = Math.max(0, Math.min(remain, capacity - output));
-        if (canMake <= 0) {
-            bad.put("result", 1);
-            bad.put("error", "仓库已满或配方已完成");
-            return bad;
-        }
-        double need = canMake * costPoint - node.getDoubleValue("saveTime");
-        if (need < 0) {
-            need = 0;
-        }
-        int maxUseful = (int) Math.ceil(need / MANUFACT_REDUCE_TIME_UNIT);
-        int use = Math.min(cost, Math.min(haveLabor, maxUseful));
-        if (use <= 0) {
-            bad.put("result", 1);
-            bad.put("error", "无人机不足或无需加速");
-            return bad;
-        }
+            int capacity = node.getIntValue("capacity");
+            if (capacity <= 0) {
+                capacity = manufactOutputCapacity(level);
+            }
+            int remain = node.getIntValue("remainSolutionCnt");
+            int output = node.getIntValue("outputSolutionCnt");
+            double costPoint = manufactCostPoint(node.getString("formulaId"));
+            int canMake = Math.max(0, Math.min(remain, capacity - output));
+            if (canMake <= 0) {
+                bad.put("result", 1);
+                bad.put("error", "仓库已满或配方已完成");
+                return bad;
+            }
+            double need = canMake * costPoint - node.getDoubleValue("saveTime");
+            if (need < 0) {
+                need = 0;
+            }
+            int maxUseful = (int) Math.ceil(need / MANUFACT_REDUCE_TIME_UNIT);
+            int use = Math.min(cost, Math.min(haveLabor, maxUseful));
+            if (use <= 0) {
+                bad.put("result", 1);
+                bad.put("error", "无人机不足或无需加速");
+                return bad;
+            }
 
-        if (labor != null) {
-            labor.put("value", Math.max(0, haveLabor - use));
+            if (labor != null) {
+                labor.put("value", Math.max(0, haveLabor - use));
+            }
+            node.put("saveTime", node.getDoubleValue("saveTime") + use * MANUFACT_REDUCE_TIME_UNIT);
+            advanceManufacture(node, level, now);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 制造站 {} 加速：消耗 {} 架无人机（{} 分钟），产出 {}/{}",
+                    roomSlotId, use, use * 3, node.getIntValue("outputSolutionCnt"), capacity);
+            return result;
         }
-        node.put("saveTime", node.getDoubleValue("saveTime") + use * MANUFACT_REDUCE_TIME_UNIT);
-        advanceManufacture(node, level, now);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] 制造站 {} 加速：消耗 {} 架无人机（{} 分钟），产出 {}/{}",
-                roomSlotId, use, use * 3, node.getIntValue("outputSolutionCnt"), capacity);
-        return result;
     }
 
     @PostMapping(value = {"/boostRecycleRoom"}, produces = {"application/json;charset=UTF-8"})
@@ -3926,113 +4371,120 @@ public class building {
             return createError(secret, response);
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject bad = new JSONObject(true);
-        if (building == null) {
-            bad.put("result", 1);
-            bad.put("error", "no building");
-            return bad;
-        }
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        if (slot == null || !"RECYCLE".equals(slot.getString("roomId"))) {
-            bad.put("result", 1);
-            bad.put("error", "不是回收站房间槽: " + roomSlotId);
-            return bad;
-        }
-        int level = Math.max(1, slot.getIntValue("level"));
-        if (level < 3) {
-            bad.put("result", 1);
-            bad.put("error", "回收站需 3 级才能充能");
-            return bad;
-        }
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("RECYCLE");
-        JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
-        if (node == null) {
-            bad.put("result", 1);
-            bad.put("error", "回收站数据缺失");
-            return bad;
-        }
-        ensureRecycleNode(node, level);
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject bad = new JSONObject(true);
+            if (building == null) {
+                bad.put("result", 1);
+                bad.put("error", "no building");
+                return bad;
+            }
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            if (slot == null || !"RECYCLE".equals(slot.getString("roomId"))) {
+                bad.put("result", 1);
+                bad.put("error", "不是回收站房间槽: " + roomSlotId);
+                return bad;
+            }
+            int level = Math.max(1, slot.getIntValue("level"));
+            if (level < 3) {
+                bad.put("result", 1);
+                bad.put("error", "回收站需 3 级才能充能");
+                return bad;
+            }
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("RECYCLE");
+            JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
+            if (node == null) {
+                bad.put("result", 1);
+                bad.put("error", "回收站数据缺失");
+                return bad;
+            }
+            ensureRecycleNode(node, level);
 
-        JSONObject inv = userData.getJSONObject("inventory");
-        if (inv == null) {
-            inv = new JSONObject(true);
-            userData.put("inventory", inv);
-        }
-        // 官服是 costItemList（ItemBundle 数组）；旧写法 items（{itemId:count}）保留兼容
-        JSONObject reqItems = new JSONObject(true);
-        JSONArray costList = jsonBody.getJSONArray("costItemList");
-        if (costList != null) {
-            for (int i = 0; i < costList.size(); i++) {
-                JSONObject one = costList.getJSONObject(i);
-                if (one == null) {
-                    continue;
+            JSONObject inv = userData.getJSONObject("inventory");
+            if (inv == null) {
+                inv = new JSONObject(true);
+                userData.put("inventory", inv);
+            }
+            // 官服是 costItemList（ItemBundle 数组）；旧写法 items（{itemId:count}）保留兼容
+            JSONObject reqItems = new JSONObject(true);
+            JSONArray costList = jsonBody.getJSONArray("costItemList");
+            if (costList != null) {
+                for (int i = 0; i < costList.size(); i++) {
+                    JSONObject one = costList.getJSONObject(i);
+                    if (one == null) {
+                        continue;
+                    }
+                    String cid = one.getString("id");
+                    int cnt = one.getIntValue("count");
+                    if (cid != null && cnt > 0) {
+                        reqItems.put(cid, reqItems.getIntValue(cid) + cnt);
+                    }
                 }
-                String cid = one.getString("id");
-                int cnt = one.getIntValue("count");
-                if (cid != null && cnt > 0) {
-                    reqItems.put(cid, reqItems.getIntValue(cid) + cnt);
+            } else {
+                JSONObject legacy = jsonBody.getJSONObject("items");
+                if (legacy != null) {
+                    reqItems = legacy;
                 }
             }
-        } else {
-            JSONObject legacy = jsonBody.getJSONObject("items");
-            if (legacy != null) {
-                reqItems = legacy;
-            }
-        }
-        long addSeconds = 0L;
-        JSONObject consumed = new JSONObject(true);
-        if (reqItems != null) {
-            for (String itemId : new ArrayList<>(reqItems.keySet())) {
-                int cnt = reqItems.getIntValue(itemId);
-                long per = recycleInputSeconds(itemId);
-                if (cnt <= 0 || per <= 0) {
-                    continue;
+            long addSeconds = 0L;
+            JSONObject consumed = new JSONObject(true);
+            if (reqItems != null) {
+                for (String itemId : new ArrayList<>(reqItems.keySet())) {
+                    int cnt = reqItems.getIntValue(itemId);
+                    long per = recycleInputSeconds(itemId);
+                    if (cnt <= 0 || per <= 0) {
+                        continue;
+                    }
+                    int have = inv.getIntValue(itemId);
+                    int use = Math.min(cnt, have);
+                    if (use <= 0) {
+                        continue;
+                    }
+                    inv.put(itemId, have - use);
+                    consumed.put(itemId, use);
+                    addSeconds += per * use;
                 }
-                int have = inv.getIntValue(itemId);
-                int use = Math.min(cnt, have);
-                if (use <= 0) {
-                    continue;
-                }
-                inv.put(itemId, have - use);
-                consumed.put(itemId, use);
-                addSeconds += per * use;
             }
+            if (addSeconds <= 0) {
+                bad.put("result", 1);
+                bad.put("error", "没有有效的充能材料");
+                return bad;
+            }
+            long limit = recycleBoostLimit();
+            long boost = Math.min(limit, node.getLongValue("boostRemainTime") + addSeconds);
+
+            long now = ArknightsApplication.getTimestamp();
+            refreshRecycleNode(node, slot, level, userData, roomSlotId);
+            advanceRecycle(node, level, now);
+            node.put("boostRemainTime", boost);
+            refreshRecycleNode(node, slot, level, userData, roomSlotId);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            modified.put("inventory", inv);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 回收站 {} 充能 {} 秒（材料 {}），剩余燃料 {} 秒",
+                    roomSlotId, addSeconds, consumed, boost);
+            return result;
         }
-        if (addSeconds <= 0) {
-            bad.put("result", 1);
-            bad.put("error", "没有有效的充能材料");
-            return bad;
-        }
-        long limit = recycleBoostLimit();
-        long boost = Math.min(limit, node.getLongValue("boostRemainTime") + addSeconds);
-
-        long now = ArknightsApplication.getTimestamp();
-        refreshRecycleNode(node, slot, level, userData, roomSlotId);
-        advanceRecycle(node, level, now);
-        node.put("boostRemainTime", boost);
-        refreshRecycleNode(node, slot, level, userData, roomSlotId);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        modified.put("inventory", inv);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] 回收站 {} 充能 {} 秒（材料 {}），剩余燃料 {} 秒",
-                roomSlotId, addSeconds, consumed, boost);
-        return result;
     }
 
     @PostMapping(value = {"/settleRecycleRoom"}, produces = {"application/json;charset=UTF-8"})
@@ -4063,82 +4515,89 @@ public class building {
             return bad;
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject bad = new JSONObject(true);
-        if (building == null) {
-            bad.put("result", 1);
-            bad.put("error", "no building");
-            return bad;
-        }
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("RECYCLE");
-        JSONObject inv = userData.getJSONObject("inventory");
-        if (inv == null) {
-            inv = new JSONObject(true);
-            userData.put("inventory", inv);
-        }
-        long now = ArknightsApplication.getTimestamp();
-        JSONArray rewards = new JSONArray();
-        for (int si = 0; si < slotList.size(); si++) {
-            String roomSlotId = slotList.getString(si);
-            if (roomSlotId == null || roomSlotId.isEmpty()) {
-                continue;
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject bad = new JSONObject(true);
+            if (building == null) {
+                bad.put("result", 1);
+                bad.put("error", "no building");
+                return bad;
             }
-            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-            if (slot == null || !"RECYCLE".equals(slot.getString("roomId"))) {
-                continue;      // 非回收站槽直接跳过（多槽批量领取时不应整体失败）
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("RECYCLE");
+            JSONObject inv = userData.getJSONObject("inventory");
+            if (inv == null) {
+                inv = new JSONObject(true);
+                userData.put("inventory", inv);
             }
-            int level = Math.max(1, slot.getIntValue("level"));
-            JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
-            if (node == null) {
-                continue;
-            }
-            ensureRecycleNode(node, level);
-            advanceRecycle(node, level, now);
-            JSONArray products = node.getJSONArray("productList");
-            if (products != null) {
-                for (int i = 0; i < products.size(); i++) {
-                    JSONObject it = products.getJSONObject(i);
-                    if (it == null) {
-                        continue;
-                    }
-                    String itemId = it.getString("itemId");
-                    if (itemId == null) {
-                        continue;
-                    }
-                    int cnt = Math.max(1, it.getIntValue("count"));
-                    inv.put(itemId, inv.getIntValue(itemId) + cnt);
-                    JSONObject r = new JSONObject(true);
-                    r.put("id", itemId);
-                    r.put("count", cnt);
-                    r.put("type", "MATERIAL");
-                    rewards.add(r);
+            long now = ArknightsApplication.getTimestamp();
+            JSONArray rewards = new JSONArray();
+            for (int si = 0; si < slotList.size(); si++) {
+                String roomSlotId = slotList.getString(si);
+                if (roomSlotId == null || roomSlotId.isEmpty()) {
+                    continue;
                 }
-                products.clear();
+                JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+                if (slot == null || !"RECYCLE".equals(slot.getString("roomId"))) {
+                    continue;      // 非回收站槽直接跳过（多槽批量领取时不应整体失败）
+                }
+                int level = Math.max(1, slot.getIntValue("level"));
+                JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
+                if (node == null) {
+                    continue;
+                }
+                ensureRecycleNode(node, level);
+                advanceRecycle(node, level, now);
+                JSONArray products = node.getJSONArray("productList");
+                if (products != null) {
+                    for (int i = 0; i < products.size(); i++) {
+                        JSONObject it = products.getJSONObject(i);
+                        if (it == null) {
+                            continue;
+                        }
+                        String itemId = it.getString("itemId");
+                        if (itemId == null) {
+                            continue;
+                        }
+                        int cnt = Math.max(1, it.getIntValue("count"));
+                        inv.put(itemId, inv.getIntValue(itemId) + cnt);
+                        JSONObject r = new JSONObject(true);
+                        r.put("id", itemId);
+                        r.put("count", cnt);
+                        r.put("type", "MATERIAL");
+                        rewards.add(r);
+                    }
+                    products.clear();
+                }
+                node.put("productList", products == null ? new JSONArray() : products);
+                refreshRecycleNode(node, slot, level, userData, roomSlotId);
             }
-            node.put("productList", products == null ? new JSONArray() : products);
-            refreshRecycleNode(node, slot, level, userData, roomSlotId);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            modified.put("inventory", inv);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            result.put("rewards", rewards);
+            ArknightsApplication.LOGGER.info("[building] 回收站领取 {} 个槽，共 {} 种产物", slotList.size(), rewards.size());
+            return result;
         }
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        modified.put("inventory", inv);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        result.put("rewards", rewards);
-        ArknightsApplication.LOGGER.info("[building] 回收站领取 {} 个槽，共 {} 种产物", slotList.size(), rewards.size());
-        return result;
     }
 
     @PostMapping(value = {"/setPrivateDormOwner"}, produces = {"application/json;charset=UTF-8"})
@@ -4160,58 +4619,65 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slot = building.getJSONObject("roomSlots") == null ? null
-                : building.getJSONObject("roomSlots").getJSONObject(slotId);
-        JSONObject bad = new JSONObject(true);
-        if (slot == null) {
-            bad.put("result", 1);
-            bad.put("error", "无此房间: " + slotId);
-            return bad;
-        }
-        JSONObject rooms = building.getJSONObject("rooms");
-        if (rooms == null) {
-            rooms = new JSONObject(true);
-            building.put("rooms", rooms);
-        }
-        String roomType = slot.getString("roomId");
-        JSONObject bucket = rooms.getJSONObject(roomType);
-        if (bucket == null) {
-            bucket = new JSONObject(true);
-            rooms.put(roomType, bucket);
-        }
-        JSONObject node = bucket.getJSONObject(slotId);
-        if (node == null) {
-            node = defaultRoomData(roomType, Math.max(1, slot.getIntValue("level")),
-                    ArknightsApplication.getTimestamp());
-            bucket.put(slotId, node);
-        }
-        JSONArray owners = new JSONArray();
-        if (charInstId > 0) {
-            owners.add(charInstId);
-        }
-        node.put("owners", owners);
-        userDao.setUserData(account.getUid(), userData);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slot = building.getJSONObject("roomSlots") == null ? null
+                    : building.getJSONObject("roomSlots").getJSONObject(slotId);
+            JSONObject bad = new JSONObject(true);
+            if (slot == null) {
+                bad.put("result", 1);
+                bad.put("error", "无此房间: " + slotId);
+                return bad;
+            }
+            JSONObject rooms = building.getJSONObject("rooms");
+            if (rooms == null) {
+                rooms = new JSONObject(true);
+                building.put("rooms", rooms);
+            }
+            String roomType = slot.getString("roomId");
+            JSONObject bucket = rooms.getJSONObject(roomType);
+            if (bucket == null) {
+                bucket = new JSONObject(true);
+                rooms.put(roomType, bucket);
+            }
+            JSONObject node = bucket.getJSONObject(slotId);
+            if (node == null) {
+                node = defaultRoomData(roomType, Math.max(1, slot.getIntValue("level")),
+                        ArknightsApplication.getTimestamp());
+                bucket.put(slotId, node);
+            }
+            JSONArray owners = new JSONArray();
+            if (charInstId > 0) {
+                owners.add(charInstId);
+            }
+            node.put("owners", owners);
+            userDao.setUserData(account.getUid(), userData);
 
-        JSONObject nodeDelta = new JSONObject(true);
-        nodeDelta.put("owners", owners);
-        JSONObject roomDelta = new JSONObject(true);
-        roomDelta.put(slotId, nodeDelta);
-        JSONObject roomsDelta = new JSONObject(true);
-        roomsDelta.put(roomType, roomDelta);
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("rooms", roomsDelta);
+            JSONObject nodeDelta = new JSONObject(true);
+            nodeDelta.put("owners", owners);
+            JSONObject roomDelta = new JSONObject(true);
+            roomDelta.put(slotId, nodeDelta);
+            JSONObject roomsDelta = new JSONObject(true);
+            roomsDelta.put(roomType, roomDelta);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("rooms", roomsDelta);
 
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] 活动室 {} 室长 {}", slotId, owners);
-        return result;
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 活动室 {} 室长 {}", slotId, owners);
+            return result;
+        }
     }
 
     @PostMapping(value = {"/getClueBox"}, produces = {"application/json;charset=UTF-8"})
@@ -4276,132 +4742,139 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        long now = ArknightsApplication.getTimestamp();
-        // 自然周清空：每周一 04:00 起只保留本周的访客记录
-        try {
-            int purged = com.hypergryph.arknights.core.dao.visitDao.purgeOldWeeks();
-            if (purged > 0) {
-                ArknightsApplication.LOGGER.info("[building] 跨周清理访客记录 {} 条", purged);
-            }
-        } catch (Exception ignored) {
-        }
-        long weekStart = com.hypergryph.arknights.core.dao.visitDao.weekStartTs(now);
-        long lastWeekStart = weekStart - 7L * 86400;
-        JSONArray thisWeek = new JSONArray();
-        JSONArray lastWeek = new JSONArray();
-        int todayVisit = 0;
-        int weeklyVisit = 0;
-        int lastWeekVisit = 0;
-        try {
-            long dayStart = dailyResetTs(now);
-            // 官服按「访客」聚合：同一个好友多条记录合并成一条，visitCount = 次数，lastVisitTs 取最新
-            java.util.LinkedHashMap<String, JSONObject> byUid = new java.util.LinkedHashMap<>();
-            for (java.util.Map<String, Object> v : com.hypergryph.arknights.core.dao.visitDao.listVisits(account.getUid(), lastWeekStart)) {
-                String uidKey = String.valueOf(v.get("uid"));
-                long ts = ((Number) v.get("ts")).longValue();
-                JSONObject exist = byUid.get(uidKey);
-                if (exist != null) {
-                    exist.put("visitCount", exist.getIntValue("visitCount") + 1);
-                    if (ts > exist.getLongValue("lastVisitTs")) {
-                        exist.put("lastVisitTs", ts);
-                    }
-                    continue;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            long now = ArknightsApplication.getTimestamp();
+            // 自然周清空：每周一 04:00 起只保留本周的访客记录
+            try {
+                int purged = com.hypergryph.arknights.core.dao.visitDao.purgeOldWeeks();
+                if (purged > 0) {
+                    ArknightsApplication.LOGGER.info("[building] 跨周清理访客记录 {} 条", purged);
                 }
-                JSONObject item = new JSONObject(true);
-                item.put("uid", uidKey);
-                item.put("nickName", v.get("nickName"));
-                item.put("nickNumber", v.get("nickNumber"));
-                item.put("avatar", new JSONObject(true));
-                ((JSONObject) item.get("avatar")).put("type", "ICON");
-                ((JSONObject) item.get("avatar")).put("id", "avatar_def_10");
-                item.put("lastVisitTs", ts);
-                item.put("nameCardSkin", "nc_rhodes_default");
-                item.put("nameCardSkinTmpl", 0);
-                item.put("level", v.get("level"));
-                item.put("visitCount", 1);
-                // 官服访客条目还带这几个字段，缺了客户端会把访客一直当成"新访客"（红点不消）
-                item.put("infoShare", 0);
-                item.put("recentVisited", 0);
-                String secChar = null, secSkin = null;
-                try {
-                    List<Account> vs = userDao.queryAccountByUid(Long.parseLong(uidKey));
-                    if (vs.size() == 1) {
-                        JSONObject vUser = JSON.parseObject(vs.get(0).getUser());
-                        JSONObject vTroop = vUser.getJSONObject("troop");
-                        JSONObject vChars = vTroop == null ? null : vTroop.getJSONObject("chars");
-                        if (vChars != null && !vChars.isEmpty()) {
-                            JSONObject c0 = vChars.getJSONObject(new ArrayList<>(vChars.keySet()).get(0));
-                            if (c0 != null) {
-                                secChar = c0.getString("charId");
-                                secSkin = c0.getString("skin");
+            } catch (Exception ignored) {
+            }
+            long weekStart = com.hypergryph.arknights.core.dao.visitDao.weekStartTs(now);
+            long lastWeekStart = weekStart - 7L * 86400;
+            JSONArray thisWeek = new JSONArray();
+            JSONArray lastWeek = new JSONArray();
+            int todayVisit = 0;
+            int weeklyVisit = 0;
+            int lastWeekVisit = 0;
+            try {
+                long dayStart = dailyResetTs(now);
+                // 官服按「访客」聚合：同一个好友多条记录合并成一条，visitCount = 次数，lastVisitTs 取最新
+                java.util.LinkedHashMap<String, JSONObject> byUid = new java.util.LinkedHashMap<>();
+                for (java.util.Map<String, Object> v : com.hypergryph.arknights.core.dao.visitDao.listVisits(account.getUid(), lastWeekStart)) {
+                    String uidKey = String.valueOf(v.get("uid"));
+                    long ts = ((Number) v.get("ts")).longValue();
+                    JSONObject exist = byUid.get(uidKey);
+                    if (exist != null) {
+                        exist.put("visitCount", exist.getIntValue("visitCount") + 1);
+                        if (ts > exist.getLongValue("lastVisitTs")) {
+                            exist.put("lastVisitTs", ts);
+                        }
+                        continue;
+                    }
+                    JSONObject item = new JSONObject(true);
+                    item.put("uid", uidKey);
+                    item.put("nickName", v.get("nickName"));
+                    item.put("nickNumber", v.get("nickNumber"));
+                    item.put("avatar", new JSONObject(true));
+                    ((JSONObject) item.get("avatar")).put("type", "ICON");
+                    ((JSONObject) item.get("avatar")).put("id", "avatar_def_10");
+                    item.put("lastVisitTs", ts);
+                    item.put("nameCardSkin", "nc_rhodes_default");
+                    item.put("nameCardSkinTmpl", 0);
+                    item.put("level", v.get("level"));
+                    item.put("visitCount", 1);
+                    // 官服访客条目还带这几个字段，缺了客户端会把访客一直当成"新访客"（红点不消）
+                    item.put("infoShare", 0);
+                    item.put("recentVisited", 0);
+                    String secChar = null, secSkin = null;
+                    try {
+                        List<Account> vs = userDao.queryAccountByUid(Long.parseLong(uidKey));
+                        if (vs.size() == 1) {
+                            JSONObject vUser = JSON.parseObject(vs.get(0).getUser());
+                            JSONObject vTroop = vUser.getJSONObject("troop");
+                            JSONObject vChars = vTroop == null ? null : vTroop.getJSONObject("chars");
+                            if (vChars != null && !vChars.isEmpty()) {
+                                JSONObject c0 = vChars.getJSONObject(new ArrayList<>(vChars.keySet()).get(0));
+                                if (c0 != null) {
+                                    secChar = c0.getString("charId");
+                                    secSkin = c0.getString("skin");
+                                }
                             }
                         }
+                    } catch (Exception ignored) {
                     }
-                } catch (Exception ignored) {
+                    item.put("secretary", secChar);
+                    item.put("secretarySkinId", secSkin);
+                    item.put("secretarySkinSp", false);
+                    item.put("emoji", "building_basic_04");
+                    byUid.put(uidKey, item);
                 }
-                item.put("secretary", secChar);
-                item.put("secretarySkinId", secSkin);
-                item.put("secretarySkinSp", false);
-                item.put("emoji", "building_basic_04");
-                byUid.put(uidKey, item);
-            }
-            for (JSONObject item : byUid.values()) {
-                long ts = item.getLongValue("lastVisitTs");
-                int visits = item.getIntValue("visitCount");
-                if (ts >= weekStart) {
-                    thisWeek.add(item);
-                    // 官服 weeklyVisit 统计的是本周访问次数（含同一好友重复来访），不是人数
-                    weeklyVisit += visits;
-                    if (ts >= dayStart) {
-                        todayVisit++;
+                for (JSONObject item : byUid.values()) {
+                    long ts = item.getLongValue("lastVisitTs");
+                    int visits = item.getIntValue("visitCount");
+                    if (ts >= weekStart) {
+                        thisWeek.add(item);
+                        // 官服 weeklyVisit 统计的是本周访问次数（含同一好友重复来访），不是人数
+                        weeklyVisit += visits;
+                        if (ts >= dayStart) {
+                            todayVisit++;
+                        }
+                    } else {
+                        lastWeek.add(item);
+                        lastWeekVisit += visits;
                     }
-                } else {
-                    lastWeek.add(item);
-                    lastWeekVisit += visits;
                 }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[building] 读取访客失败: {}", e.toString());
             }
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[building] 读取访客失败: {}", e.toString());
-        }
-        JSONObject result = new JSONObject(true);
-        result.put("thisWeekVisitors", thisWeek);
-        result.put("lastWeekVisitors", lastWeek);
-        result.put("todayVisit", todayVisit);
-        result.put("weeklyVisit", weeklyVisit);
-        result.put("lastWeekVisit", lastWeekVisit);
-        result.put("lastWeekSpReward", 0);
-        long lastShowTs = 0;
-        Object[] hitMb = meetingSlot(building);
-        if (hitMb != null) {
-            JSONObject leave = ((JSONObject) hitMb[1]).getJSONObject("messageLeave");
-            if (leave == null) {
-                leave = new JSONObject(true);
-                leave.put("inUse", true);
-                leave.put("lastVisitTs", 0);
-                leave.put("lastShowTs", 0);
-                ((JSONObject) hitMb[1]).put("messageLeave", leave);
+            JSONObject result = new JSONObject(true);
+            result.put("thisWeekVisitors", thisWeek);
+            result.put("lastWeekVisitors", lastWeek);
+            result.put("todayVisit", todayVisit);
+            result.put("weeklyVisit", weeklyVisit);
+            result.put("lastWeekVisit", lastWeekVisit);
+            result.put("lastWeekSpReward", 0);
+            long lastShowTs = 0;
+            Object[] hitMb = meetingSlot(building);
+            if (hitMb != null) {
+                JSONObject leave = ((JSONObject) hitMb[1]).getJSONObject("messageLeave");
+                if (leave == null) {
+                    leave = new JSONObject(true);
+                    leave.put("inUse", true);
+                    leave.put("lastVisitTs", 0);
+                    leave.put("lastShowTs", 0);
+                    ((JSONObject) hitMb[1]).put("messageLeave", leave);
+                }
+                // 官服抓包（002_10 / 002_16）：**打开留言板本身**就会把 lastShowTs / lastUpdateSpTs 设为 now，
+                // 客户端靠「lastVisitTs > lastShowTs」判断"有新访客"，不更新这个红点就永远消不掉。
+                lastShowTs = leave.getLongValue("lastShowTs");
+                leave.put("lastShowTs", now);
+                leave.put("lastUpdateSpTs", now);
+                userDao.setUserData(account.getUid(), userData);
             }
-            // 官服抓包（002_10 / 002_16）：**打开留言板本身**就会把 lastShowTs / lastUpdateSpTs 设为 now，
-            // 客户端靠「lastVisitTs > lastShowTs」判断"有新访客"，不更新这个红点就永远消不掉。
-            lastShowTs = leave.getLongValue("lastShowTs");
-            leave.put("lastShowTs", now);
-            leave.put("lastUpdateSpTs", now);
-            userDao.setUserData(account.getUid(), userData);
+            result.put("lastShowTs", lastShowTs);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        result.put("lastShowTs", lastShowTs);
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     private static long dailyResetTs(long now) {
@@ -4424,65 +4897,75 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        // 官服实测：这次调用就??提交线索开始线?流???板子上的线索?消??清空，不返还库存??
-        // 抓包对照：提交前 board=6 / ownStock=7，提交后 board=0 / ownStock 仍为 7?
-        JSONObject board = node.getJSONObject("board");
-        int consumed = 0;
-        JSONArray clearedFactions = new JSONArray();
-        if (board != null && !board.isEmpty()) {
-            java.util.Set<String> usedIds = new java.util.HashSet<>();
-            for (String faction : new ArrayList<>(board.keySet())) {
-                Object v = board.get(faction);
-                if (v != null) {
-                    usedIds.add(String.valueOf(v));
-                }
-                clearedFactions.add(faction);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
             }
-            consumed = usedIds.size();
-            // 板上线索被消耗：从 ownStock 里删掉这些（它们在板上时 inUse=1）
-            JSONArray ownStockList = node.getJSONArray("ownStock");
-            if (ownStockList != null) {
-                for (int i = ownStockList.size() - 1; i >= 0; i--) {
-                    JSONObject c = ownStockList.getJSONObject(i);
-                    if (c != null && usedIds.contains(c.getString("id"))) {
-                        ownStockList.remove(i);
+            JSONObject node = (JSONObject) hit[1];
+            // 官服实测：这次调用就??提交线索开始线?流???板子上的线索?消??清空，不返还库存??
+            // 抓包对照：提交前 board=6 / ownStock=7，提交后 board=0 / ownStock 仍为 7?
+            JSONObject board = node.getJSONObject("board");
+            int consumed = 0;
+            JSONArray clearedFactions = new JSONArray();
+            if (board != null && !board.isEmpty()) {
+                java.util.Set<String> usedIds = new java.util.HashSet<>();
+                for (String faction : new ArrayList<>(board.keySet())) {
+                    Object v = board.get(faction);
+                    if (v != null) {
+                        usedIds.add(String.valueOf(v));
+                    }
+                    clearedFactions.add(faction);
+                }
+                consumed = usedIds.size();
+                // old5/09 第 5 项：板上线索被消耗时，ownStock 与 receiveStock（好友赠送）里相同 ID 都要移除
+                for (String key : new String[]{"ownStock", "receiveStock"}) {
+                    JSONArray stockList = node.getJSONArray(key);
+                    if (stockList == null) {
+                        continue;
+                    }
+                    for (int i = stockList.size() - 1; i >= 0; i--) {
+                        JSONObject c = stockList.getJSONObject(i);
+                        if (c != null && usedIds.contains(c.getString("id"))) {
+                            stockList.remove(i);
+                        }
                     }
                 }
+                board.clear();
             }
-            board.clear();
+            JSONObject infoShare = node.getJSONObject("infoShare");
+            if (infoShare == null) {
+                infoShare = new JSONObject(true);
+                node.put("infoShare", infoShare);
+            }
+            long now = ArknightsApplication.getTimestamp();
+            infoShare.put("ts", now + 86400L);          // 交流持续 24 小时
+            infoShare.put("reward", 0);
+            node.put("clueExchangeStartedTs", now);
+            node.put("clueExchangeReady", false);
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "StartInfoShare", 1);
+            ArknightsApplication.LOGGER.info("[building] startInfoShare: consumed {} board clues", consumed);
+            JSONObject result = clueResult(userData, building, true, true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端（必须在落库之前，否则重算结果丢失）
+            JSONObject shareModified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .syncAndPutDelta(userData, shareModified, missionSnap);
+            userDao.setUserData(account.getUid(), userData);
+            addDeletedBoard(result, (String) hit[0], clearedFactions);
+            return result;
         }
-        JSONObject infoShare = node.getJSONObject("infoShare");
-        if (infoShare == null) {
-            infoShare = new JSONObject(true);
-            node.put("infoShare", infoShare);
-        }
-        long now = ArknightsApplication.getTimestamp();
-        infoShare.put("ts", now + 86400L);          // 交流持续 24 小时
-        infoShare.put("reward", 0);
-        node.put("clueExchangeStartedTs", now);
-        node.put("clueExchangeReady", false);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "StartInfoShare", 1);
-        ArknightsApplication.LOGGER.info("[building] startInfoShare: consumed {} board clues", consumed);
-        JSONObject result = clueResult(userData, building, true, true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端（必须在落库之前，否则重算结果丢失）
-        JSONObject shareModified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
-        com.hypergryph.arknights.core.function.MissionHelper
-                .syncAndPutDelta(userData, shareModified, missionSnap);
-        userDao.setUserData(account.getUid(), userData);
-        addDeletedBoard(result, (String) hit[0], clearedFactions);
-        return result;
     }
 
     @PostMapping(value = {"/getInfoShareReward"}, produces = {"application/json;charset=UTF-8"})
@@ -4495,59 +4978,66 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        if (hit == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        JSONObject infoShare = node.getJSONObject("infoShare");
-        if (infoShare == null) {
-            infoShare = new JSONObject(true);
-            infoShare.put("ts", 0);
-            infoShare.put("reward", 0);
-            node.put("infoShare", infoShare);
-        }
-        long ts = infoShare.getLongValue("ts");
-        long now = ArknightsApplication.getTimestamp();
-        boolean claimable = infoShare.getIntValue("reward") == 1 || (ts > 0 && now >= ts);
-        JSONArray visitors = infoShareVisitors(userData);
-        int num = visitors.isEmpty() ? 1 : visitors.size();
-        JSONObject modified = new JSONObject(true);
-        JSONArray reward = new JSONArray();
-        if (claimable) {
-            int gain = 210;
-            JSONObject status = userData.getJSONObject("status");
-            if (status != null) {
-                status.put("socialPoint", status.getIntValue("socialPoint") + gain);
-                JSONObject statusDelta = new JSONObject(true);
-                statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
-                modified.put("status", statusDelta);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            if (hit == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
             }
-            JSONObject rw = new JSONObject(true);
-            rw.put("id", "SOCIAL_PT");
-            rw.put("type", "SOCIAL_PT");
-            rw.put("count", gain);
-            reward.add(rw);
-            infoShare.put("reward", 0);
-            infoShare.put("ts", 0L);
-            ArknightsApplication.LOGGER.info("[building] 情报分享奖励领取：社交点数 +{}（访客 {} 人仅展示）", gain, num);
-        } else {
-            ArknightsApplication.LOGGER.info("[building] 情报分享尚未到期（ts={}），不发放", ts);
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject infoShare = node.getJSONObject("infoShare");
+            if (infoShare == null) {
+                infoShare = new JSONObject(true);
+                infoShare.put("ts", 0);
+                infoShare.put("reward", 0);
+                node.put("infoShare", infoShare);
+            }
+            long ts = infoShare.getLongValue("ts");
+            long now = ArknightsApplication.getTimestamp();
+            boolean claimable = infoShare.getIntValue("reward") == 1 || (ts > 0 && now >= ts);
+            JSONArray visitors = infoShareVisitors(userData);
+            int num = visitors.isEmpty() ? 1 : visitors.size();
+            JSONObject modified = new JSONObject(true);
+            JSONArray reward = new JSONArray();
+            if (claimable) {
+                int gain = 210;
+                JSONObject status = userData.getJSONObject("status");
+                if (status != null) {
+                    status.put("socialPoint", status.getIntValue("socialPoint") + gain);
+                    JSONObject statusDelta = new JSONObject(true);
+                    statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
+                    modified.put("status", statusDelta);
+                }
+                JSONObject rw = new JSONObject(true);
+                rw.put("id", "SOCIAL_PT");
+                rw.put("type", "SOCIAL_PT");
+                rw.put("count", gain);
+                reward.add(rw);
+                infoShare.put("reward", 0);
+                infoShare.put("ts", 0L);
+                ArknightsApplication.LOGGER.info("[building] 情报分享奖励领取：社交点数 +{}（访客 {} 人仅展示）", gain, num);
+            } else {
+                ArknightsApplication.LOGGER.info("[building] 情报分享尚未到期（ts={}），不发放", ts);
+            }
+            userDao.setUserData(account.getUid(), userData);
+            JSONObject result = clueResult(userData, building, true, true);
+            JSONObject mod = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            if (modified.containsKey("status")) {
+                mod.put("status", modified.getJSONObject("status"));
+            }
+            result.put("list", visitors);
+            result.put("reward", reward);
+            return result;
         }
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject result = clueResult(userData, building, true, true);
-        JSONObject mod = result.getJSONObject("playerDataDelta").getJSONObject("modified");
-        if (modified.containsKey("status")) {
-            mod.put("status", modified.getJSONObject("status"));
-        }
-        result.put("list", visitors);
-        result.put("reward", reward);
-        return result;
     }
 
     private static JSONArray infoShareVisitors(JSONObject userData) {
@@ -4593,216 +5083,223 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject status = userData.getJSONObject("status");
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject status = userData.getJSONObject("status");
 
-        // 官服契约（003_07 抓包）：snapshot{owner,chars,roomSlots,rooms,music} + visitorList + rewards + notice
-        JSONObject snapshot = new JSONObject(true);
-        JSONObject owner = new JSONObject(true);
-        JSONObject charsOut = new JSONObject(true);
-        JSONObject roomSlotsOut = new JSONObject(true);
-        JSONObject roomsOut = new JSONObject(true);
-        JSONObject musicOut = new JSONObject(true);
-        musicOut.put("selected", "");
-        try {
-            List<Account> friends = userDao.queryAccountByUid(Long.parseLong(friendId));
-            if (friends.size() == 1) {
-                JSONObject fu = JSON.parseObject(friends.get(0).getUser());
-                JSONObject fs = fu.getJSONObject("status");
-                owner.put("uid", friendId);
-                owner.put("nickName", fs == null ? "" : fs.getString("nickName"));
-                owner.put("nickNumber", fs == null ? "" : fs.getString("nickNumber"));
-                owner.put("level", fs == null ? 1 : fs.getIntValue("level"));
-                owner.put("avatar", fu.getJSONObject("avatar") == null ? new JSONObject(true) : fu.getJSONObject("avatar"));
-                owner.put("nameCardSkinId", "nc_rhodes_default");
-                owner.put("nameCardSkinTmpl", 0);
-                JSONObject troop = fu.getJSONObject("troop");
-                JSONObject tchars = troop == null ? null : troop.getJSONObject("chars");
-                String secretary = null;
-                String secretarySkin = null;
-                if (tchars != null && !tchars.isEmpty()) {
-                    JSONObject c0 = tchars.getJSONObject(new ArrayList<>(tchars.keySet()).get(0));
-                    if (c0 != null) {
-                        secretary = c0.getString("charId");
-                        secretarySkin = c0.getString("skin");
-                    }
-                    for (String k : tchars.keySet()) {
-                        JSONObject c = tchars.getJSONObject(k);
-                        if (c == null) {
-                            continue;
+            // 官服契约（003_07 抓包）：snapshot{owner,chars,roomSlots,rooms,music} + visitorList + rewards + notice
+            JSONObject snapshot = new JSONObject(true);
+            JSONObject owner = new JSONObject(true);
+            JSONObject charsOut = new JSONObject(true);
+            JSONObject roomSlotsOut = new JSONObject(true);
+            JSONObject roomsOut = new JSONObject(true);
+            JSONObject musicOut = new JSONObject(true);
+            musicOut.put("selected", "");
+            try {
+                List<Account> friends = userDao.queryAccountByUid(Long.parseLong(friendId));
+                if (friends.size() == 1) {
+                    JSONObject fu = JSON.parseObject(friends.get(0).getUser());
+                    JSONObject fs = fu.getJSONObject("status");
+                    owner.put("uid", friendId);
+                    owner.put("nickName", fs == null ? "" : fs.getString("nickName"));
+                    owner.put("nickNumber", fs == null ? "" : fs.getString("nickNumber"));
+                    owner.put("level", fs == null ? 1 : fs.getIntValue("level"));
+                    owner.put("avatar", fu.getJSONObject("avatar") == null ? new JSONObject(true) : fu.getJSONObject("avatar"));
+                    owner.put("nameCardSkinId", "nc_rhodes_default");
+                    owner.put("nameCardSkinTmpl", 0);
+                    JSONObject troop = fu.getJSONObject("troop");
+                    JSONObject tchars = troop == null ? null : troop.getJSONObject("chars");
+                    String secretary = null;
+                    String secretarySkin = null;
+                    if (tchars != null && !tchars.isEmpty()) {
+                        JSONObject c0 = tchars.getJSONObject(new ArrayList<>(tchars.keySet()).get(0));
+                        if (c0 != null) {
+                            secretary = c0.getString("charId");
+                            secretarySkin = c0.getString("skin");
                         }
-                        JSONObject brief = new JSONObject(true);
-                        brief.put("charId", c.getString("charId"));
-                        brief.put("skin", c.getString("skin"));
-                        charsOut.put(k, brief);
-                    }
-                }
-                owner.put("secretary", secretary);
-                owner.put("secretarySkinId", secretarySkin);
-                owner.put("secretarySkinSp", false);
-
-                JSONObject fb = fu.getJSONObject("building");
-                if (fb != null && fb.getJSONObject("roomSlots") != null) {
-                    roomSlotsOut = fb.getJSONObject("roomSlots");
-                }
-                JSONObject frooms = fb == null ? null : fb.getJSONObject("rooms");
-                if (frooms != null) {
-                    for (String rt : new String[]{"DORMITORY", "MEETING"}) {
-                        JSONObject b = frooms.getJSONObject(rt);
-                        if (b != null) {
-                            for (String slotKey : new ArrayList<>(b.keySet())) {
-                                coerceIntFields(b.getJSONObject(slotKey));
+                        for (String k : tchars.keySet()) {
+                            JSONObject c = tchars.getJSONObject(k);
+                            if (c == null) {
+                                continue;
                             }
-                            roomsOut.put(rt, b);
+                            JSONObject brief = new JSONObject(true);
+                            brief.put("charId", c.getString("charId"));
+                            brief.put("skin", c.getString("skin"));
+                            charsOut.put(k, brief);
                         }
                     }
-                }
-            } else {
-                owner.put("uid", friendId);
-                owner.put("nickName", "");
-                owner.put("nickNumber", "");
-                owner.put("level", 1);
-                owner.put("avatar", new JSONObject(true));
-                owner.put("nameCardSkinId", "nc_rhodes_default");
-                owner.put("nameCardSkinTmpl", 0);
-                owner.put("secretary", null);
-                owner.put("secretarySkinId", null);
-                owner.put("secretarySkinSp", false);
-            }
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[building] visitBuilding snapshot 构造失败: {}", e.toString());
-        }
-        snapshot.put("owner", owner);
-        snapshot.put("chars", charsOut);
-        snapshot.put("roomSlots", roomSlotsOut);
-        snapshot.put("rooms", roomsOut);
-        snapshot.put("music", musicOut);
+                    owner.put("secretary", secretary);
+                    owner.put("secretarySkinId", secretarySkin);
+                    owner.put("secretarySkinSp", false);
 
-        // 每日最多 10 位不同好友、同一好友同日只算一次（官服 30×10=300）
-        long visitNow = ArknightsApplication.getTimestamp();
-        long visitDayStart = dailyResetTs(visitNow);
-        long myUid = account.getUid();
-        long hostUid = Long.parseLong(friendId);
-        boolean alreadyVisited = com.hypergryph.arknights.core.dao.visitDao
-                .visitedToday(hostUid, myUid, visitDayStart);
-        int visitedToday = com.hypergryph.arknights.core.dao.visitDao
-                .distinctHostsToday(myUid, visitDayStart);
-        int gain = visitCreditGain(alreadyVisited, visitedToday);
-        if (!alreadyVisited) {
-            // 记录本次出访：好友的访客列表里出现我（无论是否给点都要记，后续统计才准）
-            String myNick = status == null ? "" : userData.getJSONObject("status").getString("nickName");
-            String myNum = status == null ? "" : userData.getJSONObject("status").getString("nickNumber");
-            com.hypergryph.arknights.core.dao.visitDao
-                    .addVisit(hostUid, myUid, myNick == null ? "" : myNick,
-                            myNum == null ? "" : myNum, 1, null, visitNow);
-        }
-        if (gain > 0 && status != null) {
-            status.put("socialPoint", status.getIntValue("socialPoint") + gain);
-        } else {
-            ArknightsApplication.LOGGER.info("[building] visitBuilding uid={} host={} 今日已访问/已满 10 位，不给信用点",
-                    myUid, hostUid);
-        }
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "VisitBuilding", 1);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONArray rewards = new JSONArray();
-        if (gain > 0) {
-            JSONObject rw = new JSONObject(true);
-            rw.put("id", "SOCIAL_PT");
-            rw.put("type", "SOCIAL_PT");
-            rw.put("count", gain);
-            rewards.add(rw);
-        }
-
-        JSONObject modified = new JSONObject(true);
-        if (status != null) {
-            JSONObject statusDelta = new JSONObject(true);
-            statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
-            modified.put("status", statusDelta);
-        }
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("snapshot", snapshot);
-        result.put("visitorList", new JSONArray());
-        result.put("rewards", rewards);
-        result.put("notice", 0);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] visitBuilding {} → 社交点数 +{}", friendId, gain);
-        try {
-            String nick = null, nickNum = null, avatarId = "";
-            int lv = 1;
-            JSONObject st = status;
-            if (st != null) {
-                nick = st.getString("nickName");
-                nickNum = st.getString("nickNumber");
-                lv = st.getIntValue("level");
-            }
-            long now = ArknightsApplication.getTimestamp();
-            long dayStart = dailyResetTs(now);
-            boolean repeatToday = com.hypergryph.arknights.core.dao.visitDao
-                    .visitedToday(Long.parseLong(friendId), account.getUid(), dayStart);
-            if (repeatToday) {
-                com.hypergryph.arknights.core.dao.visitDao.touchToday(
-                        Long.parseLong(friendId), account.getUid(), dayStart, now);
-            } else {
-                com.hypergryph.arknights.core.dao.visitDao.addVisit(
-                        Long.parseLong(friendId), account.getUid(), nick, nickNum, lv, avatarId, now);
-            }
-            List<Account> hosts = userDao.queryAccountByUid(Long.parseLong(friendId));
-            if (hosts.size() == 1) {
-                Account host = hosts.get(0);
-                JSONObject hostData = JSON.parseObject(host.getUser());
-                Object[] hh = meetingSlot(hostData.getJSONObject("building"));
-                if (hh != null) {
-                    JSONObject node = (JSONObject) hh[1];
-                    JSONObject leave = node.getJSONObject("messageLeave");
-                    if (leave == null) {
-                        leave = new JSONObject(true);
-                        leave.put("inUse", true);
-                        leave.put("lastShowTs", 0);
-                        leave.put("lastUpdateSpTs", now);
-                        node.put("messageLeave", leave);
+                    JSONObject fb = fu.getJSONObject("building");
+                    if (fb != null && fb.getJSONObject("roomSlots") != null) {
+                        roomSlotsOut = fb.getJSONObject("roomSlots");
                     }
-                    // 同一访客当天重复来访不再加待领点数（否则红点一直消不掉）
-                    if (repeatToday) {
+                    JSONObject frooms = fb == null ? null : fb.getJSONObject("rooms");
+                    if (frooms != null) {
+                        for (String rt : new String[]{"DORMITORY", "MEETING"}) {
+                            JSONObject b = frooms.getJSONObject(rt);
+                            if (b != null) {
+                                for (String slotKey : new ArrayList<>(b.keySet())) {
+                                    coerceIntFields(b.getJSONObject(slotKey));
+                                }
+                                roomsOut.put(rt, b);
+                            }
+                        }
+                    }
+                } else {
+                    owner.put("uid", friendId);
+                    owner.put("nickName", "");
+                    owner.put("nickNumber", "");
+                    owner.put("level", 1);
+                    owner.put("avatar", new JSONObject(true));
+                    owner.put("nameCardSkinId", "nc_rhodes_default");
+                    owner.put("nameCardSkinTmpl", 0);
+                    owner.put("secretary", null);
+                    owner.put("secretarySkinId", null);
+                    owner.put("secretarySkinSp", false);
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[building] visitBuilding snapshot 构造失败: {}", e.toString());
+            }
+            snapshot.put("owner", owner);
+            snapshot.put("chars", charsOut);
+            snapshot.put("roomSlots", roomSlotsOut);
+            snapshot.put("rooms", roomsOut);
+            snapshot.put("music", musicOut);
+
+            // 每日最多 10 位不同好友、同一好友同日只算一次（官服 30×10=300）
+            long visitNow = ArknightsApplication.getTimestamp();
+            long visitDayStart = dailyResetTs(visitNow);
+            long myUid = account.getUid();
+            long hostUid = Long.parseLong(friendId);
+            boolean alreadyVisited = com.hypergryph.arknights.core.dao.visitDao
+                    .visitedToday(hostUid, myUid, visitDayStart);
+            int visitedToday = com.hypergryph.arknights.core.dao.visitDao
+                    .distinctHostsToday(myUid, visitDayStart);
+            int gain = visitCreditGain(alreadyVisited, visitedToday);
+            if (!alreadyVisited) {
+                // 记录本次出访：好友的访客列表里出现我（无论是否给点都要记，后续统计才准）
+                String myNick = status == null ? "" : userData.getJSONObject("status").getString("nickName");
+                String myNum = status == null ? "" : userData.getJSONObject("status").getString("nickNumber");
+                com.hypergryph.arknights.core.dao.visitDao
+                        .addVisit(hostUid, myUid, myNick == null ? "" : myNick,
+                                myNum == null ? "" : myNum, 1, null, visitNow);
+            }
+            if (gain > 0 && status != null) {
+                status.put("socialPoint", status.getIntValue("socialPoint") + gain);
+            } else {
+                ArknightsApplication.LOGGER.info("[building] visitBuilding uid={} host={} 今日已访问/已满 10 位，不给信用点",
+                        myUid, hostUid);
+            }
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "VisitBuilding", 1);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONArray rewards = new JSONArray();
+            if (gain > 0) {
+                JSONObject rw = new JSONObject(true);
+                rw.put("id", "SOCIAL_PT");
+                rw.put("type", "SOCIAL_PT");
+                rw.put("count", gain);
+                rewards.add(rw);
+            }
+
+            JSONObject modified = new JSONObject(true);
+            if (status != null) {
+                JSONObject statusDelta = new JSONObject(true);
+                statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
+                modified.put("status", statusDelta);
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("snapshot", snapshot);
+            result.put("visitorList", new JSONArray());
+            result.put("rewards", rewards);
+            result.put("notice", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] visitBuilding {} → 社交点数 +{}", friendId, gain);
+            try {
+                String nick = null, nickNum = null, avatarId = "";
+                int lv = 1;
+                JSONObject st = status;
+                if (st != null) {
+                    nick = st.getString("nickName");
+                    nickNum = st.getString("nickNumber");
+                    lv = st.getIntValue("level");
+                }
+                long now = ArknightsApplication.getTimestamp();
+                long dayStart = dailyResetTs(now);
+                boolean repeatToday = com.hypergryph.arknights.core.dao.visitDao
+                        .visitedToday(Long.parseLong(friendId), account.getUid(), dayStart);
+                if (repeatToday) {
+                    com.hypergryph.arknights.core.dao.visitDao.touchToday(
+                            Long.parseLong(friendId), account.getUid(), dayStart, now);
+                } else {
+                    com.hypergryph.arknights.core.dao.visitDao.addVisit(
+                            Long.parseLong(friendId), account.getUid(), nick, nickNum, lv, avatarId, now);
+                }
+                List<Account> hosts = userDao.queryAccountByUid(Long.parseLong(friendId));
+                if (hosts.size() == 1) {
+                    Account host = hosts.get(0);
+                    JSONObject hostData = JSON.parseObject(host.getUser());
+                    Object[] hh = meetingSlot(hostData.getJSONObject("building"));
+                    if (hh != null) {
+                        JSONObject node = (JSONObject) hh[1];
+                        JSONObject leave = node.getJSONObject("messageLeave");
+                        if (leave == null) {
+                            leave = new JSONObject(true);
+                            leave.put("inUse", true);
+                            leave.put("lastShowTs", 0);
+                            leave.put("lastUpdateSpTs", now);
+                            node.put("messageLeave", leave);
+                        }
+                        // 同一访客当天重复来访不再加待领点数（否则红点一直消不掉）
+                        if (repeatToday) {
+                            userDao.setUserData(host.getUid(), hostData);
+                            ArknightsApplication.LOGGER.info("[building] 访客 {} 今天已经来过 {}，不重复计点",
+                                    account.getUid(), friendId);
+                            return result;
+                        }
+                        leave.put("lastVisitTs", now);
+                        int visitors;
+                        try {
+                            visitors = com.hypergryph.arknights.core.dao.visitDao.countUnclaimed(host.getUid());
+                        } catch (Exception e) {
+                            visitors = 1;
+                        }
+                        JSONObject sp = leave.getJSONObject("sp");
+                        if (sp == null) {
+                            sp = new JSONObject(true);
+                            sp.put("lastWeek", 0);
+                            sp.put("lastWeekSum", 0);
+                            sp.put("thisWeek", 0);
+                            sp.put("thisWeekSum", 0);
+                            leave.put("sp", sp);
+                        }
+                        sp.put("thisWeek", sp.getIntValue("thisWeek") + 30);
                         userDao.setUserData(host.getUid(), hostData);
-                        ArknightsApplication.LOGGER.info("[building] 访客 {} 今天已经来过 {}，不重复计点",
-                                account.getUid(), friendId);
-                        return result;
+                        ArknightsApplication.LOGGER.info("[building] 访客 {} 访问了 {}，对方待领点数={}（lastVisitTs={}）",
+                                account.getUid(), friendId, sp.getIntValue("thisWeek"), now);
                     }
-                    leave.put("lastVisitTs", now);
-                    int visitors;
-                    try {
-                        visitors = com.hypergryph.arknights.core.dao.visitDao.countUnclaimed(host.getUid());
-                    } catch (Exception e) {
-                        visitors = 1;
-                    }
-                    JSONObject sp = leave.getJSONObject("sp");
-                    if (sp == null) {
-                        sp = new JSONObject(true);
-                        sp.put("lastWeek", 0);
-                        sp.put("lastWeekSum", 0);
-                        sp.put("thisWeek", 0);
-                        sp.put("thisWeekSum", 0);
-                        leave.put("sp", sp);
-                    }
-                    sp.put("thisWeek", sp.getIntValue("thisWeek") + 30);
-                    userDao.setUserData(host.getUid(), hostData);
-                    ArknightsApplication.LOGGER.info("[building] 访客 {} 访问了 {}，对方待领点数={}（lastVisitTs={}）",
-                            account.getUid(), friendId, sp.getIntValue("thisWeek"), now);
                 }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[building] 记录访客失败: {}", e.toString());
             }
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[building] 记录访客失败: {}", e.toString());
+            return result;
         }
-        return result;
     }
 
     private static Object[] meetingSlot(JSONObject building) {
@@ -5007,6 +5504,21 @@ public class building {
                 }
             }
         }
+        // old5/09 第 5 项：好友赠送线索（receiveStock）同样要被 inUse 自愈覆盖，
+        // 否则一键上板后 receiveStock 里的 inUse 永远停在 0，取下/开趴都会状态错位
+        JSONArray recvStock = node.getJSONArray("receiveStock");
+        if (recvStock != null) {
+            for (int i = 0; i < recvStock.size(); i++) {
+                JSONObject c = recvStock.getJSONObject(i);
+                if (c == null) {
+                    continue;
+                }
+                int want = onBoard.contains(c.getString("id")) ? 1 : 0;
+                if (c.getIntValue("inUse") != want) {
+                    c.put("inUse", want);
+                }
+            }
+        }
     }
 
     private static JSONObject clueBuildingDelta(JSONObject building, boolean withSlots) {
@@ -5037,6 +5549,39 @@ public class building {
         return result;
     }
 
+    /** old5/09 第 5 项：会客室线索库存（ownStock 自有 / receiveStock 好友赠送）统一取用 */
+    private static JSONArray clueStockOf(JSONObject node, String key) {
+        JSONArray stock = node == null ? null : node.getJSONArray(key);
+        if (stock == null && node != null) {
+            stock = new JSONArray();
+            node.put(key, stock);
+        }
+        return stock;
+    }
+
+    /**
+     * old5/09 第 5 项：在 ownStock / receiveStock 两个库存里找线索（先自有、后好友赠送）。
+     * 返回 {@code {JSONArray stock, Integer index, JSONObject clue}}，找不到返回 null。
+     */
+    private static Object[] findClueInStocks(JSONObject node, String clueId) {
+        if (node == null || clueId == null) {
+            return null;
+        }
+        for (String key : new String[]{"ownStock", "receiveStock"}) {
+            JSONArray stock = node.getJSONArray(key);
+            if (stock == null) {
+                continue;
+            }
+            for (int i = stock.size() - 1; i >= 0; i--) {
+                JSONObject c = stock.getJSONObject(i);
+                if (c != null && clueId.equals(c.getString("id"))) {
+                    return new Object[]{stock, i, c};
+                }
+            }
+        }
+        return null;
+    }
+
     @PostMapping(value = {"/putClueToTheBoard", "/putClueToTheBoardAuto"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject putClueToTheBoard(@RequestHeader(value = "secret", required = false) String secret,
                                         @RequestBody JSONObject jsonBody,
@@ -5049,124 +5594,150 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        JSONArray ownStock = node.getJSONArray("ownStock");
-        JSONObject board = node.getJSONObject("board");
-        if (board == null) {
-            board = new JSONObject(true);
-            node.put("board", board);
-        }
-        JSONObject clue = null;
-        if (ownStock != null && clueId != null) {
-            for (int i = 0; i < ownStock.size(); i++) {
-                JSONObject c = ownStock.getJSONObject(i);
-                if (c != null && clueId.equals(c.getString("id"))) {
-                    clue = c;
-                    break;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject board = node.getJSONObject("board");
+            if (board == null) {
+                board = new JSONObject(true);
+                node.put("board", board);
+            }
+            // old5/09 第 5 项：线索库里既可能是自有线索（ownStock），也可能是好友赠送（receiveStock），
+            // 一键上板/按列表上板/单条上板都必须同时覆盖这两个库存
+            java.util.List<JSONArray> stocks = new java.util.ArrayList<>();
+            JSONArray ownStock = clueStockOf(node, "ownStock");
+            JSONArray receiveStock = clueStockOf(node, "receiveStock");
+            stocks.add(ownStock);
+            stocks.add(receiveStock);
+
+            JSONObject clue = null;
+            if (clueId != null && !clueId.isEmpty()) {
+                Object[] found = findClueInStocks(node, clueId);
+                if (found != null) {
+                    clue = (JSONObject) found[2];
                 }
             }
-        }
-        JSONArray wanted = new JSONArray();
-        for (String key : new String[]{"clues", "clueIds", "ids"}) {
-            JSONArray arr = jsonBody.getJSONArray(key);
-            if (arr != null) {
-                for (int i = 0; i < arr.size(); i++) {
-                    Object v = arr.get(i);
-                    if (v != null) {
-                        wanted.add(String.valueOf(v));
+            JSONArray wanted = new JSONArray();
+            for (String key : new String[]{"clues", "clueIds", "ids"}) {
+                JSONArray arr = jsonBody.getJSONArray(key);
+                if (arr != null) {
+                    for (int i = 0; i < arr.size(); i++) {
+                        Object v = arr.get(i);
+                        if (v != null) {
+                            wanted.add(String.valueOf(v));
+                        }
                     }
                 }
             }
-        }
-        boolean auto = (clueId == null || clueId.isEmpty()) && wanted.isEmpty();
-        if (auto && ownStock != null) {
-            int placed = 0;
-            for (int i = 0; i < ownStock.size(); i++) {
-                JSONObject c = ownStock.getJSONObject(i);
-                if (c == null || c.getIntValue("inUse") != 0) {
-                    continue;
-                }
-                String f = c.getString("type");
-                if (f == null || board.containsKey(f)) {
-                    continue;
-                }
-                c.put("inUse", 1);
-                board.put(f, c.getString("id"));
-                placed++;
-            }
-            if (placed == 0) {
-                ArknightsApplication.LOGGER.info("[building] 快捷放置：没有可放的线索（板上 {} 条）", board.size());
-                return clueResult(userData, building, true, true);
-            }
-            userDao.setUserData(account.getUid(), userData);
-            ArknightsApplication.LOGGER.info("[building] 快捷放置：一次放上 {} 条，板上共 {} 条", placed, board.size());
-            JSONObject result = clueResult(userData, building, true, true);
-            result.put("count", placed);
-            result.put("putCount", placed);
-            return result;
-        }
-        if (!wanted.isEmpty() && ownStock != null) {
-            int placed = 0;
-            for (int w = 0; w < wanted.size(); w++) {
-                String want = wanted.getString(w);
-                for (int i = 0; i < ownStock.size(); i++) {
-                    JSONObject c = ownStock.getJSONObject(i);
-                    if (c == null || c.getIntValue("inUse") != 0 || !want.equals(c.getString("id"))) {
-                        continue;
+            boolean auto = (clueId == null || clueId.isEmpty()) && wanted.isEmpty();
+            if (auto) {
+                int placed = 0;
+                for (JSONArray stock : stocks) {
+                    for (int i = 0; i < stock.size(); i++) {
+                        JSONObject c = stock.getJSONObject(i);
+                        if (c == null || c.getIntValue("inUse") != 0) {
+                            continue;
+                        }
+                        String f = c.getString("type");
+                        if (f == null || board.containsKey(f)) {
+                            continue;
+                        }
+                        c.put("inUse", 1);
+                        board.put(f, c.getString("id"));
+                        placed++;
                     }
-                    String f = c.getString("type");
-                    if (f == null || board.containsKey(f)) {
+                }
+                if (placed == 0) {
+                    ArknightsApplication.LOGGER.info("[building] 快捷放置：没有可放的线索（板上 {} 条）", board.size());
+                    return clueResult(userData, building, true, true);
+                }
+                userDao.setUserData(account.getUid(), userData);
+                ArknightsApplication.LOGGER.info("[building] 快捷放置：一次放上 {} 条，板上共 {} 条", placed, board.size());
+                JSONObject result = clueResult(userData, building, true, true);
+                result.put("count", placed);
+                result.put("putCount", placed);
+                return result;
+            }
+            if (!wanted.isEmpty()) {
+                int placed = 0;
+                for (int w = 0; w < wanted.size(); w++) {
+                    String want = wanted.getString(w);
+                    boolean done = false;
+                    for (JSONArray stock : stocks) {
+                        if (done) {
+                            break;
+                        }
+                        for (int i = 0; i < stock.size(); i++) {
+                            JSONObject c = stock.getJSONObject(i);
+                            if (c == null || c.getIntValue("inUse") != 0 || !want.equals(c.getString("id"))) {
+                                continue;
+                            }
+                            String f = c.getString("type");
+                            if (f == null || board.containsKey(f)) {
+                                done = true;      // 板上已有该阵营，这条跳过
+                                break;
+                            }
+                            c.put("inUse", 1);
+                            board.put(f, want);
+                            placed++;
+                            done = true;
+                            break;
+                        }
+                    }
+                }
+                userDao.setUserData(account.getUid(), userData);
+                JSONObject result = clueResult(userData, building, true, true);
+                result.put("count", placed);
+                result.put("putCount", placed);
+                ArknightsApplication.LOGGER.info("[building] 快捷放置（按客户端列表）：请求 {} 条，放上 {} 条", wanted.size(), placed);
+                return result;
+            }
+            if (clue == null) {
+                for (JSONArray stock : stocks) {
+                    if (clue != null) {
                         break;
                     }
-                    c.put("inUse", 1);
-                    board.put(f, want);
-                    placed++;
-                    break;
+                    for (int i = 0; i < stock.size(); i++) {
+                        JSONObject c = stock.getJSONObject(i);
+                        if (c != null && c.getIntValue("inUse") == 0 && !board.containsKey(c.getString("type"))) {
+                            clue = c;
+                            break;
+                        }
+                    }
                 }
             }
+            if (clue == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有可放置的线索（板上缺的阵营库存里没有）");
+                return bad;
+            }
+            String type = clue.getString("type");
+            if (board.containsKey(type)) {
+                bad.put("result", 1);
+                bad.put("error", "板子上已经有 " + type + " 线索");
+                return bad;
+            }
+            // 官服语义：线索放在板上时**仍留在原库存**（ownStock 或 receiveStock），只是 inUse 变成 1
+            clue.put("inUse", 1);
+            board.put(type, clue.getString("id"));
             userDao.setUserData(account.getUid(), userData);
-            JSONObject result = clueResult(userData, building, true, true);
-            result.put("count", placed);
-            result.put("putCount", placed);
-            ArknightsApplication.LOGGER.info("[building] 快捷放置（按客户端列表）：请求 {} 条，放上 {} 条", wanted.size(), placed);
-            return result;
+            ArknightsApplication.LOGGER.info("[building] 线索上板 {} → {}（板上 {} 条，inUse=1）",
+                    clue.getString("id"), type, board.size());
+            return clueResult(userData, building, true, true);
         }
-        if (clue == null && ownStock != null) {
-            for (int i = 0; i < ownStock.size(); i++) {
-                JSONObject c = ownStock.getJSONObject(i);
-                if (c != null && c.getIntValue("inUse") == 0 && !board.containsKey(c.getString("type"))) {
-                    clue = c;
-                    break;
-                }
-            }
-        }
-        if (clue == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有可放置的线索（板上缺的阵营库存里没有）");
-            return bad;
-        }
-        String type = clue.getString("type");
-        if (board.containsKey(type)) {
-            bad.put("result", 1);
-            bad.put("error", "板子上已经有 " + type + " 线索");
-            return bad;
-        }
-        // 官服语义：线索放在板上时**仍留在 ownStock**，只是 inUse 变成 1
-        clue.put("inUse", 1);
-        board.put(type, clue.getString("id"));
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] 线索上板 {} → {}（板上 {} 条，inUse=1）",
-                clue.getString("id"), type, board.size());
-        return clueResult(userData, building, true, true);
     }
 
     @PostMapping(value = {"/takeClueFromBoard"}, produces = {"application/json;charset=UTF-8"})
@@ -5181,54 +5752,55 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        JSONObject board = node.getJSONObject("board");
-        if (board == null || !board.containsKey(type)) {
-            bad.put("result", 1);
-            bad.put("error", "板子上没有" + type + " 线索");
-            return bad;
-        }
-        String clueId = board.getString(type);
-        board.remove(type);
-        JSONArray ownStock = node.getJSONArray("ownStock");
-        if (ownStock == null) {
-            ownStock = new JSONArray();
-            node.put("ownStock", ownStock);
-        }
-        // 线索本来就在 ownStock 里，拿下板子只需把 inUse 改回 0
-        boolean found = false;
-        for (int i = 0; i < ownStock.size(); i++) {
-            JSONObject c = ownStock.getJSONObject(i);
-            if (c != null && clueId.equals(c.getString("id"))) {
-                c.put("inUse", 0);
-                found = true;
-                break;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
             }
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject board = node.getJSONObject("board");
+            if (board == null || !board.containsKey(type)) {
+                bad.put("result", 1);
+                bad.put("error", "板子上没有" + type + " 线索");
+                return bad;
+            }
+            String clueId = board.getString(type);
+            board.remove(type);
+            // old5/09 第 5 项：先在自己/好友赠送两个库存里把该线索 inUse 置 0 —— 线索**本来就在**库存里，
+            // 不要因为只查了 ownStock 就重复复制一份到 ownStock（会造成线索数量虚增）
+            Object[] found = findClueInStocks(node, clueId);
+            if (found != null) {
+                JSONObject c = (JSONObject) found[2];
+                c.put("inUse", 0);
+            } else {
+                // 极端情况下（历史脏数据）两个库存都没有这条线索，才补一条回 ownStock
+                JSONArray fallbackStock = clueStockOf(node, "ownStock");
+                JSONObject clue = new JSONObject(true);
+                clue.put("id", clueId);
+                clue.put("type", type);
+                clue.put("inUse", 0);
+                clue.put("ts", ArknightsApplication.getTimestamp());
+                fallbackStock.add(clue);
+            }
+            userDao.setUserData(account.getUid(), userData);
+            JSONObject result = clueResult(userData, building, false, false);
+            // 官服抓包（007_45）：必须用 deleted 告诉客户端板上这个阵营的线索被移除了，
+            // 否则客户端深合并后还会一直显示。
+            JSONArray removed = new JSONArray();
+            removed.add(type);
+            addDeletedBoard(result, (String) hit[0], removed);
+            return result;
         }
-        if (!found) {
-            JSONObject clue = new JSONObject(true);
-            clue.put("id", clueId);
-            clue.put("type", type);
-            clue.put("inUse", 0);
-            ownStock.add(clue);
-        }
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject result = clueResult(userData, building, false, false);
-        // 官服抓包（007_45）：必须用 deleted 告诉客户端板上这个阵营的线索被移除了，
-        // 否则客户端深合并后还会一直显示。
-        JSONArray removed = new JSONArray();
-        removed.add(type);
-        addDeletedBoard(result, (String) hit[0], removed);
-        return result;
     }
 
     @PostMapping(value = {"/sendClue", "/sendClueAuto"}, produces = {"application/json;charset=UTF-8"})
@@ -5244,92 +5816,99 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        // 正在线索板上使用的线索不能寄出
-        if (clueOnBoard(node, clueId)) {
-            bad.put("result", 1);
-            bad.put("error", "该线索正在线索板上使用，不能寄出: " + clueId);
-            return bad;
-        }
-        JSONArray ownStock = node.getJSONArray("ownStock");
-        boolean removed = false;
-        if (ownStock != null && clueId != null) {
-            for (int i = 0; i < ownStock.size(); i++) {
-                JSONObject c = ownStock.getJSONObject(i);
-                if (c != null && clueId.equals(c.getString("id"))) {
-                    ownStock.remove(i);
-                    removed = true;
-                    break;
-                }
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
             }
-        }
-        if (!removed) {
-            bad.put("result", 1);
-            bad.put("error", "线索不在库存: " + clueId);
-            return bad;
-        }
-        JSONObject socialReward = node.getJSONObject("socialReward");
-        if (socialReward == null) {
-            socialReward = new JSONObject(true);
-            socialReward.put("daily", 0);
-            socialReward.put("search", 0);
-            node.put("socialReward", socialReward);
-        }
-        socialReward.put("search", socialReward.getIntValue("search") + 20);
-        // 真正投递到好友会客室的 receiveStock（原来只扣自己库存，好友永远收不到）
-        try {
-            List<Account> friendAccounts = userDao.queryAccountByUid(Long.parseLong(friendId));
-            if (!friendAccounts.isEmpty()) {
-                Account friend = friendAccounts.get(0);
-                JSONObject friendData = JSON.parseObject(friend.getUser());
-                Object[] fhit = meetingSlot(friendData.getJSONObject("building"));
-                if (fhit != null) {
-                    JSONObject fnode = (JSONObject) fhit[1];
-                    JSONArray recv = fnode.getJSONArray("receiveStock");
-                    if (recv == null) {
-                        recv = new JSONArray();
-                        fnode.put("receiveStock", recv);
+            JSONObject node = (JSONObject) hit[1];
+            // 正在线索板上使用的线索不能寄出
+            if (clueOnBoard(node, clueId)) {
+                bad.put("result", 1);
+                bad.put("error", "该线索正在线索板上使用，不能寄出: " + clueId);
+                return bad;
+            }
+            JSONArray ownStock = node.getJSONArray("ownStock");
+            boolean removed = false;
+            if (ownStock != null && clueId != null) {
+                for (int i = 0; i < ownStock.size(); i++) {
+                    JSONObject c = ownStock.getJSONObject(i);
+                    if (c != null && clueId.equals(c.getString("id"))) {
+                        ownStock.remove(i);
+                        removed = true;
+                        break;
                     }
-                    JSONObject item = new JSONObject(true);
-                    item.put("id", clueId);
-                    item.put("uid", account.getUid());
-                    JSONObject status = userData.getJSONObject("status");
-                    item.put("nickName", status == null ? "" : status.getString("nickName"));
-                    item.put("nickNumber", status == null ? "" : status.getString("nickNumber"));
-                    item.put("ts", ArknightsApplication.getTimestamp());
-                    recv.add(item);
-                    userDao.setUserData(friend.getUid(), friendData);
-                    ArknightsApplication.LOGGER.info("[building] sendClue 已投递 {} → 好友 {}",
-                            clueId, friendId);
-                } else {
-                    ArknightsApplication.LOGGER.warn("[building] sendClue 好友 {} 没有会客室，投递跳过", friendId);
                 }
             }
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[building] sendClue 投递失败: {}", e.toString());
+            if (!removed) {
+                bad.put("result", 1);
+                bad.put("error", "线索不在库存: " + clueId);
+                return bad;
+            }
+            JSONObject socialReward = node.getJSONObject("socialReward");
+            if (socialReward == null) {
+                socialReward = new JSONObject(true);
+                socialReward.put("daily", 0);
+                socialReward.put("search", 0);
+                node.put("socialReward", socialReward);
+            }
+            socialReward.put("search", socialReward.getIntValue("search") + 20);
+            // 真正投递到好友会客室的 receiveStock（原来只扣自己库存，好友永远收不到）
+            try {
+                List<Account> friendAccounts = userDao.queryAccountByUid(Long.parseLong(friendId));
+                if (!friendAccounts.isEmpty()) {
+                    Account friend = friendAccounts.get(0);
+                    JSONObject friendData = JSON.parseObject(friend.getUser());
+                    Object[] fhit = meetingSlot(friendData.getJSONObject("building"));
+                    if (fhit != null) {
+                        JSONObject fnode = (JSONObject) fhit[1];
+                        JSONArray recv = fnode.getJSONArray("receiveStock");
+                        if (recv == null) {
+                            recv = new JSONArray();
+                            fnode.put("receiveStock", recv);
+                        }
+                        JSONObject item = new JSONObject(true);
+                        item.put("id", clueId);
+                        item.put("uid", account.getUid());
+                        JSONObject status = userData.getJSONObject("status");
+                        item.put("nickName", status == null ? "" : status.getString("nickName"));
+                        item.put("nickNumber", status == null ? "" : status.getString("nickNumber"));
+                        item.put("ts", ArknightsApplication.getTimestamp());
+                        recv.add(item);
+                        userDao.setUserData(friend.getUid(), friendData);
+                        ArknightsApplication.LOGGER.info("[building] sendClue 已投递 {} → 好友 {}",
+                                clueId, friendId);
+                    } else {
+                        ArknightsApplication.LOGGER.warn("[building] sendClue 好友 {} 没有会客室，投递跳过", friendId);
+                    }
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[building] sendClue 投递失败: {}", e.toString());
+            }
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SendClue", 1);
+            JSONObject result = clueResult(userData, building, true, true);
+            JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            if (userData.getJSONObject("status") != null) {
+                modified.put("status", userData.getJSONObject("status"));
+            }
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端（必须在落库之前）
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .syncAndPutDelta(userData, modified, missionSnap);
+            userDao.setUserData(account.getUid(), userData);
+            return result;
         }
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SendClue", 1);
-        JSONObject result = clueResult(userData, building, true, true);
-        JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
-        if (userData.getJSONObject("status") != null) {
-            modified.put("status", userData.getJSONObject("status"));
-        }
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端（必须在落库之前）
-        com.hypergryph.arknights.core.function.MissionHelper
-                .syncAndPutDelta(userData, modified, missionSnap);
-        userDao.setUserData(account.getUid(), userData);
-        return result;
     }
 
     @PostMapping(value = {"/receiveClueToStock"}, produces = {"application/json;charset=UTF-8"})
@@ -5344,42 +5923,49 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        JSONArray receiveStock = node.getJSONArray("receiveStock");
-        JSONArray ownStock = node.getJSONArray("ownStock");
-        if (ownStock == null) {
-            ownStock = new JSONArray();
-            node.put("ownStock", ownStock);
-        }
-        if (receiveStock != null && clues != null) {
-            for (int i = 0; i < clues.size(); i++) {
-                String id = clues.getString(i);
-                for (int k = 0; k < receiveStock.size(); k++) {
-                    JSONObject c = receiveStock.getJSONObject(k);
-                    if (c != null && id != null && id.equals(c.getString("id"))) {
-                        receiveStock.remove(k);
-                        ownStock.add(c);
-                        break;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONArray receiveStock = node.getJSONArray("receiveStock");
+            JSONArray ownStock = node.getJSONArray("ownStock");
+            if (ownStock == null) {
+                ownStock = new JSONArray();
+                node.put("ownStock", ownStock);
+            }
+            if (receiveStock != null && clues != null) {
+                for (int i = 0; i < clues.size(); i++) {
+                    String id = clues.getString(i);
+                    for (int k = 0; k < receiveStock.size(); k++) {
+                        JSONObject c = receiveStock.getJSONObject(k);
+                        if (c != null && id != null && id.equals(c.getString("id"))) {
+                            receiveStock.remove(k);
+                            ownStock.add(c);
+                            break;
+                        }
                     }
                 }
             }
+            userDao.setUserData(account.getUid(), userData);
+            JSONObject result = clueResult(userData, building, true, true);
+            JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            if (userData.getJSONObject("status") != null) {
+                modified.put("status", userData.getJSONObject("status"));
+            }
+            return result;
         }
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject result = clueResult(userData, building, true, true);
-        JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
-        if (userData.getJSONObject("status") != null) {
-            modified.put("status", userData.getJSONObject("status"));
-        }
-        return result;
     }
 
     @PostMapping(value = {"/getDailyClue"}, produces = {"application/json;charset=UTF-8"})
@@ -5392,38 +5978,45 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONArray ownStock = node.getJSONArray("ownStock");
+            if (ownStock == null) {
+                ownStock = new JSONArray();
+                node.put("ownStock", ownStock);
+            }
+            // 手动领取每日线索：把 dailyReward 里待领的那条移进库存
+            Object pendingRaw = node.get("dailyReward");
+            JSONObject pending = pendingRaw instanceof JSONObject ? (JSONObject) pendingRaw : null;
+            if (pending == null || pending.isEmpty()) {
+                JSONObject no = new JSONObject(true);
+                no.put("result", 1);
+                no.put("error", "今日会客室线索还没产出或已领取");
+                return no;
+            }
+            ownStock.add(pending);
+            node.put("dailyReward", null);
+            long now = ArknightsApplication.getTimestamp();
+            node.put("clueProduceTs", dailyResetTs(now));
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] 领取每日线索 {} {} -> ownStock {}",
+                    pending.getString("type"), pending.getString("id"), ownStock.size());
+            return clueResult(userData, building, true, true);
         }
-        JSONObject node = (JSONObject) hit[1];
-        JSONArray ownStock = node.getJSONArray("ownStock");
-        if (ownStock == null) {
-            ownStock = new JSONArray();
-            node.put("ownStock", ownStock);
-        }
-        // 手动领取每日线索：把 dailyReward 里待领的那条移进库存
-        Object pendingRaw = node.get("dailyReward");
-        JSONObject pending = pendingRaw instanceof JSONObject ? (JSONObject) pendingRaw : null;
-        if (pending == null || pending.isEmpty()) {
-            JSONObject no = new JSONObject(true);
-            no.put("result", 1);
-            no.put("error", "今日会客室线索还没产出或已领取");
-            return no;
-        }
-        ownStock.add(pending);
-        node.put("dailyReward", null);
-        long now = ArknightsApplication.getTimestamp();
-        node.put("clueProduceTs", dailyResetTs(now));
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] 领取每日线索 {} {} -> ownStock {}",
-                pending.getString("type"), pending.getString("id"), ownStock.size());
-        return clueResult(userData, building, true, true);
     }
 
     @PostMapping(value = {"/getMeetingroomReward"}, produces = {"application/json;charset=UTF-8"})
@@ -5436,50 +6029,57 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONArray types = jsonBody.getJSONArray("type");
+            if (types == null && jsonBody.containsKey("type")) {
+                types = new JSONArray();
+                types.add(jsonBody.getIntValue("type"));
+            }
+            int n = types == null || types.isEmpty() ? 1 : types.size();
+            JSONObject status = userData.getJSONObject("status");
+            int gain = 20 * n;
+            if (status != null) {
+                status.put("socialPoint", status.getIntValue("socialPoint") + gain);
+            }
+            JSONObject socialReward = node.getJSONObject("socialReward");
+            if (socialReward != null) {
+                socialReward.put("search", 0);
+                socialReward.put("daily", 0);
+            }
+            JSONArray arr = new JSONArray();
+            for (int i = 0; i < n; i++) {
+                JSONObject rw = new JSONObject(true);
+                rw.put("id", "SOCIAL_PT");
+                rw.put("type", "SOCIAL_PT");
+                rw.put("count", 20);
+                arr.add(rw);
+            }
+            userDao.setUserData(account.getUid(), userData);
+            JSONObject result = clueResult(userData, building, true, true);
+            JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            if (status != null) {
+                JSONObject statusDelta = new JSONObject(true);
+                statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
+                modified.put("status", statusDelta);
+            }
+            result.put("rewards", arr);
+            return result;
         }
-        JSONObject node = (JSONObject) hit[1];
-        JSONArray types = jsonBody.getJSONArray("type");
-        if (types == null && jsonBody.containsKey("type")) {
-            types = new JSONArray();
-            types.add(jsonBody.getIntValue("type"));
-        }
-        int n = types == null || types.isEmpty() ? 1 : types.size();
-        JSONObject status = userData.getJSONObject("status");
-        int gain = 20 * n;
-        if (status != null) {
-            status.put("socialPoint", status.getIntValue("socialPoint") + gain);
-        }
-        JSONObject socialReward = node.getJSONObject("socialReward");
-        if (socialReward != null) {
-            socialReward.put("search", 0);
-            socialReward.put("daily", 0);
-        }
-        JSONArray arr = new JSONArray();
-        for (int i = 0; i < n; i++) {
-            JSONObject rw = new JSONObject(true);
-            rw.put("id", "SOCIAL_PT");
-            rw.put("type", "SOCIAL_PT");
-            rw.put("count", 20);
-            arr.add(rw);
-        }
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject result = clueResult(userData, building, true, true);
-        JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
-        if (status != null) {
-            JSONObject statusDelta = new JSONObject(true);
-            statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
-            modified.put("status", statusDelta);
-        }
-        result.put("rewards", arr);
-        return result;
     }
 
     @PostMapping(value = {"/confirmMessageBoardReward"}, produces = {"application/json;charset=UTF-8"})
@@ -5492,61 +6092,68 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject status = userData.getJSONObject("status");
-        // 留言板奖励：按「已来访但还没领过奖励」的访客数 ×30 社交点数（不是线索板）
-        int visitors;
-        try {
-            visitors = com.hypergryph.arknights.core.dao.visitDao.countUnclaimed(account.getUid());
-        } catch (Exception e) {
-            visitors = messageBoardVisitors(userData);
-        }
-        int gain = 30 * Math.max(1, visitors);
-        if (status != null) {
-            status.put("socialPoint", status.getIntValue("socialPoint") + gain);
-        }
-        try {
-            com.hypergryph.arknights.core.dao.visitDao.markClaimed(account.getUid());
-        } catch (Exception ignored) {
-        }
-        Object[] hit = meetingSlot(building);
-        if (hit != null) {
-            JSONObject node = (JSONObject) hit[1];
-            JSONObject leave = node.getJSONObject("messageLeave");
-            if (leave != null) {
-                JSONObject sp = leave.getJSONObject("sp");
-                if (sp == null) {
-                    sp = new JSONObject(true);
-                    sp.put("lastWeek", 0);
-                    sp.put("lastWeekSum", 0);
-                    sp.put("thisWeek", 0);
-                    sp.put("thisWeekSum", 0);
-                    leave.put("sp", sp);
-                }
-                sp.put("thisWeek", 0);
-                sp.put("lastWeek", 0);
-                sp.put("thisWeekSum", sp.getIntValue("thisWeekSum") + gain);
-                ((JSONObject) hit[1]).put("received", 1);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject status = userData.getJSONObject("status");
+            // 留言板奖励：按「已来访但还没领过奖励」的访客数 ×30 社交点数（不是线索板）
+            int visitors;
+            try {
+                visitors = com.hypergryph.arknights.core.dao.visitDao.countUnclaimed(account.getUid());
+            } catch (Exception e) {
+                visitors = messageBoardVisitors(userData);
             }
+            int gain = 30 * Math.max(1, visitors);
+            if (status != null) {
+                status.put("socialPoint", status.getIntValue("socialPoint") + gain);
+            }
+            try {
+                com.hypergryph.arknights.core.dao.visitDao.markClaimed(account.getUid());
+            } catch (Exception ignored) {
+            }
+            Object[] hit = meetingSlot(building);
+            if (hit != null) {
+                JSONObject node = (JSONObject) hit[1];
+                JSONObject leave = node.getJSONObject("messageLeave");
+                if (leave != null) {
+                    JSONObject sp = leave.getJSONObject("sp");
+                    if (sp == null) {
+                        sp = new JSONObject(true);
+                        sp.put("lastWeek", 0);
+                        sp.put("lastWeekSum", 0);
+                        sp.put("thisWeek", 0);
+                        sp.put("thisWeekSum", 0);
+                        leave.put("sp", sp);
+                    }
+                    sp.put("thisWeek", 0);
+                    sp.put("lastWeek", 0);
+                    sp.put("thisWeekSum", sp.getIntValue("thisWeekSum") + gain);
+                    ((JSONObject) hit[1]).put("received", 1);
+                }
+            }
+            userDao.setUserData(account.getUid(), userData);
+            JSONArray reward = new JSONArray();
+            JSONObject rw = new JSONObject(true);
+            rw.put("type", "SOCIAL_PT");
+            rw.put("id", "SOCIAL_PT");
+            rw.put("count", gain);
+            reward.add(rw);
+            JSONObject result = clueResult(userData, building, true, true);
+            JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            if (status != null) {
+                JSONObject statusDelta = new JSONObject(true);
+                statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
+                modified.put("status", statusDelta);
+            }
+            result.put("reward", reward);
+            ArknightsApplication.LOGGER.info("[building] 留言板奖励领取：访客 {} 人 → 社交点数 +{}", visitors, gain);
+            return result;
         }
-        userDao.setUserData(account.getUid(), userData);
-        JSONArray reward = new JSONArray();
-        JSONObject rw = new JSONObject(true);
-        rw.put("type", "SOCIAL_PT");
-        rw.put("id", "SOCIAL_PT");
-        rw.put("count", gain);
-        reward.add(rw);
-        JSONObject result = clueResult(userData, building, true, true);
-        JSONObject modified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
-        if (status != null) {
-            JSONObject statusDelta = new JSONObject(true);
-            statusDelta.put("socialPoint", status.getIntValue("socialPoint"));
-            modified.put("status", statusDelta);
-        }
-        result.put("reward", reward);
-        ArknightsApplication.LOGGER.info("[building] 留言板奖励领取：访客 {} 人 → 社交点数 +{}", visitors, gain);
-        return result;
     }
 
     private static int messageBoardVisitors(JSONObject userData) {
@@ -5579,30 +6186,37 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = meetingSlot(building);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有会客室");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        for (String key : new String[]{"ownStock", "receiveStock"}) {
-            JSONArray stock = node.getJSONArray(key);
-            if (stock == null) {
-                continue;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = meetingSlot(building);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有会客室");
+                return bad;
             }
-            for (int i = stock.size() - 1; i >= 0; i--) {
-                JSONObject c = stock.getJSONObject(i);
-                if (c != null && clueId != null && clueId.equals(c.getString("id"))) {
-                    stock.remove(i);
+            JSONObject node = (JSONObject) hit[1];
+            for (String key : new String[]{"ownStock", "receiveStock"}) {
+                JSONArray stock = node.getJSONArray(key);
+                if (stock == null) {
+                    continue;
+                }
+                for (int i = stock.size() - 1; i >= 0; i--) {
+                    JSONObject c = stock.getJSONObject(i);
+                    if (c != null && clueId != null && clueId.equals(c.getString("id"))) {
+                        stock.remove(i);
+                    }
                 }
             }
+            userDao.setUserData(account.getUid(), userData);
+            return clueResult(userData, building, true, true);
         }
-        userDao.setUserData(account.getUid(), userData);
-        return clueResult(userData, building, true, true);
     }
 
     private static JSONObject buildingForDelta(JSONObject building) {
@@ -5647,211 +6261,217 @@ public class building {
             return result;
         }
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject roomSlots = building.getJSONObject("roomSlots");
-        JSONObject rooms = building.getJSONObject("rooms");
-        if (rooms == null) {
-            rooms = new JSONObject(true);
-            building.put("rooms", rooms);
-        }
-
-        loadLayout();
-
-        JSONObject slotDef = LAYOUT_SLOTS.getJSONObject(roomSlotId);
-        if (slotDef == null) {
-            result.put("result", 1);
-            result.put("error", "unknown roomSlotId: " + roomSlotId);
-            return result;
-        }
-        JSONObject slot = roomSlots.getJSONObject(roomSlotId);
-        if (slot == null) {
-            result.put("result", 1);
-            result.put("error", "roomSlot not cleaned yet: " + roomSlotId);
-            return result;
-        }
-        if (slot.getIntValue("state") != 0) {
-            result.put("result", 1);
-            result.put("error", "roomSlot is not empty: " + roomSlotId);
-            return result;
-        }
-
-        JSONObject roomDef = ROOMS_TABLE.getJSONObject(roomId);
-        if (roomDef == null) {
-            result.put("result", 1);
-            result.put("error", "unknown roomId: " + roomId);
-            return result;
-        }
-        String slotCategory = slotDef.getString("category");
-        String roomCategory = roomDef.getString("category");
-        if (slotCategory == null || !slotCategory.equals(roomCategory)) {
-            result.put("result", 1);
-            result.put("error", "roomId " + roomId + "(" + roomCategory + ") 不能建在 " + slotCategory + " ?");
-            return result;
-        }
-
-        boolean lenient = true;
-        try {
-            lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
-        } catch (Exception ignored) {
-        }
-
-        int maxCount = roomDef.getIntValue("maxCount");
-        int existing = roomCountOfType(rooms, roomId);
-        if (maxCount >= 0 && existing >= maxCount) {
-            result.put("result", 1);
-            result.put("error", "room count limit reached: " + roomId + " max=" + maxCount);
-            return result;
-        }
-
-        JSONArray phases = roomDef.getJSONArray("phases");
-        JSONObject phase0 = (phases == null || phases.isEmpty()) ? null : phases.getJSONObject(0);
-        if (phase0 == null) {
-            result.put("result", 1);
-            result.put("error", "room has no phases: " + roomId);
-            return result;
-        }
-
-        String unlockCondId = phase0.getString("unlockCondId");
-        JSONObject condDef = (unlockCondId == null) ? null : ROOM_UNLOCK_CONDS.getJSONObject(unlockCondId);
-        String condFail = null;
-        if (condDef != null) {
-            JSONObject byNum = condDef.getJSONObject("number");
-            JSONObject cond = byNum == null ? null : byNum.getJSONObject(String.valueOf(existing + 1));
-            if (cond != null && cond.getIntValue("count") > 0) {
-                String needType = cond.getString("type");
-                int needLevel = cond.getIntValue("level");
-                int needCount = cond.getIntValue("count");
-                int have = countRoomAtLeastLevel(roomSlots, rooms, needType, needLevel);
-                if (have < needCount) {
-                    condFail = "??" + needCount + " ?" + needType + " 等级>=" + needLevel + "，当前" + have;
-                }
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject roomSlots = building.getJSONObject("roomSlots");
+            JSONObject rooms = building.getJSONObject("rooms");
+            if (rooms == null) {
+                rooms = new JSONObject(true);
+                building.put("rooms", rooms);
             }
-        }
-        if (condFail != null) {
-            if (!lenient) {
+
+            loadLayout();
+
+            JSONObject slotDef = LAYOUT_SLOTS.getJSONObject(roomSlotId);
+            if (slotDef == null) {
                 result.put("result", 1);
-                result.put("error", condFail);
+                result.put("error", "unknown roomSlotId: " + roomSlotId);
                 return result;
             }
-            ArknightsApplication.LOGGER.warn("[buildRoom] 解锁条件不足但 debug 放行: {}", condFail);
-        }
+            JSONObject slot = roomSlots.getJSONObject(roomSlotId);
+            if (slot == null) {
+                result.put("result", 1);
+                result.put("error", "roomSlot not cleaned yet: " + roomSlotId);
+                return result;
+            }
+            if (slot.getIntValue("state") != 0) {
+                result.put("result", 1);
+                result.put("error", "roomSlot is not empty: " + roomSlotId);
+                return result;
+            }
 
-        JSONObject buildCost = phase0.getJSONObject("buildCost");
-        JSONArray costItems = new JSONArray();
-        int costLabor = 0;
-        if (buildCost != null) {
-            JSONArray items = buildCost.getJSONArray("items");
-            if (items != null) {
-                for (int i = 0; i < items.size(); i++) {
-                    costItems.add(items.getJSONObject(i));
+            JSONObject roomDef = ROOMS_TABLE.getJSONObject(roomId);
+            if (roomDef == null) {
+                result.put("result", 1);
+                result.put("error", "unknown roomId: " + roomId);
+                return result;
+            }
+            String slotCategory = slotDef.getString("category");
+            String roomCategory = roomDef.getString("category");
+            if (slotCategory == null || !slotCategory.equals(roomCategory)) {
+                result.put("result", 1);
+                result.put("error", "roomId " + roomId + "(" + roomCategory + ") 不能建在 " + slotCategory + " ?");
+                return result;
+            }
+
+            boolean lenient = true;
+            try {
+                lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
+            } catch (Exception ignored) {
+            }
+
+            int maxCount = roomDef.getIntValue("maxCount");
+            int existing = roomCountOfType(rooms, roomId);
+            if (maxCount >= 0 && existing >= maxCount) {
+                result.put("result", 1);
+                result.put("error", "room count limit reached: " + roomId + " max=" + maxCount);
+                return result;
+            }
+
+            JSONArray phases = roomDef.getJSONArray("phases");
+            JSONObject phase0 = (phases == null || phases.isEmpty()) ? null : phases.getJSONObject(0);
+            if (phase0 == null) {
+                result.put("result", 1);
+                result.put("error", "room has no phases: " + roomId);
+                return result;
+            }
+
+            String unlockCondId = phase0.getString("unlockCondId");
+            JSONObject condDef = (unlockCondId == null) ? null : ROOM_UNLOCK_CONDS.getJSONObject(unlockCondId);
+            String condFail = null;
+            if (condDef != null) {
+                JSONObject byNum = condDef.getJSONObject("number");
+                JSONObject cond = byNum == null ? null : byNum.getJSONObject(String.valueOf(existing + 1));
+                if (cond != null && cond.getIntValue("count") > 0) {
+                    String needType = cond.getString("type");
+                    int needLevel = cond.getIntValue("level");
+                    int needCount = cond.getIntValue("count");
+                    int have = countRoomAtLeastLevel(roomSlots, rooms, needType, needLevel);
+                    if (have < needCount) {
+                        condFail = "??" + needCount + " ?" + needType + " 等级>=" + needLevel + "，当前" + have;
+                    }
                 }
             }
-            costLabor = buildCost.getIntValue("labor");
-        }
-
-        JSONObject inventory = userData.getJSONObject("inventory");
-        if (inventory == null) {
-            inventory = new JSONObject(true);
-            userData.put("inventory", inventory);
-        }
-        for (int i = 0; i < costItems.size(); i++) {
-            JSONObject it = costItems.getJSONObject(i);
-            if (inventory.getIntValue(it.getString("id")) < it.getIntValue("count")) {
+            if (condFail != null) {
                 if (!lenient) {
                     result.put("result", 1);
-                    result.put("error", "not enough material: " + it.getString("id"));
+                    result.put("error", condFail);
                     return result;
                 }
-                ArknightsApplication.LOGGER.warn("[buildRoom] 材料不足但 debug 放行: {}", it);
+                ArknightsApplication.LOGGER.warn("[buildRoom] 解锁条件不足但 debug 放行: {}", condFail);
             }
-        }
 
-        long now = ArknightsApplication.getTimestamp();
-        JSONObject laborDelta = null;
-        if (costLabor > 0) {
-            JSONObject labor = building.getJSONObject("status").getJSONObject("labor");
-            int have = labor.getIntValue("value");
-            if (have < costLabor) {
-                if (!lenient) {
-                    result.put("result", 1);
-                    result.put("error", "not enough drone");
-                    return result;
+            JSONObject buildCost = phase0.getJSONObject("buildCost");
+            JSONArray costItems = new JSONArray();
+            int costLabor = 0;
+            if (buildCost != null) {
+                JSONArray items = buildCost.getJSONArray("items");
+                if (items != null) {
+                    for (int i = 0; i < items.size(); i++) {
+                        costItems.add(items.getJSONObject(i));
+                    }
                 }
-                ArknightsApplication.LOGGER.warn("[buildRoom] 无人机不足但 debug 放行: need={} have={}", costLabor, have);
+                costLabor = buildCost.getIntValue("labor");
             }
-            int left = Math.max(0, have - costLabor);
-            labor.put("value", left);
-            laborDelta = new JSONObject(true);
-            laborDelta.put("value", left);
+
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
+            }
+            for (int i = 0; i < costItems.size(); i++) {
+                JSONObject it = costItems.getJSONObject(i);
+                if (inventory.getIntValue(it.getString("id")) < it.getIntValue("count")) {
+                    if (!lenient) {
+                        result.put("result", 1);
+                        result.put("error", "not enough material: " + it.getString("id"));
+                        return result;
+                    }
+                    ArknightsApplication.LOGGER.warn("[buildRoom] 材料不足但 debug 放行: {}", it);
+                }
+            }
+
+            long now = ArknightsApplication.getTimestamp();
+            JSONObject laborDelta = null;
+            if (costLabor > 0) {
+                JSONObject labor = building.getJSONObject("status").getJSONObject("labor");
+                int have = labor.getIntValue("value");
+                if (have < costLabor) {
+                    if (!lenient) {
+                        result.put("result", 1);
+                        result.put("error", "not enough drone");
+                        return result;
+                    }
+                    ArknightsApplication.LOGGER.warn("[buildRoom] 无人机不足但 debug 放行: need={} have={}", costLabor, have);
+                }
+                int left = Math.max(0, have - costLabor);
+                labor.put("value", left);
+                laborDelta = new JSONObject(true);
+                laborDelta.put("value", left);
+            }
+
+            JSONObject inventoryDelta = new JSONObject(true);
+            for (int i = 0; i < costItems.size(); i++) {
+                JSONObject it = costItems.getJSONObject(i);
+                String id = it.getString("id");
+                int left = Math.max(0, inventory.getIntValue(id) - it.getIntValue("count"));
+                inventory.put(id, left);
+                inventoryDelta.put(id, left);
+            }
+
+            int buildTime = buildCost == null ? 0 : buildCost.getIntValue("time");
+            if (buildTime > 0) {
+                slot.put("level", 0);
+                slot.put("state", 1);
+                slot.put("completeConstructTime", now + buildTime);
+            } else {
+                slot.put("level", 1);
+                slot.put("state", 2);
+                slot.put("completeConstructTime", -1);
+            }
+            slot.put("roomId", roomId);
+            // old5/09 第 2 项：建成的房间按 maxStationedNum 补齐 -1 占位（宿舍空床位/排班下标才对得上）
+            normalizeSlotCharInstIds(slot, roomId);
+
+            JSONObject typeBucket = rooms.getJSONObject(roomId);
+            if (typeBucket == null) {
+                typeBucket = new JSONObject(true);
+                rooms.put(roomId, typeBucket);
+            }
+            JSONObject roomData = defaultRoomData(roomId, Math.max(1, slot.getIntValue("level")), now);
+            typeBucket.put(roomSlotId, roomData);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject slotsDelta = new JSONObject(true);
+            slotsDelta.put(roomSlotId, slot.clone());
+
+            JSONObject roomsDelta = new JSONObject(true);
+            JSONObject typeDelta = new JSONObject(true);
+            typeDelta.put(roomSlotId, roomData.clone());
+            roomsDelta.put(roomId, typeDelta);
+
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("roomSlots", slotsDelta);
+            buildingDelta.put("rooms", roomsDelta);
+            if (laborDelta != null) {
+                JSONObject statusDelta = new JSONObject(true);
+                statusDelta.put("labor", laborDelta);
+                buildingDelta.put("status", statusDelta);
+            }
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            if (!inventoryDelta.isEmpty()) {
+                modified.put("inventory", inventoryDelta);
+            }
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("result", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[buildRoom] {} 建成 {}（消耗 {}，labor {}，{} {}）",
+                    roomSlotId, roomId, costItems, costLabor, existing + 1);
+            return result;
         }
-
-        JSONObject inventoryDelta = new JSONObject(true);
-        for (int i = 0; i < costItems.size(); i++) {
-            JSONObject it = costItems.getJSONObject(i);
-            String id = it.getString("id");
-            int left = Math.max(0, inventory.getIntValue(id) - it.getIntValue("count"));
-            inventory.put(id, left);
-            inventoryDelta.put(id, left);
-        }
-
-        int buildTime = buildCost == null ? 0 : buildCost.getIntValue("time");
-        if (buildTime > 0) {
-            slot.put("level", 0);
-            slot.put("state", 1);
-            slot.put("completeConstructTime", now + buildTime);
-        } else {
-            slot.put("level", 1);
-            slot.put("state", 2);
-            slot.put("completeConstructTime", -1);
-        }
-        slot.put("roomId", roomId);
-        if (slot.getJSONArray("charInstIds") == null) {
-            slot.put("charInstIds", new JSONArray());
-        }
-
-        JSONObject typeBucket = rooms.getJSONObject(roomId);
-        if (typeBucket == null) {
-            typeBucket = new JSONObject(true);
-            rooms.put(roomId, typeBucket);
-        }
-        JSONObject roomData = defaultRoomData(roomId, Math.max(1, slot.getIntValue("level")), now);
-        typeBucket.put(roomSlotId, roomData);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject slotsDelta = new JSONObject(true);
-        slotsDelta.put(roomSlotId, slot.clone());
-
-        JSONObject roomsDelta = new JSONObject(true);
-        JSONObject typeDelta = new JSONObject(true);
-        typeDelta.put(roomSlotId, roomData.clone());
-        roomsDelta.put(roomId, typeDelta);
-
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("roomSlots", slotsDelta);
-        buildingDelta.put("rooms", roomsDelta);
-        if (laborDelta != null) {
-            JSONObject statusDelta = new JSONObject(true);
-            statusDelta.put("labor", laborDelta);
-            buildingDelta.put("status", statusDelta);
-        }
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        if (!inventoryDelta.isEmpty()) {
-            modified.put("inventory", inventoryDelta);
-        }
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("result", 0);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[buildRoom] {} 建成 {}（消耗 {}，labor {}，{} {}）",
-                roomSlotId, roomId, costItems, costLabor, existing + 1);
-        return result;
     }
 
     /** 信赖点上限（官服实测满值 25570） */
@@ -6100,265 +6720,315 @@ public class building {
             return result;
         }
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject roomSlots = building.getJSONObject("roomSlots");
-        JSONObject buildingChars = building.getJSONObject("chars");
-        if (buildingChars == null) {
-            buildingChars = new JSONObject(true);
-            building.put("chars", buildingChars);
-        }
-        JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
-
-        loadLayout();
-
-        if (roomSlotId == null || !roomSlots.containsKey(roomSlotId)) {
-            result.put("result", 1);
-            result.put("error", "unknown roomSlotId: " + roomSlotId);
-            return result;
-        }
-        JSONObject slot = roomSlots.getJSONObject(roomSlotId);
-        if (slot.getIntValue("state") != 2) {
-            result.put("result", 1);
-            result.put("error", "roomSlot is not built: " + roomSlotId);
-            return result;
-        }
-        String roomId = slot.getString("roomId");
-        JSONObject roomDef = ROOMS_TABLE.getJSONObject(roomId);
-        if (roomDef == null) {
-            result.put("result", 1);
-            result.put("error", "unknown roomId: " + roomId);
-            return result;
-        }
-
-        int level = Math.max(1, slot.getIntValue("level"));
-        JSONArray phases = roomDef.getJSONArray("phases");
-        int capacity = 0;
-        if (phases != null && phases.size() >= level) {
-            capacity = phases.getJSONObject(level - 1).getIntValue("maxStationedNum");
-        }
-
-        List<Integer> wanted = new ArrayList<>();
-        if (rawList != null) {
-            for (int i = 0; i < rawList.size(); i++) {
-                Integer v = rawList.getInteger(i);
-                if (v != null && v > 0 && !wanted.contains(v)) {
-                    wanted.add(v);
-                }
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject roomSlots = building.getJSONObject("roomSlots");
+            JSONObject buildingChars = building.getJSONObject("chars");
+            if (buildingChars == null) {
+                buildingChars = new JSONObject(true);
+                building.put("chars", buildingChars);
             }
-        }
-        if (capacity > 0 && wanted.size() > capacity) {
-            result.put("result", 1);
-            result.put("error", "too many chars: " + wanted.size() + " > " + capacity);
-            return result;
-        }
+            JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
 
-        for (Integer instId : wanted) {
-            if (!troopChars.containsKey(String.valueOf(instId))
-                    && !buildingChars.containsKey(String.valueOf(instId))) {
+            loadLayout();
+
+            if (roomSlotId == null || !roomSlots.containsKey(roomSlotId)) {
                 result.put("result", 1);
-                result.put("error", "unknown charInstId: " + instId);
+                result.put("error", "unknown roomSlotId: " + roomSlotId);
                 return result;
             }
-        }
+            JSONObject slot = roomSlots.getJSONObject(roomSlotId);
+            if (slot.getIntValue("state") != 2) {
+                result.put("result", 1);
+                result.put("error", "roomSlot is not built: " + roomSlotId);
+                return result;
+            }
+            // old5/09 第 2 项：先自愈本槽位 charInstIds 占位（老存档空数组 [] → -1 占位），
+            // 再把离线期间的心情/气泡结算到 now，然后才改排班；
+            // 顺序反了会让新房间速率按旧 lastApAddTime 补算整段离线时间。
+            String roomId = slot.getString("roomId");
+            long now = ArknightsApplication.getTimestamp();
+            normalizeSlotCharInstIds(slot, roomId);
+            // 时间推进前后快照 building.chars：同刻刷新的气泡/心情增量要一起下发（见方法末尾 diff）
+            JSONObject charsBefore = snapshotChars(buildingChars);
+            try {
+                advanceBuildingTime(userData, now);
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[assignChar] 时间推进失败: {}", e.toString());
+            }
+            JSONObject roomDef = ROOMS_TABLE.getJSONObject(roomId);
+            if (roomDef == null) {
+                result.put("result", 1);
+                result.put("error", "unknown roomId: " + roomId);
+                return result;
+            }
 
-        long now = ArknightsApplication.getTimestamp();
-        JSONObject charsDelta = new JSONObject(true);
+            int level = Math.max(1, slot.getIntValue("level"));
+            JSONArray phases = roomDef.getJSONArray("phases");
+            int capacity = 0;
+            if (phases != null && phases.size() >= level) {
+                capacity = phases.getJSONObject(level - 1).getIntValue("maxStationedNum");
+            }
 
-        // 跨房间调动会同时改动「来源房间」和「目标房间」，以及（若涉及）两边的训练室节点。
-        // 增量必须把这些全部带上，否则客户端合并后会保留来源占位 → 同一干员出现在两个房间（重复 key）。
-        java.util.Set<String> touchedSlots = new java.util.LinkedHashSet<>();
-        java.util.Set<String> touchedTraining = new java.util.LinkedHashSet<>();
+            List<Integer> wanted = new ArrayList<>();
+            // old5/09 第 2 项：**保留客户端传入的稀疏槽位下标**。
+            // [[idA,-1,idC]] 表示第 2 号床位空着：-1 必须占住位置，不能过滤后压缩成 [[idA,idC]]，
+            // 否则宿舍床位下标整体左移、排班会错位。非法/重复/未知的位置一律填 -1。
+            JSONArray requested = new JSONArray();
+            if (rawList != null) {
+                for (int i = 0; i < rawList.size(); i++) {
+                    Integer v = rawList.getInteger(i);
+                    if (v != null && v > 0 && !wanted.contains(v)) {
+                        wanted.add(v);
+                        requested.add(v);
+                    } else {
+                        requested.add(-1);
+                    }
+                }
+            }
+            if (capacity > 0 && wanted.size() > capacity) {
+                result.put("result", 1);
+                result.put("error", "too many chars: " + wanted.size() + " > " + capacity);
+                return result;
+            }
 
-        JSONArray oldIds = slot.getJSONArray("charInstIds");
+            for (Integer instId : wanted) {
+                if (!troopChars.containsKey(String.valueOf(instId))
+                        && !buildingChars.containsKey(String.valueOf(instId))) {
+                    result.put("result", 1);
+                    result.put("error", "unknown charInstId: " + instId);
+                    return result;
+                }
+            }
+
+            JSONObject charsDelta = new JSONObject(true);
+            JSONObject roomsBucket = building.getJSONObject("rooms");
+            JSONObject roomNodes = roomsBucket == null ? null : roomsBucket.getJSONObject(roomId);
+            JSONObject roomNode = roomNodes == null ? null : roomNodes.getJSONObject(roomSlotId);
+
+            // 跨房间调动会同时改动「来源房间」和「目标房间」，以及（若涉及）两边的训练室节点。
+            // 增量必须把这些全部带上，否则客户端合并后会保留来源占位 → 同一干员出现在两个房间（重复 key）。
+            java.util.Set<String> touchedSlots = new java.util.LinkedHashSet<>();
+            java.util.Set<String> touchedTraining = new java.util.LinkedHashSet<>();
+
+            JSONArray oldIds = slot.getJSONArray("charInstIds");
         
-        if (!wanted.isEmpty()) {
-            for (String otherId : new ArrayList<>(roomSlots.keySet())) {
-                if (otherId.equals(roomSlotId)) {
-                    continue;
-                }
-                JSONObject other = roomSlots.getJSONObject(otherId);
-                JSONArray otherChars = other == null ? null : other.getJSONArray("charInstIds");
-                if (otherChars == null) {
-                    continue;
-                }
-                boolean touched = false;
-                for (int i = 0; i < otherChars.size(); i++) {
-                    Integer v = otherChars.getInteger(i);
-                    if (v != null && v > 0 && wanted.contains(v)) {
-                        otherChars.set(i, -1);
-                        touched = true;
+            if (!wanted.isEmpty()) {
+                for (String otherId : new ArrayList<>(roomSlots.keySet())) {
+                    if (otherId.equals(roomSlotId)) {
+                        continue;
                     }
-                }
-                if (touched) {
-                    touchedSlots.add(otherId);
-                    if ("TRAINING".equals(other.getString("roomId"))) {
-                        clearTrainingChar(building, otherId, wanted);
-                        touchedTraining.add(otherId);
+                    JSONObject other = roomSlots.getJSONObject(otherId);
+                    JSONArray otherChars = other == null ? null : other.getJSONArray("charInstIds");
+                    if (otherChars == null) {
+                        continue;
+                    }
+                    boolean touched = false;
+                    for (int i = 0; i < otherChars.size(); i++) {
+                        Integer v = otherChars.getInteger(i);
+                        if (v != null && v > 0 && wanted.contains(v)) {
+                            otherChars.set(i, -1);
+                            touched = true;
+                        }
+                    }
+                    if (touched) {
+                        touchedSlots.add(otherId);
+                        if ("TRAINING".equals(other.getString("roomId"))) {
+                            clearTrainingChar(building, otherId, wanted);
+                            touchedTraining.add(otherId);
+                        }
                     }
                 }
             }
-        }
-        if (oldIds != null) {
-            for (int i = 0; i < oldIds.size(); i++) {
-                Integer old = oldIds.getInteger(i);
-                if (old == null || old <= 0 || wanted.contains(old)) {
-                    continue;
-                }
-                JSONObject c = buildingChars.getJSONObject(String.valueOf(old));
-                if (c != null) {
-                    c.put("roomSlotId", "");
-                    c.put("index", -1);
-                    c.put("changeScale", 0);
-                    charsDelta.put(String.valueOf(old), c.clone());
+            if (oldIds != null) {
+                for (int i = 0; i < oldIds.size(); i++) {
+                    Integer old = oldIds.getInteger(i);
+                    if (old == null || old <= 0 || wanted.contains(old)) {
+                        continue;
+                    }
+                    JSONObject c = buildingChars.getJSONObject(String.valueOf(old));
+                    if (c != null) {
+                        // old5/09 第 2 项：撤下变空闲时刷新 lastApAddTime（避免下次按旧时间补算），
+                        // 并清掉残留的 bubble.normal —— 否则空闲干员身上挂着点不到的「幽灵气泡」
+                        c.put("roomSlotId", "");
+                        c.put("index", -1);
+                        c.put("changeScale", 0);
+                        c.put("lastApAddTime", now);
+                        clearCharNormalBubble(c);
+                        charsDelta.put(String.valueOf(old), c.clone());
+                    }
                 }
             }
-        }
 
-        for (int i = 0; i < wanted.size(); i++) {
-            Integer instId = wanted.get(i);
-            String key = String.valueOf(instId);
-            JSONObject c = buildingChars.getJSONObject(key);
-            if (c == null) {
-                JSONObject troopChar = troopChars.getJSONObject(key);
-                c = defaultBuildingChar(troopChar.getString("charId"), now);
-                buildingChars.put(key, c);
-            }
-            c.put("roomSlotId", roomSlotId);
-            c.put("index", i);
-            c.put("changeScale", 0);
-            if (!c.containsKey("lastApAddTime")) {
+            for (int i = 0; i < requested.size(); i++) {
+                Integer instId = requested.getInteger(i);
+                if (instId == null || instId <= 0) {
+                    continue;       // 稀疏空槽：位置由 padded 里的 -1 占住，干员下标不压缩
+                }
+                String key = String.valueOf(instId);
+                JSONObject c = buildingChars.getJSONObject(key);
+                if (c == null) {
+                    JSONObject troopChar = troopChars.getJSONObject(key);
+                    c = defaultBuildingChar(troopChar.getString("charId"), now);
+                    buildingChars.put(key, c);
+                }
+                c.put("roomSlotId", roomSlotId);
+                c.put("index", i);
+                // old5/09 第 2 项：进驻必须写**真实** changeScale（宿舍正回复 / 工作间负消耗），
+                // 原来硬写 0 会让客户端一直显示「心情不变、设施停工」
+                c.put("changeScale", calcCharChangeScale(c, slot, roomId, roomNode));
                 c.put("lastApAddTime", now);
+                charsDelta.put(key, c.clone());
             }
-            charsDelta.put(key, c.clone());
-        }
 
-        JSONArray padded = new JSONArray();
-        int size = capacity > 0 ? capacity : wanted.size();
-        for (int i = 0; i < size; i++) {
-            padded.add(i < wanted.size() ? wanted.get(i) : -1);
-        }
-        slot.put("charInstIds", padded);
-        touchedSlots.add(roomSlotId);
+            JSONArray padded = new JSONArray();
+            int size = capacity > 0 ? capacity : requested.size();
+            for (int i = 0; i < size; i++) {
+                Integer v = i < requested.size() ? requested.getInteger(i) : null;
+                padded.add(v != null && v > 0 ? v : -1);
+            }
+            slot.put("charInstIds", padded);
+            normalizeSlotCharInstIds(slot, roomId);
+            touchedSlots.add(roomSlotId);
 
-        JSONObject trainingRoomsDelta = null;
-        if ("TRAINING".equals(roomId)) {
-            JSONObject rooms = building.getJSONObject("rooms");
-            if (rooms == null) {
-                rooms = new JSONObject(true);
-                building.put("rooms", rooms);
-            }
-            JSONObject bucket = rooms.getJSONObject("TRAINING");
-            if (bucket == null) {
-                bucket = new JSONObject(true);
-                rooms.put("TRAINING", bucket);
-            }
-            JSONObject node = bucket.getJSONObject(roomSlotId);
-            if (node == null) {
-                node = defaultRoomData("TRAINING", level, now);
-                bucket.put(roomSlotId, node);
-            }
-            JSONObject buff = node.getJSONObject("buff");
-            if (buff == null) {
-                buff = new JSONObject(true);
-                node.put("buff", buff);
-            }
-            int trainerId = padded.size() > 0 ? padded.getIntValue(0) : -1;
-            int traineeId = padded.size() > 1 ? padded.getIntValue(1) : -1;
-
-            String trainerCharId = null;
-            if (trainerId > 0) {
-                JSONObject tc = troopChars.getJSONObject(String.valueOf(trainerId));
-                if (tc != null) {
-                    trainerCharId = tc.getString("charId");
+            JSONObject trainingRoomsDelta = null;
+            if ("TRAINING".equals(roomId)) {
+                JSONObject rooms = building.getJSONObject("rooms");
+                if (rooms == null) {
+                    rooms = new JSONObject(true);
+                    building.put("rooms", rooms);
                 }
-            }
-            // 换教官前先按「旧教官」的速度把这段时间结算掉，否则这段进度会被按新速度计价或直接吞掉
-            advanceTraining(userData, node, now);
+                JSONObject bucket = rooms.getJSONObject("TRAINING");
+                if (bucket == null) {
+                    bucket = new JSONObject(true);
+                    rooms.put("TRAINING", bucket);
+                }
+                JSONObject node = bucket.getJSONObject(roomSlotId);
+                if (node == null) {
+                    node = defaultRoomData("TRAINING", level, now);
+                    bucket.put(roomSlotId, node);
+                }
+                JSONObject buff = node.getJSONObject("buff");
+                if (buff == null) {
+                    buff = new JSONObject(true);
+                    node.put("buff", buff);
+                }
+                int trainerId = padded.size() > 0 ? padded.getIntValue(0) : -1;
+                int traineeId = padded.size() > 1 ? padded.getIntValue(1) : -1;
 
-            double buffSpeed = trainingBuffSpeed(trainerCharId);
-            buff.put("speed", buffSpeed);
-
-            JSONObject trainee = node.getJSONObject("trainee");
-            if (trainee == null) {
-                trainee = new JSONObject(true);
-                node.put("trainee", trainee);
-            }
-            int oldTrainee = trainee.getIntValue("charInstId");
-            boolean trainingRunning = trainee.getIntValue("state") == 1;
-            if (!trainingRunning || traineeId != oldTrainee || traineeId <= 0) {
-                trainee.put("charInstId", traineeId);
-                trainee.put("targetSkill", -1);
-                trainee.put("processPoint", 0);
-                trainee.put("state", traineeId > 0 ? 3 : 0);
-                node.put("state", 0);
-            }
-            trainee.put("speed", 1.0 + buffSpeed);
-
-            JSONObject trainer = node.getJSONObject("trainer");
-            if (trainer == null) {
-                trainer = new JSONObject(true);
-                node.put("trainer", trainer);
-            }
-            trainer.put("charInstId", trainerId);
-            trainer.put("state", trainerId > 0 ? (trainee.getIntValue("state") == 1 ? 1 : 3) : 0);
-            node.put("lastUpdateTime", now);
-
-            touchedTraining.add(roomSlotId);
-            ArknightsApplication.LOGGER.info("[assignChar] 训练室 {} 教练={} 学员={}",
-                    roomSlotId, trainerId, traineeId);
-        }
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject slotsDelta = new JSONObject(true);
-        for (String id : touchedSlots) {
-            JSONObject s0 = roomSlots.getJSONObject(id);
-            if (s0 != null) {
-                slotsDelta.put(id, s0.clone());
-            }
-        }
-
-        // 训练室节点：来源（被清空）与目标（换上新人）都要下发
-        if (!touchedTraining.isEmpty()) {
-            JSONObject rooms = building.getJSONObject("rooms");
-            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRAINING");
-            if (bucket != null) {
-                JSONObject trainingDelta = new JSONObject(true);
-                for (String id : touchedTraining) {
-                    JSONObject node0 = bucket.getJSONObject(id);
-                    if (node0 != null) {
-                        trainingDelta.put(id, node0.clone());
+                String trainerCharId = null;
+                if (trainerId > 0) {
+                    JSONObject tc = troopChars.getJSONObject(String.valueOf(trainerId));
+                    if (tc != null) {
+                        trainerCharId = tc.getString("charId");
                     }
                 }
-                if (!trainingDelta.isEmpty()) {
-                    JSONObject roomsDelta = new JSONObject(true);
-                    roomsDelta.put("TRAINING", trainingDelta);
-                    trainingRoomsDelta = roomsDelta;
+                // 换教官前先按「旧教官」的速度把这段时间结算掉，否则这段进度会被按新速度计价或直接吞掉
+                advanceTraining(userData, node, now);
+
+                double buffSpeed = trainingBuffSpeed(trainerCharId);
+                buff.put("speed", buffSpeed);
+
+                JSONObject trainee = node.getJSONObject("trainee");
+                if (trainee == null) {
+                    trainee = new JSONObject(true);
+                    node.put("trainee", trainee);
+                }
+                int oldTrainee = trainee.getIntValue("charInstId");
+                boolean trainingRunning = trainee.getIntValue("state") == 1;
+                if (!trainingRunning || traineeId != oldTrainee || traineeId <= 0) {
+                    trainee.put("charInstId", traineeId);
+                    trainee.put("targetSkill", -1);
+                    trainee.put("processPoint", 0);
+                    trainee.put("state", traineeId > 0 ? 3 : 0);
+                    node.put("state", 0);
+                }
+                trainee.put("speed", 1.0 + buffSpeed);
+
+                JSONObject trainer = node.getJSONObject("trainer");
+                if (trainer == null) {
+                    trainer = new JSONObject(true);
+                    node.put("trainer", trainer);
+                }
+                trainer.put("charInstId", trainerId);
+                trainer.put("state", trainerId > 0 ? (trainee.getIntValue("state") == 1 ? 1 : 3) : 0);
+                node.put("lastUpdateTime", now);
+
+                touchedTraining.add(roomSlotId);
+                ArknightsApplication.LOGGER.info("[assignChar] 训练室 {} 教练={} 学员={}",
+                        roomSlotId, trainerId, traineeId);
+            }
+
+            // old5/09 第 2 项：把「同一刻 advanceBuildingTime 刷新出的气泡/心情变化」也纳入 charsDelta，
+            // 否则这些干员不下发，客户端右上角的幽灵气泡状态不会刷新
+            for (String key : new ArrayList<>(buildingChars.keySet())) {
+                JSONObject c = buildingChars.getJSONObject(key);
+                if (c == null) {
+                    continue;
+                }
+                JSONObject before = charsBefore.getJSONObject(key);
+                if (before == null || !before.equals(c)) {
+                    charsDelta.put(key, c.clone());
                 }
             }
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject slotsDelta = new JSONObject(true);
+            for (String id : touchedSlots) {
+                JSONObject s0 = roomSlots.getJSONObject(id);
+                if (s0 != null) {
+                    slotsDelta.put(id, s0.clone());
+                }
+            }
+
+            // 训练室节点：来源（被清空）与目标（换上新人）都要下发
+            if (!touchedTraining.isEmpty()) {
+                JSONObject rooms = building.getJSONObject("rooms");
+                JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRAINING");
+                if (bucket != null) {
+                    JSONObject trainingDelta = new JSONObject(true);
+                    for (String id : touchedTraining) {
+                        JSONObject node0 = bucket.getJSONObject(id);
+                        if (node0 != null) {
+                            trainingDelta.put(id, node0.clone());
+                        }
+                    }
+                    if (!trainingDelta.isEmpty()) {
+                        JSONObject roomsDelta = new JSONObject(true);
+                        roomsDelta.put("TRAINING", trainingDelta);
+                        trainingRoomsDelta = roomsDelta;
+                    }
+                }
+            }
+
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("roomSlots", slotsDelta);
+            if (trainingRoomsDelta != null) {
+                buildingDelta.put("rooms", trainingRoomsDelta);
+            }
+            if (!charsDelta.isEmpty()) {
+                buildingDelta.put("chars", charsDelta);
+            }
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[assignChar] {} ({}) 上岗名单 ?{}（??{}?",
+                    roomSlotId, roomId, padded, capacity);
+            return result;
         }
-
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("roomSlots", slotsDelta);
-        if (trainingRoomsDelta != null) {
-            buildingDelta.put("rooms", trainingRoomsDelta);
-        }
-        if (!charsDelta.isEmpty()) {
-            buildingDelta.put("chars", charsDelta);
-        }
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[assignChar] {} ({}) 上岗名单 ?{}（??{}?",
-                roomSlotId, roomId, padded, capacity);
-        return result;
     }
 
     @PostMapping(
@@ -6378,81 +7048,89 @@ public class building {
 
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
-            return result;
+            return withEmptyDelta(result);
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts.size() != 1) {
             response.setStatus(401);
-            return result;
+            return withEmptyDelta(result);
         }
         Account account = accounts.get(0);
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject rooms = building.getJSONObject("rooms");
-        if (rooms == null) {
-            rooms = new JSONObject(true);
-            building.put("rooms", rooms);
-        }
-        JSONObject bucket = rooms.getJSONObject("MANUFACTURE");
-        JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
-        if (node == null) {
-            result.put("error", "no MANUFACTURE room at " + roomSlotId);
-            return result;
-        }
-
-        long now = ArknightsApplication.getTimestamp();
-        node.put("formulaId", targetFormulaId);
-        int cnt = solutionCount;
-        if (cnt <= 0) {
-            cnt = node.getIntValue("capacity");
-            if (cnt <= 0) {
-                // 回退时也要含干员容量技能，否则换配方会把容量打回基础值
-                int slotLevel = Math.max(1, userData.getJSONObject("building")
-                        .getJSONObject("roomSlots").getJSONObject(roomSlotId).getIntValue("level"));
-                cnt = manufactureCapacity(userData, roomSlotId, slotLevel);
-                node.put("capacity", cnt);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject rooms = building.getJSONObject("rooms");
+            if (rooms == null) {
+                rooms = new JSONObject(true);
+                building.put("rooms", rooms);
             }
+            JSONObject bucket = rooms.getJSONObject("MANUFACTURE");
+            JSONObject node = bucket == null ? null : bucket.getJSONObject(roomSlotId);
+            if (node == null) {
+                result.put("error", "no MANUFACTURE room at " + roomSlotId);
+                result.put("result", 1);
+                return withEmptyDelta(result);
+            }
+
+            long now = ArknightsApplication.getTimestamp();
+            node.put("formulaId", targetFormulaId);
+            int cnt = solutionCount;
+            if (cnt <= 0) {
+                cnt = node.getIntValue("capacity");
+                if (cnt <= 0) {
+                    // 回退时也要含干员容量技能，否则换配方会把容量打回基础值
+                    int slotLevel = Math.max(1, userData.getJSONObject("building")
+                            .getJSONObject("roomSlots").getJSONObject(roomSlotId).getIntValue("level"));
+                    cnt = manufactureCapacity(userData, roomSlotId, slotLevel);
+                    node.put("capacity", cnt);
+                }
+            }
+            node.put("remainSolutionCnt", cnt);
+            node.put("state", 1);
+            node.put("lastUpdateTime", now);
+
+            JSONObject manuBuff = node.getJSONObject("buff");
+            if (manuBuff == null) {
+                manuBuff = new JSONObject(true);
+                node.put("buff", manuBuff);
+            }
+            // 换配方后仍要保留干员技能与中枢全局加成（原先只写 ps-1.0 会把它们冲掉）
+            manuBuff.put("speed", manufactureBuffSpeed(userData, roomSlotId, node));
+
+            // 换配方 = 重新开始生产：重置进度并立刻重算 completeWorkTime，
+            // 否则客户端仍按旧配方的完工时刻显示（切完配方不刷新）
+            node.put("saveTime", 0);
+            node.put("processPoint", 0);
+            int manuLevel = Math.max(1, userData.getJSONObject("building")
+                    .getJSONObject("roomSlots").getJSONObject(roomSlotId).getIntValue("level"));
+            advanceManufacture(node, manuLevel, now);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject typeDelta = new JSONObject(true);
+            typeDelta.put(roomSlotId, node.clone());
+            JSONObject roomsDelta = new JSONObject(true);
+            roomsDelta.put("MANUFACTURE", typeDelta);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("rooms", roomsDelta);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("change", true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[changeManufactureSolution] {} 配方 → {}（数量 {}）", roomSlotId, targetFormulaId, solutionCount);
+            return withEmptyDelta(result);
         }
-        node.put("remainSolutionCnt", cnt);
-        node.put("state", 1);
-        node.put("lastUpdateTime", now);
-
-        JSONObject manuBuff = node.getJSONObject("buff");
-        if (manuBuff == null) {
-            manuBuff = new JSONObject(true);
-            node.put("buff", manuBuff);
-        }
-        // 换配方后仍要保留干员技能与中枢全局加成（原先只写 ps-1.0 会把它们冲掉）
-        manuBuff.put("speed", manufactureBuffSpeed(userData, roomSlotId, node));
-
-        // 换配方 = 重新开始生产：重置进度并立刻重算 completeWorkTime，
-        // 否则客户端仍按旧配方的完工时刻显示（切完配方不刷新）
-        node.put("saveTime", 0);
-        node.put("processPoint", 0);
-        int manuLevel = Math.max(1, userData.getJSONObject("building")
-                .getJSONObject("roomSlots").getJSONObject(roomSlotId).getIntValue("level"));
-        advanceManufacture(node, manuLevel, now);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject typeDelta = new JSONObject(true);
-        typeDelta.put(roomSlotId, node.clone());
-        JSONObject roomsDelta = new JSONObject(true);
-        roomsDelta.put("MANUFACTURE", typeDelta);
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("rooms", roomsDelta);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("change", true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[changeManufactureSolution] {} 配方 → {}（数量 {}）", roomSlotId, targetFormulaId, solutionCount);
-        return result;
     }
     
     @PostMapping(
@@ -6483,129 +7161,136 @@ public class building {
         }
         Account account = accounts.get(0);
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRADING");
-        JSONObject node = bucket == null ? null : bucket.getJSONObject(slotId);
-        if (node == null) {
-            result.put("result", 1);
-            result.put("error", "no TRADING room at " + slotId);
-            return result;
-        }
-
-        JSONArray stock = node.getJSONArray("stock");
-        if (stock == null) {
-            stock = new JSONArray();
-            node.put("stock", stock);
-        }
-
-        int orderIndex = -1;
-        JSONObject order = null;
-        for (int i = 0; i < stock.size(); i++) {
-            JSONObject o = stock.getJSONObject(i);
-            if (o != null && o.getLongValue("instId") == orderId) {
-                order = o;
-                orderIndex = i;
-                break;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRADING");
+            JSONObject node = bucket == null ? null : bucket.getJSONObject(slotId);
+            if (node == null) {
+                result.put("result", 1);
+                result.put("error", "no TRADING room at " + slotId);
+                return result;
             }
-        }
-        if (order == null) {
-            result.put("result", 1);
-            result.put("error", "order not found: " + orderId);
-            return result;
-        }
 
-        boolean lenient = true;
-        try {
-            lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
-        } catch (Exception ignored) {
-        }
+            JSONArray stock = node.getJSONArray("stock");
+            if (stock == null) {
+                stock = new JSONArray();
+                node.put("stock", stock);
+            }
 
-        JSONObject inventory = userData.getJSONObject("inventory");
-        if (inventory == null) {
-            inventory = new JSONObject(true);
-            userData.put("inventory", inventory);
-        }
-        JSONObject inventoryDelta = new JSONObject(true);
-        JSONArray delivery = order.getJSONArray("delivery");
-        if (delivery != null) {
-            for (int i = 0; i < delivery.size(); i++) {
-                JSONObject d = delivery.getJSONObject(i);
-                String id = d.getString("id");
-                int need = d.getIntValue("count");
-                if (inventory.getIntValue(id) < need) {
-                    if (!lenient) {
-                        result.put("result", 1);
-                        result.put("error", "not enough material: " + id);
-                        return result;
-                    }
-                    ArknightsApplication.LOGGER.warn("[deliveryOrder] 材料不足但 debug 放行: {} need={} have={}",
-                            id, need, inventory.getIntValue(id));
+            int orderIndex = -1;
+            JSONObject order = null;
+            for (int i = 0; i < stock.size(); i++) {
+                JSONObject o = stock.getJSONObject(i);
+                if (o != null && o.getLongValue("instId") == orderId) {
+                    order = o;
+                    orderIndex = i;
+                    break;
                 }
-                int left = Math.max(0, inventory.getIntValue(id) - need);
-                inventory.put(id, left);
-                inventoryDelta.put(id, left);
             }
-        }
-
-        JSONObject status = userData.getJSONObject("status");
-        JSONObject statusDelta = new JSONObject(true);
-        JSONObject gain = order.getJSONObject("gain");
-        if (gain != null) {
-            String type = gain.getString("type");
-            String id = gain.getString("id");
-            int count = gain.getIntValue("count");
-            if ("GOLD".equals(type)) {
-                long gold = status.getLongValue("gold") + count;
-                status.put("gold", gold);
-                statusDelta.put("gold", gold);
-            } else {
-                inventory.put(id, inventory.getIntValue(id) + count);
-                inventoryDelta.put(id, inventory.getIntValue(id));
+            if (order == null) {
+                result.put("result", 1);
+                result.put("error", "order not found: " + orderId);
+                return result;
             }
+
+            boolean lenient = true;
+            try {
+                lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
+            } catch (Exception ignored) {
+            }
+
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
+            }
+            JSONObject inventoryDelta = new JSONObject(true);
+            JSONArray delivery = order.getJSONArray("delivery");
+            if (delivery != null) {
+                for (int i = 0; i < delivery.size(); i++) {
+                    JSONObject d = delivery.getJSONObject(i);
+                    String id = d.getString("id");
+                    int need = d.getIntValue("count");
+                    if (inventory.getIntValue(id) < need) {
+                        if (!lenient) {
+                            result.put("result", 1);
+                            result.put("error", "not enough material: " + id);
+                            return result;
+                        }
+                        ArknightsApplication.LOGGER.warn("[deliveryOrder] 材料不足但 debug 放行: {} need={} have={}",
+                                id, need, inventory.getIntValue(id));
+                    }
+                    int left = Math.max(0, inventory.getIntValue(id) - need);
+                    inventory.put(id, left);
+                    inventoryDelta.put(id, left);
+                }
+            }
+
+            JSONObject status = userData.getJSONObject("status");
+            JSONObject statusDelta = new JSONObject(true);
+            JSONObject gain = order.getJSONObject("gain");
+            if (gain != null) {
+                String type = gain.getString("type");
+                String id = gain.getString("id");
+                int count = gain.getIntValue("count");
+                if ("GOLD".equals(type)) {
+                    long gold = status.getLongValue("gold") + count;
+                    status.put("gold", gold);
+                    statusDelta.put("gold", gold);
+                } else {
+                    inventory.put(id, inventory.getIntValue(id) + count);
+                    inventoryDelta.put(id, inventory.getIntValue(id));
+                }
+            }
+
+            stock.remove(orderIndex);
+            long tradeNow = ArknightsApplication.getTimestamp();
+            node.put("lastUpdateTime", tradeNow);
+            // 交付后必须立刻重算下一单：交空时 node 仍是 state=0/无 completeWorkTime，
+            // 客户端会显示「空闲中 / 设施停工」，要等下一次 advanceBuildingTime 才恢复
+            JSONObject tradeSlot = building.getJSONObject("roomSlots") == null ? null
+                    : building.getJSONObject("roomSlots").getJSONObject(slotId);
+            int tradeLevel = tradeSlot == null ? 1 : Math.max(1, tradeSlot.getIntValue("level"));
+            advanceTrading(node, tradeLevel, tradeNow,
+                    tradeSlot == null ? new JSONArray() : tradeSlot.getJSONArray("charInstIds"));
+
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "DeliveryOrder", 1);
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject typeDelta = new JSONObject(true);
+            typeDelta.put(slotId, node.clone());
+            JSONObject roomsDelta = new JSONObject(true);
+            roomsDelta.put("TRADING", typeDelta);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("rooms", roomsDelta);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            if (!statusDelta.isEmpty()) {
+                modified.put("status", statusDelta);
+            }
+            if (!inventoryDelta.isEmpty()) {
+                modified.put("inventory", inventoryDelta);
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[deliveryOrder] {} 交付订单 {}，获得 {}，剩余 {}",
+                    slotId, orderId, gain, stock.size());
+            return result;
         }
-
-        stock.remove(orderIndex);
-        long tradeNow = ArknightsApplication.getTimestamp();
-        node.put("lastUpdateTime", tradeNow);
-        // 交付后必须立刻重算下一单：交空时 node 仍是 state=0/无 completeWorkTime，
-        // 客户端会显示「空闲中 / 设施停工」，要等下一次 advanceBuildingTime 才恢复
-        JSONObject tradeSlot = building.getJSONObject("roomSlots") == null ? null
-                : building.getJSONObject("roomSlots").getJSONObject(slotId);
-        int tradeLevel = tradeSlot == null ? 1 : Math.max(1, tradeSlot.getIntValue("level"));
-        advanceTrading(node, tradeLevel, tradeNow,
-                tradeSlot == null ? new JSONArray() : tradeSlot.getJSONArray("charInstIds"));
-
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "DeliveryOrder", 1);
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject typeDelta = new JSONObject(true);
-        typeDelta.put(slotId, node.clone());
-        JSONObject roomsDelta = new JSONObject(true);
-        roomsDelta.put("TRADING", typeDelta);
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("rooms", roomsDelta);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        if (!statusDelta.isEmpty()) {
-            modified.put("status", statusDelta);
-        }
-        if (!inventoryDelta.isEmpty()) {
-            modified.put("inventory", inventoryDelta);
-        }
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[deliveryOrder] {} 交付订单 {}，获得 {}，剩余 {}",
-                slotId, orderId, gain, stock.size());
-        return result;
     }
 
     @PostMapping(
@@ -6623,179 +7308,191 @@ public class building {
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
             result.put("result", 400);
-            return result;
+            return withEmptyDelta(result);
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts.size() != 1) {
             response.setStatus(401);
             result.put("result", 2);
-            return result;
+            return withEmptyDelta(result);
         }
         Account account = accounts.get(0);
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject trading = rooms == null ? null : rooms.getJSONObject("TRADING");
-        if (trading == null || trading.isEmpty()) {
-            result.put("error", "no TRADING room");
-            return result;
-        }
-
-        JSONObject inventory = userData.getJSONObject("inventory");
-        if (inventory == null) {
-            inventory = new JSONObject(true);
-            userData.put("inventory", inventory);
-        }
-        JSONObject status = userData.getJSONObject("status");
-
-        boolean lenient = false;
-        try {
-            lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
-        } catch (Exception ignored) {
-        }
-
-        List<String> targets = new ArrayList<>();
-        if (slotList == null || slotList.isEmpty()) {
-            targets.addAll(trading.keySet());
-        } else {
-            for (int i = 0; i < slotList.size(); i++) {
-                targets.add(slotList.getString(i));
-            }
-        }
-
-        JSONObject delivered = new JSONObject(true);
-        JSONObject inventoryDelta = new JSONObject(true);
-        JSONObject statusDelta = new JSONObject(true);
-        long goldDelta = 0;
-
-        for (String slotId : targets) {
-            JSONObject node = trading.getJSONObject(slotId);
-            if (node == null) {
-                continue;
-            }
-            JSONArray stock = node.getJSONArray("stock");
-            if (stock == null || stock.isEmpty()) {
-                continue;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject trading = rooms == null ? null : rooms.getJSONObject("TRADING");
+            if (trading == null || trading.isEmpty()) {
+                // old5/09 第 3 项：错误分支也要带顶层 result（官服客户端按 result 判定成败）
+                result.put("result", 1);
+                result.put("error", "no TRADING room");
+                return withEmptyDelta(result);
             }
 
-            JSONArray remain = new JSONArray();
-            JSONArray gains = new JSONArray();
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
+            }
+            JSONObject status = userData.getJSONObject("status");
 
-            for (int i = 0; i < stock.size(); i++) {
-                JSONObject order = stock.getJSONObject(i);
-                if (order == null) {
+            boolean lenient = false;
+            try {
+                lenient = ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug");
+            } catch (Exception ignored) {
+            }
+
+            List<String> targets = new ArrayList<>();
+            if (slotList == null || slotList.isEmpty()) {
+                targets.addAll(trading.keySet());
+            } else {
+                for (int i = 0; i < slotList.size(); i++) {
+                    targets.add(slotList.getString(i));
+                }
+            }
+
+            JSONObject delivered = new JSONObject(true);
+            JSONObject inventoryDelta = new JSONObject(true);
+            JSONObject statusDelta = new JSONObject(true);
+            long goldDelta = 0;
+
+            for (String slotId : targets) {
+                JSONObject node = trading.getJSONObject(slotId);
+                if (node == null) {
                     continue;
                 }
-                JSONArray delivery = order.getJSONArray("delivery");
-                boolean affordable = true;
-                if (delivery != null) {
-                    for (int j = 0; j < delivery.size(); j++) {
-                        JSONObject d = delivery.getJSONObject(j);
-                        if (inventory.getIntValue(d.getString("id")) < d.getIntValue("count")) {
-                            affordable = false;
-                            break;
+                JSONArray stock = node.getJSONArray("stock");
+                if (stock == null || stock.isEmpty()) {
+                    continue;
+                }
+
+                JSONArray remain = new JSONArray();
+                JSONArray gains = new JSONArray();
+
+                for (int i = 0; i < stock.size(); i++) {
+                    JSONObject order = stock.getJSONObject(i);
+                    if (order == null) {
+                        continue;
+                    }
+                    JSONArray delivery = order.getJSONArray("delivery");
+                    boolean affordable = true;
+                    if (delivery != null) {
+                        for (int j = 0; j < delivery.size(); j++) {
+                            JSONObject d = delivery.getJSONObject(j);
+                            if (inventory.getIntValue(d.getString("id")) < d.getIntValue("count")) {
+                                affordable = false;
+                                break;
+                            }
                         }
                     }
-                }
-                if (!affordable && !lenient) {
-                    remain.add(order);
-                    continue;
+                    if (!affordable && !lenient) {
+                        remain.add(order);
+                        continue;
+                    }
+
+                    if (delivery != null) {
+                        for (int j = 0; j < delivery.size(); j++) {
+                            JSONObject d = delivery.getJSONObject(j);
+                            String id = d.getString("id");
+                            int left = Math.max(0, inventory.getIntValue(id) - d.getIntValue("count"));
+                            inventory.put(id, left);
+                            inventoryDelta.put(id, left);
+                        }
+                    }
+                    JSONObject gain = order.getJSONObject("gain");
+                    if (gain != null) {
+                        String type = gain.getString("type");
+                        String id = gain.getString("id");
+                        int count = gain.getIntValue("count");
+                        if ("GOLD".equals(type)) {
+                            goldDelta += count;
+                        } else {
+                            inventory.put(id, inventory.getIntValue(id) + count);
+                            inventoryDelta.put(id, inventory.getIntValue(id));
+                        }
+                        JSONObject bundle = new JSONObject(true);
+                        bundle.put("id", id);
+                        bundle.put("type", type);
+                        bundle.put("count", count);
+                        gains.add(bundle);
+                    }
                 }
 
-                if (delivery != null) {
-                    for (int j = 0; j < delivery.size(); j++) {
-                        JSONObject d = delivery.getJSONObject(j);
-                        String id = d.getString("id");
-                        int left = Math.max(0, inventory.getIntValue(id) - d.getIntValue("count"));
-                        inventory.put(id, left);
-                        inventoryDelta.put(id, left);
+                node.put("stock", remain);
+                // 不要 remove("completeWorkTime")：交空后要立刻重算下一单，否则一直显示停工
+                long batchNow = ArknightsApplication.getTimestamp();
+                node.put("lastUpdateTime", batchNow);
+                JSONObject batchSlot = building.getJSONObject("roomSlots") == null ? null
+                        : building.getJSONObject("roomSlots").getJSONObject(slotId);
+                int batchLevel = batchSlot == null ? 1 : Math.max(1, batchSlot.getIntValue("level"));
+                advanceTrading(node, batchLevel, batchNow,
+                        batchSlot == null ? new JSONArray() : batchSlot.getJSONArray("charInstIds"));
+                if (!gains.isEmpty()) {
+                    delivered.put(slotId, gains);
+                    // 批量交付也要推进贸易站任务：p0=1 订单数，p0=0/2 指定货物
+                    com.hypergryph.arknights.core.function.MissionHelper
+                            .addProgressFiltered(userData, "DeliveryOrder", "1", null, 1);
+                    for (int g = 0; g < gains.size(); g++) {
+                        JSONObject gain = gains.getJSONObject(g);
+                        String gainId = gain.getString("id");
+                        int gainCnt = gain.getIntValue("count");
+                        com.hypergryph.arknights.core.function.MissionHelper
+                                .addProgressFiltered(userData, "DeliveryOrder", "0", gainId, gainCnt);
+                        com.hypergryph.arknights.core.function.MissionHelper
+                                .addProgressFiltered(userData, "DeliveryOrder", "2", gainId, gainCnt);
                     }
-                }
-                JSONObject gain = order.getJSONObject("gain");
-                if (gain != null) {
-                    String type = gain.getString("type");
-                    String id = gain.getString("id");
-                    int count = gain.getIntValue("count");
-                    if ("GOLD".equals(type)) {
-                        goldDelta += count;
-                    } else {
-                        inventory.put(id, inventory.getIntValue(id) + count);
-                        inventoryDelta.put(id, inventory.getIntValue(id));
-                    }
-                    JSONObject bundle = new JSONObject(true);
-                    bundle.put("id", id);
-                    bundle.put("type", type);
-                    bundle.put("count", count);
-                    gains.add(bundle);
                 }
             }
 
-            node.put("stock", remain);
-            // 不要 remove("completeWorkTime")：交空后要立刻重算下一单，否则一直显示停工
-            long batchNow = ArknightsApplication.getTimestamp();
-            node.put("lastUpdateTime", batchNow);
-            JSONObject batchSlot = building.getJSONObject("roomSlots") == null ? null
-                    : building.getJSONObject("roomSlots").getJSONObject(slotId);
-            int batchLevel = batchSlot == null ? 1 : Math.max(1, batchSlot.getIntValue("level"));
-            advanceTrading(node, batchLevel, batchNow,
-                    batchSlot == null ? new JSONArray() : batchSlot.getJSONArray("charInstIds"));
-            if (!gains.isEmpty()) {
-                delivered.put(slotId, gains);
-                // 批量交付也要推进贸易站任务：p0=1 订单数，p0=0/2 指定货物
-                com.hypergryph.arknights.core.function.MissionHelper
-                        .addProgressFiltered(userData, "DeliveryOrder", "1", null, 1);
-                for (int g = 0; g < gains.size(); g++) {
-                    JSONObject gain = gains.getJSONObject(g);
-                    String gainId = gain.getString("id");
-                    int gainCnt = gain.getIntValue("count");
-                    com.hypergryph.arknights.core.function.MissionHelper
-                            .addProgressFiltered(userData, "DeliveryOrder", "0", gainId, gainCnt);
-                    com.hypergryph.arknights.core.function.MissionHelper
-                            .addProgressFiltered(userData, "DeliveryOrder", "2", gainId, gainCnt);
-                }
+            if (goldDelta > 0) {
+                long gold = status.getLongValue("gold") + goldDelta;
+                status.put("gold", gold);
+                statusDelta.put("gold", gold);
             }
-        }
 
-        if (goldDelta > 0) {
-            long gold = status.getLongValue("gold") + goldDelta;
-            status.put("gold", gold);
-            statusDelta.put("gold", gold);
-        }
+            userDao.setUserData(account.getUid(), userData);
 
-        userDao.setUserData(account.getUid(), userData);
+            JSONObject roomsDelta = new JSONObject(true);
+            JSONObject tradingDelta = new JSONObject(true);
+            for (String slotId : delivered.keySet()) {
+                tradingDelta.put(slotId, trading.getJSONObject(slotId).clone());
+            }
+            if (!tradingDelta.isEmpty()) {
+                roomsDelta.put("TRADING", tradingDelta);
+            }
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("rooms", roomsDelta);
 
-        JSONObject roomsDelta = new JSONObject(true);
-        JSONObject tradingDelta = new JSONObject(true);
-        for (String slotId : delivered.keySet()) {
-            tradingDelta.put(slotId, trading.getJSONObject(slotId).clone());
-        }
-        if (!tradingDelta.isEmpty()) {
-            roomsDelta.put("TRADING", tradingDelta);
-        }
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("rooms", roomsDelta);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            if (!statusDelta.isEmpty()) {
+                modified.put("status", statusDelta);
+            }
+            if (!inventoryDelta.isEmpty()) {
+                modified.put("inventory", inventoryDelta);
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
 
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        if (!statusDelta.isEmpty()) {
-            modified.put("status", statusDelta);
+            result.put("delivered", delivered);
+            result.put("playerDataDelta", playerDataDelta);
+            // old5/09 第 3 项：一键交单成功响应必须有顶层 result: 0，
+            // 缺这个字段客户端总览里的贸易站气泡会一直转圈/判定失败
+            result.put("result", 0);
+            ArknightsApplication.LOGGER.info("[deliveryBatchOrder] 交付完成: {}（gold +{}?", delivered, goldDelta);
+            return withEmptyDelta(result);
         }
-        if (!inventoryDelta.isEmpty()) {
-            modified.put("inventory", inventoryDelta);
-        }
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("delivered", delivered);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[deliveryBatchOrder] 交付完成: {}（gold +{}?", delivered, goldDelta);
-        return result;
     }
 
     @PostMapping(
@@ -6812,108 +7509,117 @@ public class building {
 
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
-            return result;
+            return withEmptyDelta(result);
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts.size() != 1) {
             response.setStatus(401);
-            return result;
+            return withEmptyDelta(result);
         }
         Account account = accounts.get(0);
 
         loadLayout();
 
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject roomSlots = building.getJSONObject("roomSlots");
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("MANUFACTURE");
-        if (bucket == null || bucket.isEmpty()) {
-            return result;
-        }
-
-        JSONObject inventory = userData.getJSONObject("inventory");
-        if (inventory == null) {
-            inventory = new JSONObject(true);
-            userData.put("inventory", inventory);
-        }
-
-        List<String> targets = new ArrayList<>();
-        if (slotList == null || slotList.isEmpty()) {
-            targets.addAll(bucket.keySet());
-        } else {
-            for (int i = 0; i < slotList.size(); i++) {
-                targets.add(slotList.getString(i));
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject roomSlots = building.getJSONObject("roomSlots");
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("MANUFACTURE");
+            if (bucket == null || bucket.isEmpty()) {
+                // 无制造站：合法 200 早退，补 result:0 + 空增量（old6/03）
+                result.put("result", 0);
+                return withEmptyDelta(result);
             }
-        }
 
-        long now = ArknightsApplication.getTimestamp();
-        JSONObject inventoryDelta = new JSONObject(true);
-        JSONObject slotsDelta = new JSONObject(true);
-
-        for (String slotId : targets) {
-            JSONObject node = bucket.getJSONObject(slotId);
-            if (node == null) {
-                continue;
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
             }
-            JSONObject slot = roomSlots.getJSONObject(slotId);
-            int level = slot == null ? 1 : Math.max(1, slot.getIntValue("level"));
 
-            advanceManufacture(node, level, now);
-
-            int out = node.getIntValue("outputSolutionCnt");
-            if (out > 0) {
-                String itemId = null;
-                int perUnit = 1;
-                JSONObject formula = MANUFACT_FORMULAS.getJSONObject(node.getString("formulaId"));
-                if (formula != null) {
-                    itemId = formula.getString("itemId");
-                    perUnit = Math.max(1, formula.getIntValue("count"));
+            List<String> targets = new ArrayList<>();
+            if (slotList == null || slotList.isEmpty()) {
+                targets.addAll(bucket.keySet());
+            } else {
+                for (int i = 0; i < slotList.size(); i++) {
+                    targets.add(slotList.getString(i));
                 }
-                if (itemId != null) {
-                    int add = out * perUnit;
-                    inventory.put(itemId, inventory.getIntValue(itemId) + add);
-                    inventoryDelta.put(itemId, inventory.getIntValue(itemId));
-                    ArknightsApplication.LOGGER.info("[settleManufacture] {} 收取 {} ×{}", slotId, itemId, add);
-                    // p0="1" 收集次数 +1；p0="0"/"2" 指定物品数量 +add（按产物 itemId 过滤）
-                    com.hypergryph.arknights.core.function.MissionHelper
-                            .addProgressFiltered(userData, "ManufactureItem", "1", null, 1);
-                    com.hypergryph.arknights.core.function.MissionHelper
-                            .addProgressFiltered(userData, "ManufactureItem", "0", itemId, add);
-                    com.hypergryph.arknights.core.function.MissionHelper
-                            .addProgressFiltered(userData, "ManufactureItem", "2", itemId, add);
+            }
+
+            long now = ArknightsApplication.getTimestamp();
+            JSONObject inventoryDelta = new JSONObject(true);
+            JSONObject slotsDelta = new JSONObject(true);
+
+            for (String slotId : targets) {
+                JSONObject node = bucket.getJSONObject(slotId);
+                if (node == null) {
+                    continue;
                 }
-                node.put("outputSolutionCnt", 0);
+                JSONObject slot = roomSlots.getJSONObject(slotId);
+                int level = slot == null ? 1 : Math.max(1, slot.getIntValue("level"));
+
+                advanceManufacture(node, level, now);
+
+                int out = node.getIntValue("outputSolutionCnt");
+                if (out > 0) {
+                    String itemId = null;
+                    int perUnit = 1;
+                    JSONObject formula = MANUFACT_FORMULAS.getJSONObject(node.getString("formulaId"));
+                    if (formula != null) {
+                        itemId = formula.getString("itemId");
+                        perUnit = Math.max(1, formula.getIntValue("count"));
+                    }
+                    if (itemId != null) {
+                        int add = out * perUnit;
+                        inventory.put(itemId, inventory.getIntValue(itemId) + add);
+                        inventoryDelta.put(itemId, inventory.getIntValue(itemId));
+                        ArknightsApplication.LOGGER.info("[settleManufacture] {} 收取 {} ×{}", slotId, itemId, add);
+                        // p0="1" 收集次数 +1；p0="0"/"2" 指定物品数量 +add（按产物 itemId 过滤）
+                        com.hypergryph.arknights.core.function.MissionHelper
+                                .addProgressFiltered(userData, "ManufactureItem", "1", null, 1);
+                        com.hypergryph.arknights.core.function.MissionHelper
+                                .addProgressFiltered(userData, "ManufactureItem", "0", itemId, add);
+                        com.hypergryph.arknights.core.function.MissionHelper
+                                .addProgressFiltered(userData, "ManufactureItem", "2", itemId, add);
+                    }
+                    node.put("outputSolutionCnt", 0);
+                }
+
+                if (node.getIntValue("remainSolutionCnt") > 0 && node.getIntValue("state") == 0) {
+                    node.put("state", 1);           // RUN
+                    node.put("lastUpdateTime", now);
+                }
+                slotsDelta.put(slotId, node.clone());
             }
 
-            if (node.getIntValue("remainSolutionCnt") > 0 && node.getIntValue("state") == 0) {
-                node.put("state", 1);           // RUN
-                node.put("lastUpdateTime", now);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject typeDelta = new JSONObject(true);
+            typeDelta.put("MANUFACTURE", slotsDelta);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("rooms", typeDelta);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            if (!inventoryDelta.isEmpty()) {
+                modified.put("inventory", inventoryDelta);
             }
-            slotsDelta.put(slotId, node.clone());
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            result.put("playerDataDelta", playerDataDelta);
+            return withEmptyDelta(result);
         }
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject typeDelta = new JSONObject(true);
-        typeDelta.put("MANUFACTURE", slotsDelta);
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("rooms", typeDelta);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingDelta);
-        if (!inventoryDelta.isEmpty()) {
-            modified.put("inventory", inventoryDelta);
-        }
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     @PostMapping(value = {"/workshopSynthesis"}, produces = {"application/json;charset=UTF-8"})
@@ -6939,133 +7645,140 @@ public class building {
 
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject inventory = userData.getJSONObject("inventory");
-        JSONObject status = userData.getJSONObject("status");
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject inventory = userData.getJSONObject("inventory");
+            JSONObject status = userData.getJSONObject("status");
 
-        JSONArray costs = formula.getJSONArray("costs");
-        List<String> lack = new ArrayList<>();
-        if (costs != null) {
-            for (int i = 0; i < costs.size(); i++) {
-                JSONObject c = costs.getJSONObject(i);
-                String id = c.getString("id");
-                int need = c.getIntValue("count") * times;
-                int have = inventory.getIntValue(id);
-                if (have < need) {
-                    lack.add("材料 " + id + " ??" + need + " ? " + have);
+            JSONArray costs = formula.getJSONArray("costs");
+            List<String> lack = new ArrayList<>();
+            if (costs != null) {
+                for (int i = 0; i < costs.size(); i++) {
+                    JSONObject c = costs.getJSONObject(i);
+                    String id = c.getString("id");
+                    int need = c.getIntValue("count") * times;
+                    int have = inventory.getIntValue(id);
+                    if (have < need) {
+                        lack.add("材料 " + id + " ??" + need + " ? " + have);
+                    }
                 }
             }
-        }
-        long goldCost = (long) formula.getIntValue("goldCost") * times;
-        if (status.getLongValue("gold") < goldCost) {
-            lack.add("龙门币不足" + goldCost + " ? " + status.getLongValue("gold"));
-        }
-        if (!lack.isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "材料不足: " + String.join("?", lack));
-            return bad;
-        }
-
-        JSONObject inventoryDelta = new JSONObject(true);
-        if (costs != null) {
-            for (int i = 0; i < costs.size(); i++) {
-                JSONObject c = costs.getJSONObject(i);
-                String id = c.getString("id");
-                int left = Math.max(0, inventory.getIntValue(id) - c.getIntValue("count") * times);
-                inventory.put(id, left);
-                inventoryDelta.put(id, left);
+            long goldCost = (long) formula.getIntValue("goldCost") * times;
+            if (status.getLongValue("gold") < goldCost) {
+                lack.add("龙门币不足" + goldCost + " ? " + status.getLongValue("gold"));
             }
-        }
-        long goldLeft = status.getLongValue("gold") - goldCost;
-        status.put("gold", goldLeft);
+            if (!lack.isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "材料不足: " + String.join("?", lack));
+                return bad;
+            }
 
-        String itemId = formula.getString("itemId");
-        int outCount = Math.max(1, formula.getIntValue("count")) * times;
-        int newOut = inventory.getIntValue(itemId) + outCount;
-        inventory.put(itemId, newOut);
-        inventoryDelta.put(itemId, newOut);
-
-        // 官服契约：results 是单个 ItemBundle 对象（不是数组），额外产出才放 additional[]
-        JSONObject main = new JSONObject(true);
-        main.put("type", "MATERIAL");
-        main.put("id", itemId);
-        main.put("count", outCount);
-
-        JSONArray additional = new JSONArray();
-        double rate = formula.getDoubleValue("extraOutcomeRate");
-        JSONArray groups = formula.getJSONArray("extraOutcomeGroup");
-        // 加工站干员技能提高额外产出概率（官方语义：在基础概率上叠加百分比加成）
-        String workshopSlot = null;
-        JSONObject buildingNode = userData.getJSONObject("building");
-        JSONObject bSlots = buildingNode == null ? null : buildingNode.getJSONObject("roomSlots");
-        if (bSlots != null) {
-            for (String sid : bSlots.keySet()) {
-                JSONObject s = bSlots.getJSONObject(sid);
-                if (s != null && "WORKSHOP".equals(s.getString("roomId")) && s.getIntValue("state") == 2) {
-                    workshopSlot = sid;
-                    break;
+            JSONObject inventoryDelta = new JSONObject(true);
+            if (costs != null) {
+                for (int i = 0; i < costs.size(); i++) {
+                    JSONObject c = costs.getJSONObject(i);
+                    String id = c.getString("id");
+                    int left = Math.max(0, inventory.getIntValue(id) - c.getIntValue("count") * times);
+                    inventory.put(id, left);
+                    inventoryDelta.put(id, left);
                 }
             }
-        }
-        double workshopBonus = workshopSlot == null ? 0
-                : roomCharBuffSpeed(userData, bSlots, workshopSlot, "WORKSHOP");
-        final double effRate = workshopExtraRate(rate, workshopBonus);
-        if (groups != null && !groups.isEmpty() && effRate > 0) {
-            for (int t = 0; t < times; t++) {
-                if (Math.random() >= effRate) {
-                    continue;
-                }
-                JSONObject pick = groups.getJSONObject((int) (Math.random() * groups.size()));
-                String extraId = pick.getString("itemId");
-                int extraCount = Math.max(1, pick.getIntValue("itemCount"));
-                int after = inventory.getIntValue(extraId) + extraCount;
-                inventory.put(extraId, after);
-                inventoryDelta.put(extraId, after);
-                JSONObject bundle = new JSONObject(true);
-                bundle.put("id", extraId);
-                bundle.put("type", "MATERIAL");
-                bundle.put("count", extraCount);
-                additional.add(bundle);
-            }
-        }
-        if (workshopBonus > 0) {
-            ArknightsApplication.LOGGER.info("[building] 加工站干员加成 +{}% → 额外产出概率 {}% → {}%",
-                    Math.round(workshopBonus * 100), Math.round(rate * 100), Math.round(effRate * 100));
-        }
+            long goldLeft = status.getLongValue("gold") - goldCost;
+            status.put("gold", goldLeft);
 
-        // 加工站任务埋点：param = [0, 需要数量, 物品ID] → 按物品 ID 过滤后累加实际产出
-        com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(
-                userData, "WorkshopSynthesis", null, itemId, Math.max(1, outCount));
-        // 只有真的掉了额外产出才计数（原先无条件 +1）
-        if (!additional.isEmpty()) {
+            String itemId = formula.getString("itemId");
+            int outCount = Math.max(1, formula.getIntValue("count")) * times;
+            int newOut = inventory.getIntValue(itemId) + outCount;
+            inventory.put(itemId, newOut);
+            inventoryDelta.put(itemId, newOut);
+
+            // 官服契约：results 是单个 ItemBundle 对象（不是数组），额外产出才放 additional[]
+            JSONObject main = new JSONObject(true);
+            main.put("type", "MATERIAL");
+            main.put("id", itemId);
+            main.put("count", outCount);
+
+            JSONArray additional = new JSONArray();
+            double rate = formula.getDoubleValue("extraOutcomeRate");
+            JSONArray groups = formula.getJSONArray("extraOutcomeGroup");
+            // 加工站干员技能提高额外产出概率（官方语义：在基础概率上叠加百分比加成）
+            String workshopSlot = null;
+            JSONObject buildingNode = userData.getJSONObject("building");
+            JSONObject bSlots = buildingNode == null ? null : buildingNode.getJSONObject("roomSlots");
+            if (bSlots != null) {
+                for (String sid : bSlots.keySet()) {
+                    JSONObject s = bSlots.getJSONObject(sid);
+                    if (s != null && "WORKSHOP".equals(s.getString("roomId")) && s.getIntValue("state") == 2) {
+                        workshopSlot = sid;
+                        break;
+                    }
+                }
+            }
+            double workshopBonus = workshopSlot == null ? 0
+                    : roomCharBuffSpeed(userData, bSlots, workshopSlot, "WORKSHOP");
+            final double effRate = workshopExtraRate(rate, workshopBonus);
+            if (groups != null && !groups.isEmpty() && effRate > 0) {
+                for (int t = 0; t < times; t++) {
+                    if (Math.random() >= effRate) {
+                        continue;
+                    }
+                    JSONObject pick = groups.getJSONObject((int) (Math.random() * groups.size()));
+                    String extraId = pick.getString("itemId");
+                    int extraCount = Math.max(1, pick.getIntValue("itemCount"));
+                    int after = inventory.getIntValue(extraId) + extraCount;
+                    inventory.put(extraId, after);
+                    inventoryDelta.put(extraId, after);
+                    JSONObject bundle = new JSONObject(true);
+                    bundle.put("id", extraId);
+                    bundle.put("type", "MATERIAL");
+                    bundle.put("count", extraCount);
+                    additional.add(bundle);
+                }
+            }
+            if (workshopBonus > 0) {
+                ArknightsApplication.LOGGER.info("[building] 加工站干员加成 +{}% → 额外产出概率 {}% → {}%",
+                        Math.round(workshopBonus * 100), Math.round(rate * 100), Math.round(effRate * 100));
+            }
+
+            // 加工站任务埋点：param = [0, 需要数量, 物品ID] → 按物品 ID 过滤后累加实际产出
             com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(
-                    userData, "WorkshopExBonus", null, null, additional.size());
+                    userData, "WorkshopSynthesis", null, itemId, Math.max(1, outCount));
+            // 只有真的掉了额外产出才计数（原先无条件 +1）
+            if (!additional.isEmpty()) {
+                com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(
+                        userData, "WorkshopExBonus", null, null, additional.size());
+            }
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("inventory", inventoryDelta);
+            JSONObject statusDelta = new JSONObject(true);
+            statusDelta.put("gold", goldLeft);
+            modified.put("status", statusDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("results", main);
+            result.put("additional", additional);
+            result.put("recoverCost", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 加工 {} ×{} → {}×{}，额外产出 {} 总龙门币 -{}",
+                    formulaId, times, itemId, outCount, additional.size(), goldCost);
+            return result;
         }
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("inventory", inventoryDelta);
-        JSONObject statusDelta = new JSONObject(true);
-        statusDelta.put("gold", goldLeft);
-        modified.put("status", statusDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("results", main);
-        result.put("additional", additional);
-        result.put("recoverCost", 0);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] 加工 {} ×{} → {}×{}，额外产出 {} 总龙门币 -{}",
-                formulaId, times, itemId, outCount, additional.size(), goldCost);
-        return result;
     }
 
     @PostMapping(value = {"/changeDiySolution"}, produces = {"application/json;charset=UTF-8"})
@@ -7081,108 +7794,115 @@ public class building {
         loadLayout();
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
-        if (slot == null || slot.getIntValue("state") != 2) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + roomSlotId);
-            return bad;
-        }
-        String roomType = slot.getString("roomId");
-        int level = Math.max(1, slot.getIntValue("level"));
-        JSONObject rooms = building.getJSONObject("rooms");
-        if (rooms == null) {
-            rooms = new JSONObject(true);
-            building.put("rooms", rooms);
-        }
-        JSONObject bucket = rooms.getJSONObject(roomType);
-        if (bucket == null) {
-            bucket = new JSONObject(true);
-            rooms.put(roomType, bucket);
-        }
-        JSONObject node = bucket.getJSONObject(roomSlotId);
-        if (node == null) {
-            node = defaultRoomData(roomType, level, ArknightsApplication.getTimestamp());
-            bucket.put(roomSlotId, node);
-        }
-
-        JSONObject req = jsonBody.getJSONObject("solution");
-        JSONObject solution = new JSONObject(true);
-        solution.put("wallPaper", req == null ? null : req.get("wallPaper"));
-        solution.put("floor", req == null ? null : req.get("floor"));
-        solution.put("carpet", req == null || req.getJSONArray("carpet") == null ? new JSONArray() : req.getJSONArray("carpet"));
-        solution.put("other", req == null || req.getJSONArray("other") == null ? new JSONArray() : req.getJSONArray("other"));
-
-        JSONObject furniture = building.getJSONObject("furniture");
-        if (furniture == null) {
-            furniture = new JSONObject(true);
-            building.put("furniture", furniture);
-        }
-        java.util.Map<String, Integer> need = new java.util.HashMap<>();
-        for (String key : new String[]{"carpet", "other"}) {
-            JSONArray list = solution.getJSONArray(key);
-            for (int i = 0; i < list.size(); i++) {
-                JSONObject it = list.getJSONObject(i);
-                String id = it == null ? null : it.getString("id");
-                if (id != null) {
-                    need.merge(id, 1, Integer::sum);
-                }
-            }
-        }
-        for (java.util.Map.Entry<String, Integer> e : need.entrySet()) {
-            JSONObject own = furniture.getJSONObject(e.getKey());
-            int have = own == null ? 0 : own.getIntValue("count");
-            if (have < e.getValue()) {
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject slot = slots == null ? null : slots.getJSONObject(roomSlotId);
+            if (slot == null || slot.getIntValue("state") != 2) {
                 JSONObject bad = new JSONObject(true);
                 bad.put("result", 1);
-                bad.put("error", "家具不足: " + e.getKey() + " ??" + e.getValue() + " 件，? " + have);
+                bad.put("error", "房间槽不存在: " + roomSlotId);
                 return bad;
             }
-        }
-
-        node.put("diySolution", solution);
-        node.put("comfort", dormComfort(node));
-        if (node.getJSONArray("lockQueue") == null) {
-            JSONArray lock = new JSONArray();
-            for (int i = 0; i < 5; i++) {
-                lock.add(0);
+            String roomType = slot.getString("roomId");
+            int level = Math.max(1, slot.getIntValue("level"));
+            JSONObject rooms = building.getJSONObject("rooms");
+            if (rooms == null) {
+                rooms = new JSONObject(true);
+                building.put("rooms", rooms);
             }
-            node.put("lockQueue", lock);
+            JSONObject bucket = rooms.getJSONObject(roomType);
+            if (bucket == null) {
+                bucket = new JSONObject(true);
+                rooms.put(roomType, bucket);
+            }
+            JSONObject node = bucket.getJSONObject(roomSlotId);
+            if (node == null) {
+                node = defaultRoomData(roomType, level, ArknightsApplication.getTimestamp());
+                bucket.put(roomSlotId, node);
+            }
+
+            JSONObject req = jsonBody.getJSONObject("solution");
+            JSONObject solution = new JSONObject(true);
+            solution.put("wallPaper", req == null ? null : req.get("wallPaper"));
+            solution.put("floor", req == null ? null : req.get("floor"));
+            solution.put("carpet", req == null || req.getJSONArray("carpet") == null ? new JSONArray() : req.getJSONArray("carpet"));
+            solution.put("other", req == null || req.getJSONArray("other") == null ? new JSONArray() : req.getJSONArray("other"));
+
+            JSONObject furniture = building.getJSONObject("furniture");
+            if (furniture == null) {
+                furniture = new JSONObject(true);
+                building.put("furniture", furniture);
+            }
+            java.util.Map<String, Integer> need = new java.util.HashMap<>();
+            for (String key : new String[]{"carpet", "other"}) {
+                JSONArray list = solution.getJSONArray(key);
+                for (int i = 0; i < list.size(); i++) {
+                    JSONObject it = list.getJSONObject(i);
+                    String id = it == null ? null : it.getString("id");
+                    if (id != null) {
+                        need.merge(id, 1, Integer::sum);
+                    }
+                }
+            }
+            for (java.util.Map.Entry<String, Integer> e : need.entrySet()) {
+                JSONObject own = furniture.getJSONObject(e.getKey());
+                int have = own == null ? 0 : own.getIntValue("count");
+                if (have < e.getValue()) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "家具不足: " + e.getKey() + " ??" + e.getValue() + " 件，? " + have);
+                    return bad;
+                }
+            }
+
+            node.put("diySolution", solution);
+            node.put("comfort", dormComfort(node));
+            if (node.getJSONArray("lockQueue") == null) {
+                JSONArray lock = new JSONArray();
+                for (int i = 0; i < 5; i++) {
+                    lock.add(0);
+                }
+                node.put("lockQueue", lock);
+            }
+            int inUseTotal = recomputeFurnitureInUse(building);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject Building = new JSONObject(true);
+            Building.put("roomSlots", building.getJSONObject("roomSlots"));
+            Building.put("rooms", building.getJSONObject("rooms"));
+            Building.put("chars", building.getJSONObject("chars"));
+            Building.put("status", building.getJSONObject("status"));
+            Building.put("furniture", building.getJSONObject("furniture"));
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", Building);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] {} 布置完成: {} 种家具，comfort={}，占用 {}",
+                    roomSlotId, need.size(), node.getIntValue("comfort"), inUseTotal);
+            return result;
         }
-        int inUseTotal = recomputeFurnitureInUse(building);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject Building = new JSONObject(true);
-        Building.put("roomSlots", building.getJSONObject("roomSlots"));
-        Building.put("rooms", building.getJSONObject("rooms"));
-        Building.put("chars", building.getJSONObject("chars"));
-        Building.put("status", building.getJSONObject("status"));
-        Building.put("furniture", building.getJSONObject("furniture"));
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", Building);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] {} 布置完成: {} 种家具，comfort={}，占用 {}",
-                roomSlotId, need.size(), node.getIntValue("comfort"), inUseTotal);
-        return result;
     }
 
     @PostMapping(value = {"/editLockQueue"}, produces = {"application/json;charset=UTF-8"})
@@ -7198,58 +7918,65 @@ public class building {
         loadLayout();
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building.getJSONObject("roomSlots");
-        JSONObject rooms = building.getJSONObject("rooms");
-        if (rooms == null) {
-            rooms = new JSONObject(true);
-            building.put("rooms", rooms);
-        }
-        if (lockPos != null) {
-            for (String slotId : new ArrayList<>(lockPos.keySet())) {
-                JSONObject slot = slots == null ? null : slots.getJSONObject(slotId);
-                if (slot == null) {
-                    ArknightsApplication.LOGGER.warn("[building] editLockQueue ?槽位 {}", slotId);
-                    continue;
-                }
-                String roomType = slot.getString("roomId");
-                int level = Math.max(1, slot.getIntValue("level"));
-                JSONObject bucket = rooms.getJSONObject(roomType);
-                if (bucket == null) {
-                    bucket = new JSONObject(true);
-                    rooms.put(roomType, bucket);
-                }
-                JSONObject node = bucket.getJSONObject(slotId);
-                if (node == null) {
-                    node = defaultRoomData(roomType, level, ArknightsApplication.getTimestamp());
-                    bucket.put(slotId, node);
-                }
-                node.put("lockQueue", lockPos.getJSONArray(slotId));
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building.getJSONObject("roomSlots");
+            JSONObject rooms = building.getJSONObject("rooms");
+            if (rooms == null) {
+                rooms = new JSONObject(true);
+                building.put("rooms", rooms);
             }
+            if (lockPos != null) {
+                for (String slotId : new ArrayList<>(lockPos.keySet())) {
+                    JSONObject slot = slots == null ? null : slots.getJSONObject(slotId);
+                    if (slot == null) {
+                        ArknightsApplication.LOGGER.warn("[building] editLockQueue ?槽位 {}", slotId);
+                        continue;
+                    }
+                    String roomType = slot.getString("roomId");
+                    int level = Math.max(1, slot.getIntValue("level"));
+                    JSONObject bucket = rooms.getJSONObject(roomType);
+                    if (bucket == null) {
+                        bucket = new JSONObject(true);
+                        rooms.put(roomType, bucket);
+                    }
+                    JSONObject node = bucket.getJSONObject(slotId);
+                    if (node == null) {
+                        node = defaultRoomData(roomType, level, ArknightsApplication.getTimestamp());
+                        bucket.put(slotId, node);
+                    }
+                    node.put("lockQueue", lockPos.getJSONArray(slotId));
+                }
+            }
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject Building = new JSONObject(true);
+            Building.put("roomSlots", building.getJSONObject("roomSlots"));
+            Building.put("rooms", building.getJSONObject("rooms"));
+            Building.put("chars", building.getJSONObject("chars"));
+            Building.put("status", building.getJSONObject("status"));
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", Building);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject Building = new JSONObject(true);
-        Building.put("roomSlots", building.getJSONObject("roomSlots"));
-        Building.put("rooms", building.getJSONObject("rooms"));
-        Building.put("chars", building.getJSONObject("chars"));
-        Building.put("status", building.getJSONObject("status"));
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", Building);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     private static double trainingBuffSpeed(String trainerCharId) {
@@ -7313,10 +8040,8 @@ public class building {
             node.put("lastUpdateTime", now);
             return true;
         }
+        // 不截断：下线多久就补算多久（原来 600 秒上限会吞掉专精进度，old5/03）
         long elapsed = now - last;
-        if (elapsed > 600) {
-            elapsed = 600;              // 离线补算上限 10 分钟
-        }
         double speed = trainingSpeedOf(userData, node, trainee);
         double left = trainee.getDoubleValue("processPoint") - elapsed * speed;
         node.put("lastUpdateTime", now);
@@ -7446,142 +8171,149 @@ public class building {
         loadLayout();
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        Object[] hit = findIdleTrainee(building);
-        if (hit == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "训练室里没有待练（已指派且空闲）的学员");
-            return bad;
-        }
-        String slotId = (String) hit[0];
-        JSONObject node = (JSONObject) hit[1];
-        JSONObject trainee = node.getJSONObject("trainee");
-        int charInstId = trainee.getIntValue("charInstId");
-        JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
-        JSONObject tc = troopChars.getJSONObject(String.valueOf(charInstId));
-        if (tc == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "学员不存在: " + charInstId);
-            return bad;
-        }
-        String charId = tc.getString("charId");
-        JSONObject charDef = ArknightsApplication.characterJson.getJSONObject(charId);
-        JSONArray skillsDef = charDef == null ? null : charDef.getJSONArray("skills");
-        if (skillsDef == null || skillIndex < 0 || skillIndex >= skillsDef.size() - 1) {
-        }
-        if (skillsDef == null || skillIndex < 0 || skillIndex >= skillsDef.size()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "？？？ " + skillIndex);
-            return bad;
-        }
-        JSONArray conds = skillsDef.getJSONObject(skillIndex).getJSONArray("levelUpCostCond");
-        JSONArray charSkills = tc.getJSONArray("skills");
-        int curLevel = 0;
-        if (charSkills != null && skillIndex < charSkills.size()) {
-            curLevel = charSkills.getJSONObject(skillIndex).getIntValue("specializeLevel");
-        }
-        if (conds == null || curLevel >= conds.size()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该技能已经满专精（专精等级 " + curLevel + "）");
-            return bad;
-        }
-        // 训练室等级限制：目标专精等级（当前+1）不能超过本房间等级允许的上限
-        int targetLevel = curLevel + 1;
-        JSONObject roomSlots = building.getJSONObject("roomSlots");
-        JSONObject roomSlot = roomSlots == null ? null : roomSlots.getJSONObject(slotId);
-        int roomLevel = roomSlot == null ? 0 : roomSlot.getIntValue("level");
-        int levelLimit = specSkillLimitOfRoomLevel(roomLevel);
-        if (targetLevel > levelLimit) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "训练室等级不足：目标专精 " + targetLevel + " 级需要 "
-                    + targetLevel + " 级训练室，当前 " + roomLevel + " 级（上限 " + levelLimit + "）");
-            ArknightsApplication.LOGGER.info("[building] upgradeSpecialization 拒绝：{} 训练室 {} 级上限 {}，目标 {}",
-                    slotId, roomLevel, levelLimit, targetLevel);
-            return bad;
-        }
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            Object[] hit = findIdleTrainee(building);
+            if (hit == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "训练室里没有待练（已指派且空闲）的学员");
+                return bad;
+            }
+            String slotId = (String) hit[0];
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject trainee = node.getJSONObject("trainee");
+            int charInstId = trainee.getIntValue("charInstId");
+            JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
+            JSONObject tc = troopChars.getJSONObject(String.valueOf(charInstId));
+            if (tc == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "学员不存在: " + charInstId);
+                return bad;
+            }
+            String charId = tc.getString("charId");
+            JSONObject charDef = ArknightsApplication.characterJson.getJSONObject(charId);
+            JSONArray skillsDef = charDef == null ? null : charDef.getJSONArray("skills");
+            if (skillsDef == null || skillIndex < 0 || skillIndex >= skillsDef.size() - 1) {
+            }
+            if (skillsDef == null || skillIndex < 0 || skillIndex >= skillsDef.size()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "？？？ " + skillIndex);
+                return bad;
+            }
+            JSONArray conds = skillsDef.getJSONObject(skillIndex).getJSONArray("levelUpCostCond");
+            JSONArray charSkills = tc.getJSONArray("skills");
+            int curLevel = 0;
+            if (charSkills != null && skillIndex < charSkills.size()) {
+                curLevel = charSkills.getJSONObject(skillIndex).getIntValue("specializeLevel");
+            }
+            if (conds == null || curLevel >= conds.size()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "该技能已经满专精（专精等级 " + curLevel + "）");
+                return bad;
+            }
+            // 训练室等级限制：目标专精等级（当前+1）不能超过本房间等级允许的上限
+            int targetLevel = curLevel + 1;
+            JSONObject roomSlots = building.getJSONObject("roomSlots");
+            JSONObject roomSlot = roomSlots == null ? null : roomSlots.getJSONObject(slotId);
+            int roomLevel = roomSlot == null ? 0 : roomSlot.getIntValue("level");
+            int levelLimit = specSkillLimitOfRoomLevel(roomLevel);
+            if (targetLevel > levelLimit) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "训练室等级不足：目标专精 " + targetLevel + " 级需要 "
+                        + targetLevel + " 级训练室，当前 " + roomLevel + " 级（上限 " + levelLimit + "）");
+                ArknightsApplication.LOGGER.info("[building] upgradeSpecialization 拒绝：{} 训练室 {} 级上限 {}，目标 {}",
+                        slotId, roomLevel, levelLimit, targetLevel);
+                return bad;
+            }
 
-        JSONObject cond = conds.getJSONObject(curLevel);
-        int lvlUpTime = cond.getIntValue("lvlUpTime");
-        JSONArray costs = cond.getJSONArray("levelUpCost");
+            JSONObject cond = conds.getJSONObject(curLevel);
+            int lvlUpTime = cond.getIntValue("lvlUpTime");
+            JSONArray costs = cond.getJSONArray("levelUpCost");
 
-        JSONObject inventory = userData.getJSONObject("inventory");
-        List<String> lack = new ArrayList<>();
-        if (costs != null) {
-            for (int i = 0; i < costs.size(); i++) {
-                JSONObject c = costs.getJSONObject(i);
-                String id = c.getString("id");
-                int need = c.getIntValue("count");
-                if (inventory.getIntValue(id) < need) {
-                    lack.add(id + " ??" + need + " ? " + inventory.getIntValue(id));
+            JSONObject inventory = userData.getJSONObject("inventory");
+            List<String> lack = new ArrayList<>();
+            if (costs != null) {
+                for (int i = 0; i < costs.size(); i++) {
+                    JSONObject c = costs.getJSONObject(i);
+                    String id = c.getString("id");
+                    int need = c.getIntValue("count");
+                    if (inventory.getIntValue(id) < need) {
+                        lack.add(id + " ??" + need + " ? " + inventory.getIntValue(id));
+                    }
                 }
             }
-        }
-        if (!lack.isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "材料不足: " + String.join("?", lack));
-            return bad;
-        }
-        JSONObject inventoryDelta = new JSONObject(true);
-        if (costs != null) {
-            for (int i = 0; i < costs.size(); i++) {
-                JSONObject c = costs.getJSONObject(i);
-                String id = c.getString("id");
-                int left = inventory.getIntValue(id) - c.getIntValue("count");
-                inventory.put(id, left);
-                inventoryDelta.put(id, left);
+            if (!lack.isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "材料不足: " + String.join("?", lack));
+                return bad;
             }
+            JSONObject inventoryDelta = new JSONObject(true);
+            if (costs != null) {
+                for (int i = 0; i < costs.size(); i++) {
+                    JSONObject c = costs.getJSONObject(i);
+                    String id = c.getString("id");
+                    int left = inventory.getIntValue(id) - c.getIntValue("count");
+                    inventory.put(id, left);
+                    inventoryDelta.put(id, left);
+                }
+            }
+
+            JSONObject buff = node.getJSONObject("buff");
+            double buffSpeed = buff == null ? 0 : buff.getDoubleValue("speed");
+            long now = ArknightsApplication.getTimestamp();
+            trainee.put("state", 1);
+            trainee.put("targetSkill", skillIndex);
+            trainee.put("targetLevel", targetLevel);
+            // 绑定开训时的干员形态：之后换形态不允许照常结算
+            trainee.put("evolvePhase", tc.getIntValue("evolvePhase"));
+            trainee.put("processPoint", lvlUpTime);
+            trainee.put("speed", 1.0 + buffSpeed);
+            node.put("state", 1);
+            node.put("lastUpdateTime", now);
+
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject Building = new JSONObject(true);
+            Building.put("roomSlots", building.getJSONObject("roomSlots"));
+            Building.put("rooms", building.getJSONObject("rooms"));
+            Building.put("chars", building.getJSONObject("chars"));
+            Building.put("status", building.getJSONObject("status"));
+            JSONObject troopDelta = new JSONObject(true);
+            JSONObject charsDelta = new JSONObject(true);
+            charsDelta.put(String.valueOf(charInstId), tc);
+            troopDelta.put("chars", charsDelta);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", Building);
+            modified.put("inventory", inventoryDelta);
+            modified.put("troop", troopDelta);
+            JSONObject eventDelta = new JSONObject(true);
+            JSONObject ev = userData.getJSONObject("event");
+            eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
+            modified.put("event", eventDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 开始训练 {} skillIndex={} 点数={} speed={}",
+                    slotId, skillIndex, lvlUpTime, 1.0 + buffSpeed);
+            return result;
         }
-
-        JSONObject buff = node.getJSONObject("buff");
-        double buffSpeed = buff == null ? 0 : buff.getDoubleValue("speed");
-        long now = ArknightsApplication.getTimestamp();
-        trainee.put("state", 1);
-        trainee.put("targetSkill", skillIndex);
-        trainee.put("targetLevel", targetLevel);
-        // 绑定开训时的干员形态：之后换形态不允许照常结算
-        trainee.put("evolvePhase", tc.getIntValue("evolvePhase"));
-        trainee.put("processPoint", lvlUpTime);
-        trainee.put("speed", 1.0 + buffSpeed);
-        node.put("state", 1);
-        node.put("lastUpdateTime", now);
-
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject Building = new JSONObject(true);
-        Building.put("roomSlots", building.getJSONObject("roomSlots"));
-        Building.put("rooms", building.getJSONObject("rooms"));
-        Building.put("chars", building.getJSONObject("chars"));
-        Building.put("status", building.getJSONObject("status"));
-        JSONObject troopDelta = new JSONObject(true);
-        JSONObject charsDelta = new JSONObject(true);
-        charsDelta.put(String.valueOf(charInstId), tc);
-        troopDelta.put("chars", charsDelta);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", Building);
-        modified.put("inventory", inventoryDelta);
-        modified.put("troop", troopDelta);
-        JSONObject eventDelta = new JSONObject(true);
-        JSONObject ev = userData.getJSONObject("event");
-        eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
-        modified.put("event", eventDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] 开始训练 {} skillIndex={} 点数={} speed={}",
-                slotId, skillIndex, lvlUpTime, 1.0 + buffSpeed);
-        return result;
     }
 
     @PostMapping(value = {"/completeUpgradeSpecialization"}, produces = {"application/json;charset=UTF-8"})
@@ -7595,47 +8327,54 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject rooms = building.getJSONObject("rooms");
-        JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRAINING");
-        JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
-        JSONObject charsDelta = new JSONObject(true);
-        if (bucket != null) {
-            for (String slotId : new ArrayList<>(bucket.keySet())) {
-                JSONObject node = bucket.getJSONObject(slotId);
-                JSONObject trainee = node == null ? null : node.getJSONObject("trainee");
-                if (trainee == null || trainee.getIntValue("state") != 1) {
-                    continue;
-                }
-                if (trainee.getDoubleValue("processPoint") > 0) {
-                    continue;                       // 还没到点，忽?
-                }
-                int charInstId = trainee.getIntValue("charInstId");
-                finishTraining(userData, node);
-                JSONObject tc = troopChars.getJSONObject(String.valueOf(charInstId));
-                if (tc != null) {
-                    charsDelta.put(String.valueOf(charInstId), tc);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject rooms = building.getJSONObject("rooms");
+            JSONObject bucket = rooms == null ? null : rooms.getJSONObject("TRAINING");
+            JSONObject troopChars = userData.getJSONObject("troop").getJSONObject("chars");
+            JSONObject charsDelta = new JSONObject(true);
+            if (bucket != null) {
+                for (String slotId : new ArrayList<>(bucket.keySet())) {
+                    JSONObject node = bucket.getJSONObject(slotId);
+                    JSONObject trainee = node == null ? null : node.getJSONObject("trainee");
+                    if (trainee == null || trainee.getIntValue("state") != 1) {
+                        continue;
+                    }
+                    if (trainee.getDoubleValue("processPoint") > 0) {
+                        continue;                       // 还没到点，忽?
+                    }
+                    int charInstId = trainee.getIntValue("charInstId");
+                    finishTraining(userData, node);
+                    JSONObject tc = troopChars.getJSONObject(String.valueOf(charInstId));
+                    if (tc != null) {
+                        charsDelta.put(String.valueOf(charInstId), tc);
+                    }
                 }
             }
-        }
-        userDao.setUserData(account.getUid(), userData);
+            userDao.setUserData(account.getUid(), userData);
 
-        JSONObject modified = new JSONObject(true);
-        JSONObject buildingDelta = new JSONObject(true);
-        buildingDelta.put("rooms", building.getJSONObject("rooms"));
-        modified.put("building", buildingDelta);
-        if (!charsDelta.isEmpty()) {
-            JSONObject troopDelta = new JSONObject(true);
-            troopDelta.put("chars", charsDelta);
-            modified.put("troop", troopDelta);
+            JSONObject modified = new JSONObject(true);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("rooms", building.getJSONObject("rooms"));
+            modified.put("building", buildingDelta);
+            if (!charsDelta.isEmpty()) {
+                JSONObject troopDelta = new JSONObject(true);
+                troopDelta.put("chars", charsDelta);
+                modified.put("troop", troopDelta);
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     private static int recomputeFurnitureInUse(JSONObject building) {
@@ -7701,76 +8440,83 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        if (building == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "no building data");
-            return bad;
-        }
-        if (type < 0 || type > 4) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "type 必须为 0..4: " + type);
-            return bad;
-        }
-
-        JSONArray assist = building.getJSONArray("assist");
-        if (assist == null || assist.size() < 5) {
-            assist = new JSONArray();
-            for (int i = 0; i < 5; i++) {
-                assist.add(-1);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            if (building == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "no building data");
+                return bad;
             }
-            building.put("assist", assist);
-        }
+            if (type < 0 || type > 4) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "type 必须为 0..4: " + type);
+                return bad;
+            }
 
-        // 同一干员不能占两个槽位
-        if (charInstId > 0) {
-            for (int i = 0; i < 5; i++) {
-                if (assist.getIntValue(i) == charInstId && i != type) {
-                    assist.set(i, -1);
+            JSONArray assist = building.getJSONArray("assist");
+            if (assist == null || assist.size() < 5) {
+                assist = new JSONArray();
+                for (int i = 0; i < 5; i++) {
+                    assist.add(-1);
+                }
+                building.put("assist", assist);
+            }
+
+            // 同一干员不能占两个槽位
+            if (charInstId > 0) {
+                for (int i = 0; i < 5; i++) {
+                    if (assist.getIntValue(i) == charInstId && i != type) {
+                        assist.set(i, -1);
+                    }
                 }
             }
+            assist.set(type, charInstId > 0 ? charInstId : -1);
+
+            JSONObject buildingChars = building.getJSONObject("chars");
+            if (buildingChars == null) {
+                buildingChars = new JSONObject(true);
+                building.put("chars", buildingChars);
+            }
+            if (charInstId > 0 && !buildingChars.containsKey(String.valueOf(charInstId))) {
+                JSONObject entry = new JSONObject(true);
+                entry.put("lastApAddTime", ArknightsApplication.getTimestamp());
+                buildingChars.put(String.valueOf(charInstId), entry);
+            }
+
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SetBuildingAssist", 1);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject Building = new JSONObject(true);
+            Building.put("roomSlots", building.getJSONObject("roomSlots"));
+            Building.put("rooms", building.getJSONObject("rooms"));
+            Building.put("chars", building.getJSONObject("chars"));
+            Building.put("status", building.getJSONObject("status"));
+            Building.put("assist", assist);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", Building);
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] ??{} ?{}（assist={}?", type, charInstId, assist);
+            return result;
         }
-        assist.set(type, charInstId > 0 ? charInstId : -1);
-
-        JSONObject buildingChars = building.getJSONObject("chars");
-        if (buildingChars == null) {
-            buildingChars = new JSONObject(true);
-            building.put("chars", buildingChars);
-        }
-        if (charInstId > 0 && !buildingChars.containsKey(String.valueOf(charInstId))) {
-            JSONObject entry = new JSONObject(true);
-            entry.put("lastApAddTime", ArknightsApplication.getTimestamp());
-            buildingChars.put(String.valueOf(charInstId), entry);
-        }
-
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SetBuildingAssist", 1);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject Building = new JSONObject(true);
-        Building.put("roomSlots", building.getJSONObject("roomSlots"));
-        Building.put("rooms", building.getJSONObject("rooms"));
-        Building.put("chars", building.getJSONObject("chars"));
-        Building.put("status", building.getJSONObject("status"));
-        Building.put("assist", assist);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", Building);
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("result", 0);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[building] ??{} ?{}（assist={}?", type, charInstId, assist);
-        return result;
     }
 
     @PostMapping(
@@ -7849,42 +8595,49 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject chars = building == null ? null : building.getJSONObject("chars");
-        JSONObject charDelta = new JSONObject(true);
-        String key = String.valueOf(instId);
-        JSONObject c = chars == null ? null : chars.getJSONObject(key);
-        if (c != null) {
-            JSONObject bubble = c.getJSONObject("bubble");
-            if (bubble == null) {
-                bubble = new JSONObject(true);
-                c.put("bubble", bubble);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject chars = building == null ? null : building.getJSONObject("chars");
+            JSONObject charDelta = new JSONObject(true);
+            String key = String.valueOf(instId);
+            JSONObject c = chars == null ? null : chars.getJSONObject(key);
+            if (c != null) {
+                JSONObject bubble = c.getJSONObject("bubble");
+                if (bubble == null) {
+                    bubble = new JSONObject(true);
+                    c.put("bubble", bubble);
+                }
+                int add = bubble.getJSONObject("private") == null ? 0
+                        : Math.max(0, bubble.getJSONObject("private").getIntValue("add"));
+                bubble.put("private", bubbleNode(-1, 0));
+                if (add > 0) {
+                    addFavorPoint(userData, key, c.getString("charId"), add);
+                    com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
+                }
+                charDelta.put(key, c);
+                userDao.setUserData(account.getUid(), userData);
+                ArknightsApplication.LOGGER.info("[building] 私人宿舍信赖确认 charInstId={} +{}", instId, add);
             }
-            int add = bubble.getJSONObject("private") == null ? 0
-                    : Math.max(0, bubble.getJSONObject("private").getIntValue("add"));
-            bubble.put("private", bubbleNode(-1, 0));
-            if (add > 0) {
-                addFavorPoint(userData, key, c.getString("charId"), add);
-                com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
-            }
-            charDelta.put(key, c);
-            userDao.setUserData(account.getUid(), userData);
-            ArknightsApplication.LOGGER.info("[building] 私人宿舍信赖确认 charInstId={} +{}", instId, add);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject troopDelta = new JSONObject(true);
+            troopDelta.put("chars", charDelta);
+            modified.put("troop", troopDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject troopDelta = new JSONObject(true);
-        troopDelta.put("chars", charDelta);
-        modified.put("troop", troopDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     @PostMapping(value = {"/gainIntimacy"}, produces = {"application/json;charset=UTF-8"})
@@ -7905,60 +8658,67 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject chars = building == null ? null : building.getJSONObject("chars");
+        Long uid = account.getUid();
+        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject chars = building == null ? null : building.getJSONObject("chars");
 
-        int normalSum = 0;
-        int assistSum = 0;
-        int collected = 0;
-        JSONObject charDelta = new JSONObject(true);
-        if (chars != null) {
-            for (String instId : chars.keySet()) {
-                JSONObject c = chars.getJSONObject(instId);
-                if (c == null) {
-                    continue;
+            int normalSum = 0;
+            int assistSum = 0;
+            int collected = 0;
+            JSONObject charDelta = new JSONObject(true);
+            if (chars != null) {
+                for (String instId : chars.keySet()) {
+                    JSONObject c = chars.getJSONObject(instId);
+                    if (c == null) {
+                        continue;
+                    }
+                    JSONObject bubble = c.getJSONObject("bubble");
+                    if (bubble == null) {
+                        continue;
+                    }
+                    int assist = takeBubble(bubble, "assist");
+                    int normal = takeBubble(bubble, "normal");
+                    if (assist <= 0 && normal <= 0) {
+                        continue;
+                    }
+                    assistSum += assist;
+                    normalSum += normal;
+                    collected++;
+                    addFavorPoint(userData, instId, c.getString("charId"), assist + normal);
+                    charDelta.put(instId, c);
                 }
-                JSONObject bubble = c.getJSONObject("bubble");
-                if (bubble == null) {
-                    continue;
-                }
-                int assist = takeBubble(bubble, "assist");
-                int normal = takeBubble(bubble, "normal");
-                if (assist <= 0 && normal <= 0) {
-                    continue;
-                }
-                assistSum += assist;
-                normalSum += normal;
-                collected++;
-                addFavorPoint(userData, instId, c.getString("charId"), assist + normal);
-                charDelta.put(instId, c);
             }
-        }
-        if (collected > 0) {
-            com.hypergryph.arknights.core.function.MissionHelper
-                    .addProgress(userData, "GainIntimacy", collected);
-            userDao.setUserData(account.getUid(), userData);
-        }
-        ArknightsApplication.LOGGER.info("[building] 一键收取信赖：{} 名干员，normal={} assist={}",
-                collected, normalSum, assistSum);
+            if (collected > 0) {
+                com.hypergryph.arknights.core.function.MissionHelper
+                        .addProgress(userData, "GainIntimacy", collected);
+                userDao.setUserData(account.getUid(), userData);
+            }
+            ArknightsApplication.LOGGER.info("[building] 一键收取信赖：{} 名干员，normal={} assist={}",
+                    collected, normalSum, assistSum);
 
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject troopDelta = new JSONObject(true);
-        troopDelta.put("chars", charDelta);
-        modified.put("troop", troopDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        result.put("normal", normalSum);
-        result.put("assist", assistSum);
-        result.put("privateRelated", 0);
-        return result;
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject troopDelta = new JSONObject(true);
+            troopDelta.put("chars", charDelta);
+            modified.put("troop", troopDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            result.put("normal", normalSum);
+            result.put("assist", assistSum);
+            result.put("privateRelated", 0);
+            return result;
+        }
     }
 
     /**
@@ -7980,46 +8740,53 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject bChars = building == null ? null : building.getJSONObject("chars");
-        JSONObject charDelta = new JSONObject(true);
-        String key = String.valueOf(instId);
-        JSONObject c = bChars == null ? null : bChars.getJSONObject(key);
-        if (c != null) {
-            JSONObject bubble = c.getJSONObject("bubble");
-            int gain = 0;
-            if (bubble != null) {
-                if (assistOnly) {
-                    gain = takeBubble(bubble, "assist");
-                } else {
-                    gain = takeBubble(bubble, "assist");
-                    if (gain <= 0) {
-                        gain = takeBubble(bubble, "normal");
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject bChars = building == null ? null : building.getJSONObject("chars");
+            JSONObject charDelta = new JSONObject(true);
+            String key = String.valueOf(instId);
+            JSONObject c = bChars == null ? null : bChars.getJSONObject(key);
+            if (c != null) {
+                JSONObject bubble = c.getJSONObject("bubble");
+                int gain = 0;
+                if (bubble != null) {
+                    if (assistOnly) {
+                        gain = takeBubble(bubble, "assist");
+                    } else {
+                        gain = takeBubble(bubble, "assist");
+                        if (gain <= 0) {
+                            gain = takeBubble(bubble, "normal");
+                        }
                     }
                 }
+                if (gain > 0) {
+                    addFavorPoint(userData, key, c.getString("charId"), gain);
+                    com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
+                    charDelta.put(key, c);
+                    ArknightsApplication.LOGGER.info("[building] 收取信赖 charInstId={} +{}", instId, gain);
+                }
+                userDao.setUserData(account.getUid(), userData);
             }
-            if (gain > 0) {
-                addFavorPoint(userData, key, c.getString("charId"), gain);
-                com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
-                charDelta.put(key, c);
-                ArknightsApplication.LOGGER.info("[building] 收取信赖 charInstId={} +{}", instId, gain);
-            }
-            userDao.setUserData(account.getUid(), userData);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject troopDelta = new JSONObject(true);
+            troopDelta.put("chars", charDelta);
+            modified.put("troop", troopDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject troopDelta = new JSONObject(true);
-        troopDelta.put("chars", charDelta);
-        modified.put("troop", troopDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     @PostMapping(value = {"/gainAssistIntimacy"}, produces = {"application/json;charset=UTF-8"})
@@ -8051,26 +8818,33 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject music = building == null ? null : building.getJSONObject("music");
-        if (music == null) {
-            music = new JSONObject(true);
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject music = building == null ? null : building.getJSONObject("music");
+            if (music == null) {
+                music = new JSONObject(true);
+                music.put("inUse", true);
+                music.put("state", new JSONObject(true));
+                building.put("music", music);
+            }
+            music.put("selected", musicId);
             music.put("inUse", true);
-            music.put("state", new JSONObject(true));
-            building.put("music", music);
+            userDao.setUserData(account.getUid(), userData);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingForDelta(building));
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        music.put("selected", musicId);
-        music.put("inUse", true);
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject modified = new JSONObject(true);
-        modified.put("building", buildingForDelta(building));
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
     
     @PostMapping(value = {"/sendEmoji"}, produces = {"application/json;charset=UTF-8"})
@@ -8207,27 +8981,34 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        Object[] hit = roomOfSlot(userData, slotId);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + slotId);
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            Object[] hit = roomOfSlot(userData, slotId);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "房间槽不存在: " + slotId);
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject slot = (JSONObject) hit[2];
+            JSONArray onDuty = onDutyIds(slot);
+            if (onDuty.isEmpty()) {
+                bad.put("result", 1);
+                bad.put("error", "该房间没有在岗干员，无法保存排班");
+                return bad;
+            }
+            JSONArray queue = presetQueueOf(node);
+            queue.add(onDuty);
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] addPresetQueue {} → {} 套预设", slotId, queue.size());
+            return presetResult(userData, userData.getJSONObject("building"));
         }
-        JSONObject node = (JSONObject) hit[1];
-        JSONObject slot = (JSONObject) hit[2];
-        JSONArray onDuty = onDutyIds(slot);
-        if (onDuty.isEmpty()) {
-            bad.put("result", 1);
-            bad.put("error", "该房间没有在岗干员，无法保存排班");
-            return bad;
-        }
-        JSONArray queue = presetQueueOf(node);
-        queue.add(onDuty);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] addPresetQueue {} → {} 套预设", slotId, queue.size());
-        return presetResult(userData, userData.getJSONObject("building"));
     }
 
     @PostMapping(value = {"/editPresetQueue"}, produces = {"application/json;charset=UTF-8"})
@@ -8244,29 +9025,36 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        Object[] hit = roomOfSlot(userData, slotId);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + slotId);
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            Object[] hit = roomOfSlot(userData, slotId);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "房间槽不存在: " + slotId);
+                return bad;
+            }
+            if (queue == null || queue.isEmpty()) {
+                bad.put("result", 1);
+                bad.put("error", "queue 不能为空");
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONArray presets = presetQueueOf(node);
+            if (index < 0 || index >= presets.size()) {
+                bad.put("result", 1);
+                bad.put("error", "预设序号越界: " + index + "（共 " + presets.size() + " 套）");
+                return bad;
+            }
+            presets.set(index, queue);
+            userDao.setUserData(account.getUid(), userData);
+            return presetResult(userData, userData.getJSONObject("building"));
         }
-        if (queue == null || queue.isEmpty()) {
-            bad.put("result", 1);
-            bad.put("error", "queue 不能为空");
-            return bad;
-        }
-        JSONObject node = (JSONObject) hit[1];
-        JSONArray presets = presetQueueOf(node);
-        if (index < 0 || index >= presets.size()) {
-            bad.put("result", 1);
-            bad.put("error", "预设序号越界: " + index + "（共 " + presets.size() + " 套）");
-            return bad;
-        }
-        presets.set(index, queue);
-        userDao.setUserData(account.getUid(), userData);
-        return presetResult(userData, userData.getJSONObject("building"));
     }
 
     @PostMapping(value = {"/deletePresetQueue"}, produces = {"application/json;charset=UTF-8"})
@@ -8282,24 +9070,31 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        Object[] hit = roomOfSlot(userData, slotId);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + slotId);
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            Object[] hit = roomOfSlot(userData, slotId);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "房间槽不存在: " + slotId);
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONArray presets = presetQueueOf(node);
+            if (index < 0 || index >= presets.size()) {
+                bad.put("result", 1);
+                bad.put("error", "预设序号越界: " + index);
+                return bad;
+            }
+            presets.remove(index);
+            userDao.setUserData(account.getUid(), userData);
+            return presetResult(userData, userData.getJSONObject("building"));
         }
-        JSONObject node = (JSONObject) hit[1];
-        JSONArray presets = presetQueueOf(node);
-        if (index < 0 || index >= presets.size()) {
-            bad.put("result", 1);
-            bad.put("error", "预设序号越界: " + index);
-            return bad;
-        }
-        presets.remove(index);
-        userDao.setUserData(account.getUid(), userData);
-        return presetResult(userData, userData.getJSONObject("building"));
     }
 
     @PostMapping(value = {"/useOnePresetQueue"}, produces = {"application/json;charset=UTF-8"})
@@ -8315,42 +9110,49 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        Object[] hit = roomOfSlot(userData, slotId);
-        JSONObject bad = new JSONObject(true);
-        if (hit == null) {
-            bad.put("result", 1);
-            bad.put("error", "房间槽不存在: " + slotId);
-            return bad;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            Object[] hit = roomOfSlot(userData, slotId);
+            JSONObject bad = new JSONObject(true);
+            if (hit == null) {
+                bad.put("result", 1);
+                bad.put("error", "房间槽不存在: " + slotId);
+                return bad;
+            }
+            JSONObject node = (JSONObject) hit[1];
+            JSONObject slot = (JSONObject) hit[2];
+            JSONArray presets = presetQueueOf(node);
+            if (index < 0 || index >= presets.size()) {
+                bad.put("result", 1);
+                bad.put("error", "预设序号越界: " + index);
+                return bad;
+            }
+            JSONArray target = presets.getJSONArray(index);
+            JSONObject building = userData.getJSONObject("building");
+            // 这些干员若还在别的房间上班，先从那边撤下（官方语义：一个干员只能在一个位置）
+            detachCharsFromOtherSlots(building, target, slotId);
+            JSONArray ids = slot.getJSONArray("charInstIds");
+            if (ids == null) {
+                ids = new JSONArray();
+                slot.put("charInstIds", ids);
+            }
+            for (int i = 0; i < ids.size(); i++) {
+                ids.set(i, i < target.size() ? target.getIntValue(i) : -1);
+            }
+            for (int i = ids.size(); i < target.size(); i++) {
+                ids.add(target.getIntValue(i));
+            }
+            repairRoomData(userData);
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] useOnePresetQueue {} 应用第 {} 套预设 → {}",
+                    slotId, index, target.toJSONString());
+            return presetResult(userData, building);
         }
-        JSONObject node = (JSONObject) hit[1];
-        JSONObject slot = (JSONObject) hit[2];
-        JSONArray presets = presetQueueOf(node);
-        if (index < 0 || index >= presets.size()) {
-            bad.put("result", 1);
-            bad.put("error", "预设序号越界: " + index);
-            return bad;
-        }
-        JSONArray target = presets.getJSONArray(index);
-        JSONObject building = userData.getJSONObject("building");
-        // 这些干员若还在别的房间上班，先从那边撤下（官方语义：一个干员只能在一个位置）
-        detachCharsFromOtherSlots(building, target, slotId);
-        JSONArray ids = slot.getJSONArray("charInstIds");
-        if (ids == null) {
-            ids = new JSONArray();
-            slot.put("charInstIds", ids);
-        }
-        for (int i = 0; i < ids.size(); i++) {
-            ids.set(i, i < target.size() ? target.getIntValue(i) : -1);
-        }
-        for (int i = ids.size(); i < target.size(); i++) {
-            ids.add(target.getIntValue(i));
-        }
-        repairRoomData(userData);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] useOnePresetQueue {} 应用第 {} 套预设 → {}",
-                slotId, index, target.toJSONString());
-        return presetResult(userData, building);
     }
 
     @PostMapping(value = {"/batchChangeWorkChar"}, produces = {"application/json;charset=UTF-8"})
@@ -8364,63 +9166,70 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject rooms = building == null ? null : building.getJSONObject("rooms");
-        JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
-        JSONObject bad = new JSONObject(true);
-        if (rooms == null || slots == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有基建数据");
-            return bad;
-        }
-        int applied = 0;
-        java.util.List<Object[]> plan = new java.util.ArrayList<>();
-        for (String type : new ArrayList<>(rooms.keySet())) {
-            JSONObject bucket = rooms.getJSONObject(type);
-            if (bucket == null) {
-                continue;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject rooms = building == null ? null : building.getJSONObject("rooms");
+            JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
+            JSONObject bad = new JSONObject(true);
+            if (rooms == null || slots == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有基建数据");
+                return bad;
             }
-            for (String sid : new ArrayList<>(bucket.keySet())) {
-                JSONObject node = bucket.getJSONObject(sid);
-                JSONArray presets = node == null ? null : node.getJSONArray("presetQueue");
-                if (presets == null || presets.isEmpty()) {
+            int applied = 0;
+            java.util.List<Object[]> plan = new java.util.ArrayList<>();
+            for (String type : new ArrayList<>(rooms.keySet())) {
+                JSONObject bucket = rooms.getJSONObject(type);
+                if (bucket == null) {
                     continue;
                 }
-                JSONArray target = presets.getJSONArray(0);
-                JSONObject slot = slots.getJSONObject(sid);
-                if (target == null || target.isEmpty() || slot == null) {
-                    continue;
+                for (String sid : new ArrayList<>(bucket.keySet())) {
+                    JSONObject node = bucket.getJSONObject(sid);
+                    JSONArray presets = node == null ? null : node.getJSONArray("presetQueue");
+                    if (presets == null || presets.isEmpty()) {
+                        continue;
+                    }
+                    JSONArray target = presets.getJSONArray(0);
+                    JSONObject slot = slots.getJSONObject(sid);
+                    if (target == null || target.isEmpty() || slot == null) {
+                        continue;
+                    }
+                    plan.add(new Object[]{sid, slot, target});
                 }
-                plan.add(new Object[]{sid, slot, target});
             }
+            for (Object[] item : plan) {
+                String sid = (String) item[0];
+                JSONObject slot = (JSONObject) item[1];
+                JSONArray target = (JSONArray) item[2];
+                JSONArray ids = slot.getJSONArray("charInstIds");
+                if (ids == null) {
+                    ids = new JSONArray();
+                    slot.put("charInstIds", ids);
+                }
+                for (int i = 0; i < ids.size(); i++) {
+                    ids.set(i, i < target.size() ? target.getIntValue(i) : -1);
+                }
+                for (int i = ids.size(); i < target.size(); i++) {
+                    ids.add(target.getIntValue(i));
+                }
+                applied++;
+            }
+            if (applied == 0) {
+                bad.put("result", 1);
+                bad.put("error", "没有任何房间保存了排班预设");
+                return bad;
+            }
+            repairRoomData(userData);
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] batchChangeWorkChar 套用 {} 个房间的预设", applied);
+            return presetResult(userData, building);
         }
-        for (Object[] item : plan) {
-            String sid = (String) item[0];
-            JSONObject slot = (JSONObject) item[1];
-            JSONArray target = (JSONArray) item[2];
-            JSONArray ids = slot.getJSONArray("charInstIds");
-            if (ids == null) {
-                ids = new JSONArray();
-                slot.put("charInstIds", ids);
-            }
-            for (int i = 0; i < ids.size(); i++) {
-                ids.set(i, i < target.size() ? target.getIntValue(i) : -1);
-            }
-            for (int i = ids.size(); i < target.size(); i++) {
-                ids.add(target.getIntValue(i));
-            }
-            applied++;
-        }
-        if (applied == 0) {
-            bad.put("result", 1);
-            bad.put("error", "没有任何房间保存了排班预设");
-            return bad;
-        }
-        repairRoomData(userData);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] batchChangeWorkChar 套用 {} 个房间的预设", applied);
-        return presetResult(userData, building);
     }
 
     @PostMapping(value = {"/batchRestChar"}, produces = {"application/json;charset=UTF-8"})
@@ -8434,94 +9243,580 @@ public class building {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject building = userData.getJSONObject("building");
-        JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
-        JSONObject bad = new JSONObject(true);
-        if (slots == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有基建数据");
-            return bad;
-        }
-        // 收集：所有非宿舍槽的在岗干员（含原槽位）、所有宿舍槽的座位
-        java.util.List<Integer> workers = new java.util.ArrayList<>();
-        java.util.List<String> workerSlots = new java.util.ArrayList<>();
-        java.util.List<Integer> workerIndexes = new java.util.ArrayList<>();
-        java.util.List<Object[]> dormSeats = new java.util.ArrayList<>();
-        for (String sid : new ArrayList<>(slots.keySet())) {
-            JSONObject slot = slots.getJSONObject(sid);
-            if (slot == null) {
-                continue;
+        Long uid = account.getUid();
+        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSON.parseObject(latestAccount.getUser());
+            JSONObject building = userData.getJSONObject("building");
+            JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
+            JSONObject bad = new JSONObject(true);
+            if (slots == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有基建数据");
+                return bad;
             }
-            String type = slot.getString("roomId");
-            JSONArray ids = slot.getJSONArray("charInstIds");
-            if (ids == null) {
-                continue;
+            // old5/09 第 2 项：先补槽位 charInstIds 占位（老存档宿舍是空数组 [] → 补成 -1 占位），
+            // 并把心情结算到 now。不补占位的话这里算出的空床位永远是 0 个，「一键休息」返回 0 人。
+            syncBuildingCharsPlacement(building, userData);
+            normalizeAllSlotCharInstIds(building);
+            JSONObject buildingChars = building.getJSONObject("chars");
+            if (buildingChars == null) {
+                buildingChars = new JSONObject(true);
+                building.put("chars", buildingChars);
             }
-            if ("DORMITORY".equals(type)) {
-                for (int i = 0; i < ids.size(); i++) {
-                    dormSeats.add(new Object[]{slot, i});
+            long now = ArknightsApplication.getTimestamp();
+            try {
+                advanceBuildingTime(userData, now);
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[batchRestChar] 时间推进失败: {}", e.toString());
+            }
+
+            // 空床位（宿舍槽里 id <= 0 的位置）与在岗干员位置
+            java.util.List<String> emptySeatSlots = new java.util.ArrayList<>();
+            java.util.List<Integer> emptySeatIndexes = new java.util.ArrayList<>();
+            java.util.Map<Integer, String> workerSlotOf = new java.util.HashMap<>();
+            java.util.Map<Integer, Integer> workerIndexOf = new java.util.HashMap<>();
+            java.util.List<String> dormSlotIds = new java.util.ArrayList<>();
+            for (String sid : new ArrayList<>(slots.keySet())) {
+                JSONObject slot = slots.getJSONObject(sid);
+                if (slot == null) {
+                    continue;
                 }
-            } else {
-                for (int i = 0; i < ids.size(); i++) {
-                    int v = ids.getIntValue(i);
-                    if (v > 0) {
-                        workers.add(v);
-                        workerSlots.add(sid);
-                        workerIndexes.add(i);
+                String type = slot.getString("roomId");
+                JSONArray ids = slot.getJSONArray("charInstIds");
+                if (ids == null) {
+                    continue;
+                }
+                if ("DORMITORY".equals(type)) {
+                    // 直接在本函数里再补一次占位：老存档宿舍 charInstIds=[] 时，空床位就是从这里被算出来的
+                    normalizeSlotCharInstIds(slot, type);
+                    dormSlotIds.add(sid);
+                    for (int i = 0; i < ids.size(); i++) {
+                        if (ids.getIntValue(i) <= 0) {
+                            emptySeatSlots.add(sid);
+                            emptySeatIndexes.add(i);
+                        }
+                    }
+                } else {
+                    for (int i = 0; i < ids.size(); i++) {
+                        int v = ids.getIntValue(i);
+                        if (v > 0) {
+                            workerSlotOf.put(v, sid);
+                            workerIndexOf.put(v, i);
+                        }
                     }
                 }
             }
-        }
-        if (workers.isEmpty() || dormSeats.isEmpty()) {
-            bad.put("result", 1);
-            bad.put("error", "没有可休息的干员或没有宿舍");
-            return bad;
-        }
-        java.util.Collections.sort(workers);
-        // 工作干员依次进宿舍；被挤出来的宿舍干员回到腾出的工作槽位
-        java.util.List<Integer> displaced = new java.util.ArrayList<>();
-        java.util.List<Object[]> freedSlots = new java.util.ArrayList<>();
-        int workerCursor = 0;
-        for (Object[] seat : dormSeats) {
-            if (workerCursor >= workers.size()) {
-                break;
+            if (dormSlotIds.isEmpty()) {
+                bad.put("result", 1);
+                bad.put("error", "没有宿舍");
+                return bad;
             }
-            JSONObject dormSlot = (JSONObject) seat[0];
-            int dormIndex = (Integer) seat[1];
-            JSONArray ids = dormSlot.getJSONArray("charInstIds");
-            int current = ids.getIntValue(dormIndex);
-            int worker = workers.get(workerCursor);
-            String fromSlot = workerSlots.get(workerCursor);
-            int fromIndex = workerIndexes.get(workerCursor);
-            ids.set(dormIndex, worker);
-            if (current > 0) {
-                displaced.add(current);
-                freedSlots.add(new Object[]{fromSlot, fromIndex});
+
+            // 候选：所有心情没满（ap < CHAR_AP_MAX）的干员 —— 这就是旧逻辑完全漏掉的那一类，
+            // 尤其是「撤下后 roomSlotId == "" 的空闲 0 心情干员」。空闲态优先、ap 越低越先休息。
+            final java.util.Map<Integer, Integer> apOf = new java.util.HashMap<>();
+            final java.util.Set<Integer> idleSet = new java.util.HashSet<>();
+            java.util.List<Integer> candidates = new java.util.ArrayList<>();
+            for (String key : new ArrayList<>(buildingChars.keySet())) {
+                JSONObject c = buildingChars.getJSONObject(key);
+                if (c == null) {
+                    continue;
+                }
+                Integer instId;
+                try {
+                    instId = Integer.valueOf(key);
+                } catch (NumberFormatException ignored) {
+                    continue;
+                }
+                int ap = c.containsKey("ap") ? c.getIntValue("ap") : CHAR_AP_MAX;
+                if (ap >= CHAR_AP_MAX) {
+                    continue;
+                }
+                // 已经在宿舍里的人不用再安排
+                String ownSlot = c.getString("roomSlotId");
+                JSONObject ownSlotNode = ownSlot == null || ownSlot.isEmpty() ? null : slots.getJSONObject(ownSlot);
+                if (ownSlotNode != null && "DORMITORY".equals(ownSlotNode.getString("roomId"))) {
+                    continue;
+                }
+                apOf.put(instId, ap);
+                if (ownSlot == null || ownSlot.isEmpty()) {
+                    idleSet.add(instId);
+                }
+                candidates.add(instId);
             }
-            workerCursor++;
+            java.util.Collections.sort(candidates, (a, b) -> {
+                Integer apa = apOf.get(a);
+                Integer apb = apOf.get(b);
+                int va = apa == null ? CHAR_AP_MAX : apa;
+                int vb = apb == null ? CHAR_AP_MAX : apb;
+                if (va != vb) {
+                    return va - vb;
+                }
+                boolean ia = idleSet.contains(a);
+                boolean ib = idleSet.contains(b);
+                if (ia != ib) {
+                    return ia ? -1 : 1;
+                }
+                return a - b;
+            });
+
+            java.util.List<Integer> restedIds = new java.util.ArrayList<>();
+            int swapped = 0;
+            for (Integer instId : candidates) {
+                JSONObject c = buildingChars.getJSONObject(String.valueOf(instId));
+                if (c == null) {
+                    continue;
+                }
+                String oldSlot = workerSlotOf.get(instId);
+                Integer oldIdx = workerIndexOf.get(instId);
+                String seatSlotId;
+                int seatIdx;
+                boolean displacedIntoWorkSlot = false;
+                if (!emptySeatSlots.isEmpty()) {
+                    int last = emptySeatSlots.size() - 1;
+                    seatSlotId = emptySeatSlots.remove(last);
+                    seatIdx = emptySeatIndexes.remove(last);
+                } else {
+                    // 宿舍满了：把宿舍里心情最好的人换出来，回到申请者的工作槽位（保留原有「换出」语义）
+                    if (oldSlot == null || oldIdx == null) {
+                        continue;
+                    }
+                    JSONObject fromSlotNode = slots.getJSONObject(oldSlot);
+                    JSONArray fromIds = fromSlotNode == null ? null : fromSlotNode.getJSONArray("charInstIds");
+                    if (fromIds == null) {
+                        continue;
+                    }
+                    int bestIdx = -1;
+                    int bestAp = -1;
+                    String bestSlotId = null;
+                    int bestSeat = -1;
+                    for (String did : dormSlotIds) {
+                        JSONObject dslot = slots.getJSONObject(did);
+                        JSONArray dids = dslot == null ? null : dslot.getJSONArray("charInstIds");
+                        if (dids == null) {
+                            continue;
+                        }
+                        for (int i = 0; i < dids.size(); i++) {
+                            int occ = dids.getIntValue(i);
+                            if (occ <= 0) {
+                                continue;
+                            }
+                            JSONObject oc = buildingChars.getJSONObject(String.valueOf(occ));
+                            int oap = oc == null ? CHAR_AP_MAX : oc.getIntValue("ap");
+                            if (oap > bestAp) {
+                                bestAp = oap;
+                                bestIdx = occ;
+                                bestSlotId = did;
+                                bestSeat = i;
+                            }
+                        }
+                    }
+                    if (bestIdx <= 0 || bestAp <= c.getIntValue("ap")) {
+                        continue;
+                    }
+                    // 被换出的宿舍干员直接回到申请者的工作槽位
+                    fromIds.set(oldIdx, bestIdx);
+                    JSONObject oc = buildingChars.getJSONObject(String.valueOf(bestIdx));
+                    if (oc != null) {
+                        oc.put("roomSlotId", oldSlot);
+                        oc.put("index", oldIdx);
+                        oc.put("changeScale", calcCharChangeScale(oc, fromSlotNode,
+                                fromSlotNode.getString("roomId"), null));
+                        oc.put("lastApAddTime", now);
+                        clearCharNormalBubble(oc);
+                    }
+                    if ("TRAINING".equals(fromSlotNode.getString("roomId"))) {
+                        java.util.List<Integer> one = new java.util.ArrayList<>();
+                        one.add(bestIdx);
+                        clearTrainingChar(building, oldSlot, one);
+                    }
+                    seatSlotId = bestSlotId;
+                    seatIdx = bestSeat;
+                    swapped++;
+                    displacedIntoWorkSlot = true;
+                }
+                // 申请者离开原槽位（空床位场景；换出场景原位已被被换出者占用）
+                if (!displacedIntoWorkSlot && oldSlot != null && oldIdx != null && !oldSlot.equals(seatSlotId)) {
+                    JSONObject fromSlotNode = slots.getJSONObject(oldSlot);
+                    JSONArray fromIds = fromSlotNode == null ? null : fromSlotNode.getJSONArray("charInstIds");
+                    if (fromIds != null && oldIdx < fromIds.size()) {
+                        fromIds.set(oldIdx, -1);
+                    }
+                    if ("TRAINING".equals(fromSlotNode == null ? null : fromSlotNode.getString("roomId"))) {
+                        java.util.List<Integer> one = new java.util.ArrayList<>();
+                        one.add(instId);
+                        clearTrainingChar(building, oldSlot, one);
+                    }
+                }
+                JSONObject seatSlot = slots.getJSONObject(seatSlotId);
+                JSONArray seatIds = seatSlot == null ? null : seatSlot.getJSONArray("charInstIds");
+                if (seatIds == null || seatIdx >= seatIds.size()) {
+                    continue;
+                }
+                seatIds.set(seatIdx, instId);
+                JSONObject roomsBucketNow = building.getJSONObject("rooms");
+                JSONObject dormBucket = roomsBucketNow == null ? null : roomsBucketNow.getJSONObject("DORMITORY");
+                JSONObject dormRoomNode = dormBucket == null ? null : dormBucket.getJSONObject(seatSlotId);
+                c.put("roomSlotId", seatSlotId);
+                c.put("index", seatIdx);
+                c.put("changeScale", calcCharChangeScale(c, seatSlot, "DORMITORY", dormRoomNode));
+                c.put("lastApAddTime", now);
+                clearCharNormalBubble(c);
+                restedIds.add(instId);
+            }
+
+            if (restedIds.isEmpty() && swapped == 0) {
+                bad.put("result", 1);
+                bad.put("error", "没有可休息的干员或没有宿舍");
+                return bad;
+            }
+            repairRoomData(userData);
+            userDao.setUserData(account.getUid(), userData);
+            ArknightsApplication.LOGGER.info("[building] batchRestChar 休息 {} 人，换出 {} 人（剩余空床位 {} 个）",
+                    restedIds.size(), swapped, emptySeatSlots.size());
+            return presetResult(userData, building);
         }
-        // 腾出的工作槽位接收被挤出的宿舍干员
-        JSONObject rooms = building.getJSONObject("rooms");
-        int d = 0;
-        for (Object[] f : freedSlots) {
-            if (d >= displaced.size()) {
-                break;
-            }
-            JSONObject slot = slots.getJSONObject((String) f[0]);
-            JSONArray ids = slot == null ? null : slot.getJSONArray("charInstIds");
-            if (ids != null) {
-                ids.set((Integer) f[1], displaced.get(d));
-            }
-            d++;
-        }
-        repairRoomData(userData);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[building] batchRestChar 休息 {} 人，换出 {} 人",
-                workerCursor, d);
-        return presetResult(userData, building);
     }
 
+    // ─────────────── old6/01：加工站家具分解 / DIY 预设（3 个缺失接口） ───────────────
 
+    /**
+     * 加工站分解家具（客户端路由 {@code building/workshopDecomposition}）。
+     *
+     * <p>产物定义在 {@code building_data.customData.furnitures[furnId]}：
+     * {@code processedProductId}（家具零件 = 3401）、{@code processedProductCount}、{@code canBeDestroy}。
+     * 只允许分解「未摆放」的份数（{@code count - inUse}）。
+     */
+    @PostMapping(value = {"/workshopDecomposition"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject workshopDecomposition(@RequestHeader(value = "secret", required = false) String secret,
+                                            @RequestBody(required = false) JSONObject jsonBody,
+                                            HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/workshopDecomposition " + jsonBody);
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        if (jsonBody == null) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "请求体不能为空");
+            return bad;
+        }
+        // 兼容三种请求形态：furnitureList:[{id,count}] / furnitures / furnitureId+count
+        JSONArray list = jsonBody.getJSONArray("furnitureList");
+        if (list == null) {
+            list = jsonBody.getJSONArray("furnitures");
+        }
+        if (list == null) {
+            String oneId = jsonBody.getString("furnitureId");
+            if (oneId == null) {
+                oneId = jsonBody.getString("id");
+            }
+            if (oneId != null) {
+                JSONObject one = new JSONObject(true);
+                one.put("id", oneId);
+                one.put("count", Math.max(1, jsonBody.getIntValue("count")));
+                list = new JSONArray();
+                list.add(one);
+            }
+        }
+        if (list == null || list.isEmpty()) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "缺少 furnitureList");
+            return bad;
+        }
+        Account account = userDao.queryAccountBySecret(secret).get(0);
+        final Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                JSONObject result = new JSONObject(true);
+                result.put("result", 2);
+                result.put("error", "无法查询到此账户");
+                return result;
+            }
+            JSONObject userData = JSONObject.parseObject(fresh.get(0).getUser());
+            JSONObject buildingNode = userData.getJSONObject("building");
+            if (buildingNode == null) {
+                buildingNode = new JSONObject(true);
+                userData.put("building", buildingNode);
+            }
+            JSONObject furniture = buildingNode.getJSONObject("furniture");
+            if (furniture == null) {
+                furniture = new JSONObject(true);
+                buildingNode.put("furniture", furniture);
+            }
+            JSONObject table = ArknightsApplication.buildingFurnitureData;
+            JSONObject furnitureDelta = new JSONObject(true);
+            JSONObject inventory = userData.getJSONObject("inventory");
+            if (inventory == null) {
+                inventory = new JSONObject(true);
+                userData.put("inventory", inventory);
+            }
+            JSONObject inventoryDelta = new JSONObject(true);
+            java.util.Map<String, Integer> products = new java.util.LinkedHashMap<>();
+            for (int i = 0; i < list.size(); i++) {
+                JSONObject req = list.getJSONObject(i);
+                if (req == null) {
+                    continue;
+                }
+                String furnId = req.getString("id");
+                if (furnId == null) {
+                    furnId = req.getString("furnitureId");
+                }
+                int want = Math.max(1, req.getIntValue("count"));
+                if (furnId == null) {
+                    continue;
+                }
+                JSONObject def = table == null ? null : table.getJSONObject(furnId);
+                if (def == null || !def.getBooleanValue("canBeDestroy")) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "该家具不可分解: " + furnId);
+                    return bad;
+                }
+                String productId = def.getString("processedProductId");
+                int perCount = def.getIntValue("processedProductCount");
+                if (productId == null || perCount <= 0) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "该家具没有分解产物: " + furnId);
+                    return bad;
+                }
+                JSONObject own = furniture.getJSONObject(furnId);
+                int have = own == null ? 0 : own.getIntValue("count");
+                int inUse = own == null ? 0 : own.getIntValue("inUse");
+                if (have - inUse < want) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 1);
+                    bad.put("error", "家具数量不足（可用 " + Math.max(0, have - inUse) + "，请求 " + want + "）: " + furnId);
+                    return bad;
+                }
+                int left = have - want;
+                if (left <= 0 && inUse <= 0) {
+                    furniture.remove(furnId);
+                } else {
+                    own.put("count", left);
+                    furniture.put(furnId, own);
+                }
+                JSONObject oneDelta = new JSONObject(true);
+                oneDelta.put("count", Math.max(0, left));
+                if (own != null) {
+                    oneDelta.put("inUse", own.getIntValue("inUse"));
+                }
+                furnitureDelta.put(furnId, oneDelta);
+                products.merge(productId, perCount * want, Integer::sum);
+            }
+            if (furnitureDelta.isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "没有可分解的家具");
+                return bad;
+            }
+            for (java.util.Map.Entry<String, Integer> e : products.entrySet()) {
+                inventory.put(e.getKey(), inventory.getIntValue(e.getKey()) + e.getValue());
+                inventoryDelta.put(e.getKey(), inventory.getIntValue(e.getKey()));
+            }
+            userDao.setUserData(uid, userData);
+
+            // 文档：results 返回单个 ItemBundle 对象（多产物时按数组返回）
+            Object results;
+            if (products.size() == 1) {
+                java.util.Map.Entry<String, Integer> e = products.entrySet().iterator().next();
+                JSONObject bundle = new JSONObject(true);
+                bundle.put("id", e.getKey());
+                bundle.put("type", "MATERIAL");
+                bundle.put("count", e.getValue());
+                results = bundle;
+            } else {
+                JSONArray arr = new JSONArray();
+                for (java.util.Map.Entry<String, Integer> e : products.entrySet()) {
+                    JSONObject bundle = new JSONObject(true);
+                    bundle.put("id", e.getKey());
+                    bundle.put("type", "MATERIAL");
+                    bundle.put("count", e.getValue());
+                    arr.add(bundle);
+                }
+                results = arr;
+            }
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("furniture", furnitureDelta);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            if (!inventoryDelta.isEmpty()) {
+                modified.put("inventory", inventoryDelta);
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("results", results);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[building] 家具分解完成：{} 项家具 → {}", furnitureDelta.size(), products);
+            return result;
+        }
+    }
+
+    /** 重命名 DIY 预设方案（客户端路由 {@code building/changePresetName}） */
+    @PostMapping(value = {"/changePresetName"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject changePresetName(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody(required = false) JSONObject jsonBody,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /building/changePresetName " + jsonBody);
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        String presetId = jsonBody == null ? null : jsonBody.getString("presetId");
+        if (presetId == null) {
+            presetId = jsonBody == null ? null : jsonBody.getString("solutionId");
+        }
+        if (presetId == null) {
+            presetId = jsonBody == null ? null : jsonBody.getString("id");
+        }
+        String name = jsonBody == null ? null : jsonBody.getString("name");
+        if (presetId == null || name == null) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "presetId / name 不能为空");
+            return bad;
+        }
+        final String presetIdFinal = presetId;
+        final String nameFinal = name;
+        Account account = userDao.queryAccountBySecret(secret).get(0);
+        final Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                JSONObject result = new JSONObject(true);
+                result.put("result", 2);
+                result.put("error", "无法查询到此账户");
+                return result;
+            }
+            JSONObject userData = JSONObject.parseObject(fresh.get(0).getUser());
+            JSONObject buildingNode = userData.getJSONObject("building");
+            JSONObject presets = buildingNode == null ? null : buildingNode.getJSONObject("diyPresetSolutions");
+            if (presets == null || presets.getJSONObject(presetIdFinal) == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "预设方案不存在: " + presetIdFinal);
+                return bad;
+            }
+            JSONObject preset = presets.getJSONObject(presetIdFinal);
+            preset.put("name", nameFinal);
+            userDao.setUserData(uid, userData);
+            JSONObject presetDelta = new JSONObject(true);
+            presetDelta.put("name", nameFinal);
+            JSONObject presetsDelta = new JSONObject(true);
+            presetsDelta.put(presetIdFinal, presetDelta);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("diyPresetSolutions", presetsDelta);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
+        }
+    }
+
+    /** 保存 DIY 预设方案（客户端路由 {@code building/saveDiyPresetSolution}） */
+    @PostMapping(value = {"/saveDiyPresetSolution"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject saveDiyPresetSolution(@RequestHeader(value = "secret", required = false) String secret,
+                                            @RequestBody(required = false) JSONObject jsonBody,
+                                            HttpServletRequest request, HttpServletResponse response) {
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /building/saveDiyPresetSolution " + jsonBody);
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        if (jsonBody == null) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "请求体不能为空");
+            return bad;
+        }
+        String presetId = jsonBody.getString("presetId");
+        if (presetId == null) {
+            presetId = jsonBody.getString("solutionId");
+        }
+        if (presetId == null) {
+            presetId = jsonBody.getString("id");
+        }
+        if (presetId == null) {
+            presetId = "1";
+        }
+        JSONObject solution = jsonBody.getJSONObject("solution");
+        if (solution == null) {
+            solution = jsonBody.getJSONObject("presetSolution");
+        }
+        if (solution == null) {
+            solution = jsonBody.getJSONObject("data");
+        }
+        if (solution == null) {
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 1);
+            bad.put("error", "缺少 solution");
+            return bad;
+        }
+        final String presetIdFinal = presetId;
+        final JSONObject solutionFinal = solution;
+        final String nameFinal = jsonBody.getString("name");
+        Account account = userDao.queryAccountBySecret(secret).get(0);
+        final Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                JSONObject result = new JSONObject(true);
+                result.put("result", 2);
+                result.put("error", "无法查询到此账户");
+                return result;
+            }
+            JSONObject userData = JSONObject.parseObject(fresh.get(0).getUser());
+            JSONObject buildingNode = userData.getJSONObject("building");
+            if (buildingNode == null) {
+                buildingNode = new JSONObject(true);
+                userData.put("building", buildingNode);
+            }
+            JSONObject presets = buildingNode.getJSONObject("diyPresetSolutions");
+            if (presets == null) {
+                presets = new JSONObject(true);
+                buildingNode.put("diyPresetSolutions", presets);
+            }
+            JSONObject preset = presets.getJSONObject(presetIdFinal);
+            if (preset == null) {
+                preset = new JSONObject(true);
+            }
+            preset.putAll(solutionFinal);
+            if (nameFinal != null) {
+                preset.put("name", nameFinal);
+            }
+            presets.put(presetIdFinal, preset);
+            userDao.setUserData(uid, userData);
+            JSONObject presetsDelta = new JSONObject(true);
+            presetsDelta.put(presetIdFinal, preset);
+            JSONObject buildingDelta = new JSONObject(true);
+            buildingDelta.put("diyPresetSolutions", presetsDelta);
+            JSONObject modified = new JSONObject(true);
+            modified.put("building", buildingDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
+        }
+    }
 
 }
+

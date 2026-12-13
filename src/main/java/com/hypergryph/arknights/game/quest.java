@@ -94,122 +94,157 @@ public class quest {
                 result.put("error", "无法查询到此账户");
                 return result;
             } else {
-                Long uid = ((Account)Accounts.get(0)).getUid();
-                JSONObject UserSyncData;
-                if (((Account)Accounts.get(0)).getBan() == 1L) {
-                    response.setStatus(500);
-                    UserSyncData = new JSONObject(true);
-                    UserSyncData.put("statusCode", 403);
-                    UserSyncData.put("error", "Bad Request");
-                    UserSyncData.put("message", "error");
-                    return UserSyncData;
-                } else {
-                    UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-                    // 助战：客户端在 battleStart 里带 assistFriend（含助战干员信息）。
-                    // 记一下这场用了助战，battleFinish 里推进「使用助战通关」任务。
-                    // 代理指挥：isReplay=1 表示这局是代理作战，battleFinish 里推进 StageWithReplay
-                    if (isReplay == 1) {
-                        REPLAY_BATTLES.put(uid, Boolean.TRUE);
+            synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
+                // old6/01 B4/B12：账号锁 + 锁内重读（并发开战会重复扣理智/演习券）
+                Accounts = userDao.queryAccountBySecret(secret);
+                if (Accounts.size() != 1) {
+                    JSONObject bad = new JSONObject(true);
+                    bad.put("result", 2);
+                    bad.put("error", "无法查询到此账户");
+                    return bad;
+                }
+                    Long uid = ((Account)Accounts.get(0)).getUid();
+                    JSONObject UserSyncData;
+                    if (((Account)Accounts.get(0)).getBan() == 1L) {
+                        response.setStatus(500);
+                        UserSyncData = new JSONObject(true);
+                        UserSyncData.put("statusCode", 403);
+                        UserSyncData.put("error", "Bad Request");
+                        UserSyncData.put("message", "error");
+                        return UserSyncData;
                     } else {
-                        REPLAY_BATTLES.remove(uid);
-                    }
-                    if (JsonBody.getJSONObject("assistFriend") != null) {
-                        ASSIST_BATTLES.put(uid, Boolean.TRUE);
-                        ArknightsApplication.LOGGER.info("[quest] uid={} 本场使用助战: {}", uid,
-                                JsonBody.getJSONObject("assistFriend").getString("nickName"));
-                    } else {
-                        ASSIST_BATTLES.remove(uid);
-                    }
-                    JSONObject stage_table = stageTable.getJSONObject(stageId);
-                    JSONObject result;
-            if (!UserSyncData.getJSONObject("dungeon").getJSONObject("stages").containsKey(stageId)) {
-                // 未解锁：存档里没有这个关卡的记录就直接拒绝。
-                // 以前这里会自动建档，导致任何请求都能把后面的关卡塞进存档（提前开放）
-                ArknightsApplication.LOGGER.warn("[battleStart] uid={} 尝试打未解锁关卡 {}，已拒绝", uid, stageId);
-                result = new JSONObject(true);
-                result.put("result", 1);
-                result.put("error", "关卡未解锁: " + stageId);
-                return result;
-            }
-
-                    if (usePracticeTicket == 1) {
-                        int ticket = UserSyncData.getJSONObject("status").getIntValue("practiceTicket");
-                        if (ticket <= 0) {
+                        UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
+                        // 助战：客户端在 battleStart 里带 assistFriend（含助战干员信息）。
+                        // 记一下这场用了助战，battleFinish 里推进「使用助战通关」任务。
+                        // 代理指挥：isReplay=1 表示这局是代理作战，battleFinish 里推进 StageWithReplay
+                        if (isReplay == 1) {
+                            REPLAY_BATTLES.put(uid, Boolean.TRUE);
+                        } else {
+                            REPLAY_BATTLES.remove(uid);
+                        }
+                        if (JsonBody.getJSONObject("assistFriend") != null) {
+                            ASSIST_BATTLES.put(uid, Boolean.TRUE);
+                            ArknightsApplication.LOGGER.info("[quest] uid={} 本场使用助战: {}", uid,
+                                    JsonBody.getJSONObject("assistFriend").getString("nickName"));
+                        } else {
+                            ASSIST_BATTLES.remove(uid);
+                        }
+                        // old6/01 B4：stage_table 判空。原来 stageId 不在表里（或表未加载）时，
+                        // 下面 apCost/apProtectTimes 直接解引用会 NPE 500。
+                        JSONObject stage_table = stageTable == null ? null : stageTable.getJSONObject(stageId);
+                        JSONObject result;
+                        if (stage_table == null) {
+                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 未知关卡 {}（stage_table 无此项），已拒绝", uid, stageId);
                             result = new JSONObject(true);
                             result.put("result", 1);
-                            result.put("error", "演习券不足");
-                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 演习券不足（{}），拒绝开战 {}", uid, ticket, stageId);
+                            result.put("error", "关卡不存在: " + stageId);
                             return result;
                         }
-                        UserSyncData.getJSONObject("status").put("practiceTicket", ticket - 1);
-                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 1);
-                    } else {
-                        // 上次演习中途强退会残留 practiceTimes=1，非演习开战必须清掉，
-                        // 否则通关会被误判进演习模式（白扣理智、0 奖励）
-                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 0);
-                    }
-                    UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("startTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("startTimes") + 1);
-
-                    JSONObject apStatus = UserSyncData.getJSONObject("status");
-                    int apCostNow = Math.max(0, stage_table.getIntValue("apCost"));
-                    boolean apProtect = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
-                            .getJSONObject(stageId).getIntValue("noCostCnt") == 1;
-                    if (usePracticeTicket != 1 && !apProtect && apCostNow > 0) {
-                        // 先结算自然恢复（保留余数），再判断理智是否足够
-                        settleNaturalAp(apStatus, ArknightsApplication.getTimestamp());
-                        if (apStatus.getIntValue("ap") < apCostNow) {
-                            result = new JSONObject(true);
-                            result.put("result", 1);
-                            result.put("error", "理智不足");
-                            ArknightsApplication.LOGGER.warn("[battleStart] uid={} 理智不足（{}/{}），拒绝开战 {}",
-                                    uid, apStatus.getIntValue("ap"), apCostNow, stageId);
-                            return result;
-                        }
-                        int apLeft = apStatus.getIntValue("ap") - apCostNow;
-                        apStatus.put("ap", Math.max(0, apLeft));
-                        com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "CostAp", apCostNow);
-                        ArknightsApplication.LOGGER.info("[battleStart] 扣理智 {} → {}（关卡 {} 消耗 {}）",
-                                apLeft + apCostNow, Math.max(0, apLeft), stageId, apCostNow);
-                    }
-                    userDao.setUserData(uid, UserSyncData);
+                if (!UserSyncData.getJSONObject("dungeon").getJSONObject("stages").containsKey(stageId)) {
+                    // 未解锁：存档里没有这个关卡的记录就直接拒绝。
+                    // 以前这里会自动建档，导致任何请求都能把后面的关卡塞进存档（提前开放）
+                    ArknightsApplication.LOGGER.warn("[battleStart] uid={} 尝试打未解锁关卡 {}，已拒绝", uid, stageId);
                     result = new JSONObject(true);
-                    JSONObject playerDataDelta = new JSONObject(true);
-                    JSONObject modified = new JSONObject(true);
-                    JSONObject dungeon = new JSONObject(true);
-                    JSONObject stages = new JSONObject(true);
-                    stages.put(stageId, UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId));
-                    dungeon.put("stages", stages);
-                    modified.put("dungeon", dungeon);
-                    modified.put("status", UserSyncData.getJSONObject("status"));
-                    playerDataDelta.put("deleted", new JSONObject(true));
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    result.put("result", 0);
-                    result.put("battleId", /*registerBattle(stageId)*/ stageId);
-                    result.put("isApProtect", 0);
-                    result.put("apFailReturn", stage_table.getIntValue("apFailReturn"));
-                    // 官服抓包（2026-10-28 /quest/battleStart）响应固定带这两个字段
-                    result.put("inApProtectPeriod", false);
-                    result.put("notifyPowerScoreNotEnoughIfFailed", false);
-                    if (UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("noCostCnt") == 1) {
-                        result.put("isApProtect", 1);
-                        result.put("apFailReturn", stage_table.getIntValue("apCost"));
-                    }
-
-                    if (stage_table.getIntValue("apCost") == 0) {
-                        result.put("isApProtect", 0);
-                        result.put("apFailReturn", 0);
-                    }
-
-                    if (usePracticeTicket == 1) {
-                        result.put("isApProtect", 0);
-                        result.put("apFailReturn", 0);
-                    }
-
+                    result.put("result", 1);
+                    result.put("error", "关卡未解锁: " + stageId);
                     return result;
                 }
+
+                        if (usePracticeTicket == 1) {
+                            // old6/01 B4：演习券消耗按舞台表真实字段 practiceTicketCost
+                            // （国服 2.8.01：1712 关=1，802 关 FOUR_STAR / 45 关 SIX_STAR=3，
+                            //   482 关剧情关=0（免费演习），666 关=-1（canPractice=false，不允许演习））
+                            int practiceCost = practiceTicketCostOf(stage_table);
+                            if (practiceCost < 0) {
+                                result = new JSONObject(true);
+                                result.put("result", 1);
+                                result.put("error", "该关卡不支持演习");
+                                ArknightsApplication.LOGGER.warn("[battleStart] uid={} 关卡 {} 不支持演习（canPractice=false）", uid, stageId);
+                                return result;
+                            }
+                            int ticket = UserSyncData.getJSONObject("status").getIntValue("practiceTicket");
+                            if (ticket < practiceCost) {
+                                result = new JSONObject(true);
+                                result.put("result", 1);
+                                result.put("error", "演习券不足");
+                                ArknightsApplication.LOGGER.warn("[battleStart] uid={} 演习券不足（{}<{}），拒绝开战 {}",
+                                        uid, ticket, practiceCost, stageId);
+                                return result;
+                            }
+                            UserSyncData.getJSONObject("status").put("practiceTicket", ticket - practiceCost);
+                            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 1);
+                        } else {
+                            // 上次演习中途强退会残留 practiceTimes=1，非演习开战必须清掉，
+                            // 否则通关会被误判进演习模式（白扣理智、0 奖励）
+                            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("practiceTimes", 0);
+                        }
+                        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("startTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("startTimes") + 1);
+
+                        JSONObject apStatus = UserSyncData.getJSONObject("status");
+                        int apCostNow = Math.max(0, stage_table.getIntValue("apCost"));
+                        // old6/02 三.1：apProtectTimes 是 stage_table 的真实字段（物资筹备 wk_* 等 995 关为 1）。
+                        // 官服存档里没有 noCostCnt，所以「首通理智保护期」由
+                        // 「关卡表 apProtectTimes > 0 && 该关 completeTimes == 0」推导；
+                        // 保护期内开战不扣理智，失败也不返还（因为根本没扣，旧实现「先免扣再全额返还」会倒赚理智）。
+                        int apProtectTimes = Math.max(0, stage_table.getIntValue("apProtectTimes"));
+                        JSONObject stageRec = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
+                                .getJSONObject(stageId);
+                        boolean stageCleared = stageRec != null && stageRec.getIntValue("completeTimes") > 0;
+                        boolean apProtect = usePracticeTicket != 1 && apProtectTimes > 0 && !stageCleared;
+                        // 注意：startTimes 已在上面 L151 自增过一次（官服实测每场 +1，不能重复加，audit-d）
+                        if (usePracticeTicket != 1 && !apProtect && apCostNow > 0) {
+                            // 先结算自然恢复（保留余数），再判断理智是否足够
+                            settleNaturalAp(apStatus, ArknightsApplication.getTimestamp());
+                            if (apStatus.getIntValue("ap") < apCostNow) {
+                                result = new JSONObject(true);
+                                result.put("result", 1);
+                                result.put("error", "理智不足");
+                                ArknightsApplication.LOGGER.warn("[battleStart] uid={} 理智不足（{}/{}），拒绝开战 {}",
+                                        uid, apStatus.getIntValue("ap"), apCostNow, stageId);
+                                return result;
+                            }
+                            int apLeft = apStatus.getIntValue("ap") - apCostNow;
+                            apStatus.put("ap", Math.max(0, apLeft));
+                            com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "CostAp", apCostNow);
+                            ArknightsApplication.LOGGER.info("[battleStart] 扣理智 {} → {}（关卡 {} 消耗 {}）",
+                                    apLeft + apCostNow, Math.max(0, apLeft), stageId, apCostNow);
+                        }
+                        userDao.setUserData(uid, UserSyncData);
+                        result = new JSONObject(true);
+                        JSONObject playerDataDelta = new JSONObject(true);
+                        JSONObject modified = new JSONObject(true);
+                        JSONObject dungeon = new JSONObject(true);
+                        JSONObject stages = new JSONObject(true);
+                        stages.put(stageId, UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId));
+                        dungeon.put("stages", stages);
+                        modified.put("dungeon", dungeon);
+                        modified.put("status", UserSyncData.getJSONObject("status"));
+                        playerDataDelta.put("deleted", new JSONObject(true));
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        result.put("result", 0);
+                        result.put("battleId", /*registerBattle(stageId)*/ stageId);
+                        result.put("isApProtect", apProtect ? 1 : 0);
+                        result.put("apFailReturn", apProtect ? 0 : stage_table.getIntValue("apFailReturn"));
+                        // 官服抓包（2026-10-28 /quest/battleStart）响应固定带这两个字段
+                        result.put("inApProtectPeriod", false);
+                        result.put("notifyPowerScoreNotEnoughIfFailed", false);
+
+                        if (stage_table.getIntValue("apCost") == 0) {
+                            result.put("isApProtect", 0);
+                            result.put("apFailReturn", 0);
+                        }
+
+                        if (usePracticeTicket == 1) {
+                            result.put("isApProtect", 0);
+                            result.put("apFailReturn", 0);
+                        }
+
+                        return result;
+                    }
+                }
             }
-        }
+            }
     }
     @PostMapping(
             value = {"/battleFinish"},
@@ -235,242 +270,259 @@ public class quest {
         // 2. 验证用户
         List<Account> Accounts = userDao.queryAccountBySecret(secret);
         if (Accounts.size() != 1) {
-            result.put("result", 2);
-            result.put("error", "无法查询到此账户");
-            return result;
+            JSONObject bad = new JSONObject(true);
+            bad.put("result", 2);
+            bad.put("error", "无法查询到此账户");
+            return bad;
         }
-
-        Account account = Accounts.get(0);
-        Long uid = account.getUid();
-
-        if (account.getBan() == 1L) {
-            response.setStatus(500);
-            JSONObject banResult = new JSONObject(true);
-            banResult.put("statusCode", 403);
-            banResult.put("error", "Bad Request");
-            banResult.put("message", "error");
-            return banResult;
-        }
-
-        // 3. 获取用户数据
-        JSONObject UserSyncData = JSON.parseObject(account.getUser());
-        // 任务状态快照：结算末尾统一重算并把它与操作后状态比对，决定是否下发增量
-        String missionSnap = MissionHelper.snapshotMission(UserSyncData);
-        JSONObject BattleData = null;
-        try {
-            BattleData = Utils.BattleData_decrypt(JsonBody.getString("data"),
-                    UserSyncData.getJSONObject("pushFlags").getString("status"));
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[battleFinish] 解密对战数据抛错 uid={}: {}", uid, e.toString());
-        }
-
-        // 解密失败（payload 被篡改 / 字段不匹配）时优雅返回，别让 500 冒到客户端
-        if (BattleData == null) {
-            String rawData = JsonBody.getString("data");
-            ArknightsApplication.LOGGER.warn("[battleFinish] 对战数据解密失败 uid={} dataLen={}", uid,
-                    rawData == null ? 0 : rawData.length());
-            result.put("result", 1);
-            result.put("error", "无效的对战数据");
-            return result;
-        }
-
-        String battleId = BattleData.getString("battleId");
-        String stageId = /*resolveBattleStage(battleId);*/ battleId;
-
-        // 模组任务变化项（末尾作为 playerDataDelta.modified.equipment 下发，与官服一致）
-        JSONObject equipMissionDelta = new JSONObject(true);
-
-        JSONObject stage_table = stageId == null ? null : stageTable.getJSONObject(stageId);
-        if (stage_table == null) {
-            ArknightsApplication.LOGGER.warn("[battleFinish] 找不到战斗记录 battleId={}（stageId={}）", battleId, stageId);
-            result.put("result", 1);
-            result.put("error", "找不到这次战斗的记录: battleId=" + battleId);
-            return result;
-        }
-
-        // 4. 获取关卡解锁信息
-        JSONObject stageClear = new JSONObject();
-        if (ArknightsApplication.mainStage.containsKey(stageId)) {
-            stageClear = ArknightsApplication.mainStage.getJSONObject(stageId);
-        } else {
-            stageClear.put("next", (Object)null);
-            stageClear.put("star", (Object)null);
-            stageClear.put("sub", (Object)null);
-            stageClear.put("hard", (Object)null);
-        }
-
-        // 5. 处理练习模式
-        // 活动关卡（act55side_01 等）首次打时 dungeon.stages 里还没有这条记录，先补一条空记录
-        JSONObject dungeonStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
-        if (dungeonStages.getJSONObject(stageId) == null) {
-            JSONObject freshStage = new JSONObject(true);
-            freshStage.put("hasBattleReplay", 0);
-            freshStage.put("noCostCnt", 0);
-            freshStage.put("practiceTimes", 0);
-            freshStage.put("completeTimes", 0);
-            freshStage.put("state", 0);
-            freshStage.put("stageId", stageId);
-            freshStage.put("startTimes", 0);
-            dungeonStages.put(stageId, freshStage);
-            ArknightsApplication.LOGGER.info("[battleFinish] 补建关卡记录 " + stageId);
-        }
-        if (dungeonStages.getJSONObject(stageId).getIntValue("practiceTimes") == 1) {
-            // 练习/演习不推进模组解锁任务
-            return handlePracticeMode(UserSyncData, uid, stageId);
-        }
-
-        // 模组解锁任务：只在这一局是「正常作战且通关」时推进
-        // - 练习/演习：上面已 return
-        // - 失败(completeState==1)：record() 内部会直接返回 0
-        // - 代理作战(isReplay)：每场只结算一次，资源翻倍不影响进度
-        try {
-            com.hypergryph.arknights.core.function.checkBattleEquipUlk
-                    .record(UserSyncData, BattleData, equipMissionDelta);
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[battleFinish] 推进模组任务失败 uid={}: {}", uid, e.toString());
-        }
-
-        // 6. 处理正常战斗
-        JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
-        JSONObject troop = new JSONObject(true);
-
-        int DropRate = ArknightsApplication.serverConfig.getJSONObject("battle").getIntValue("dropRate");
-        int completeState = BattleData.getIntValue("completeState");
-
-        if (ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug")) {
-            completeState = 3;
-        }
-
-        int apCost = stage_table.getIntValue("apCost");
-        int expGain = stage_table.getIntValue("expGain");
-        int goldGain = stage_table.getIntValue("goldGain");
-
-        // 7. 处理AP消耗
-        // 理智已经在 /quest/battleStart 扣过了，这里只做回体力的时间结算，apCost 传 0 避免双扣
-        handleApConsumption(UserSyncData, 0, completeState, stage_table);
-
-        // 8. 战斗失败处理
-        if (completeState == 1) {
-            return handleBattleFailure(UserSyncData, uid, stage_table, stageId, firstReward);
-        }
-
-        // 9. 战斗成功处理
-        updateStageState(UserSyncData, stageId, completeState);
-
-        int missionCompleteTimes = UserSyncData.getJSONObject("dungeon")
-                .getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1;
-        JSONArray touchedMissions = MissionHelper.onStageCleared(UserSyncData, stageId, missionCompleteTimes);
-        // 每日/周任务：通关次数、击杀数（事件驱动）
-        MissionHelper.addProgress(UserSyncData, "CompleteStageAnyType", 1);
-        // StageWithEnemyKill = 击败敌方领袖(boss)，用 stage_table.bossMark 判定，不是「有击杀就算」
-        JSONObject stageCfgForMission = stageTable.getJSONObject(stageId);
-        if (stageCfgForMission != null && stageCfgForMission.getBooleanValue("bossMark")
-                && BattleData.getIntValue("killCnt") > 0) {
-            MissionHelper.addProgress(UserSyncData, "StageWithEnemyKill", 1);
-        }
-        MissionHelper.addProgress(UserSyncData, "EnemyKillInAnyStage", BattleData.getIntValue("killCnt"));
-        if (Boolean.TRUE.equals(ASSIST_BATTLES.remove(uid))) {
-            MissionHelper.addProgress(UserSyncData, "StageWithAssistChar", 1);
-        }
-        // 代理指挥通关（guide_16「使用代理指挥完成任意关卡1次」）
-        if (Boolean.TRUE.equals(REPLAY_BATTLES.remove(uid))) {
-            MissionHelper.addProgress(UserSyncData, "StageWithReplay", 1);
-        }
-        // 新服开启活动 V3：打完一局立刻重算见习任务进度（不用等重进主界面）
-        MissionHelper.refreshGuideV3(UserSyncData);
-        if (!touchedMissions.isEmpty()) {
-            ArknightsApplication.LOGGER.info("[MissionHelper] 本次达成任务: " + touchedMissions.toJSONString());
-        }
-
-        // 10. 首次通关奖励
-        // ONCE（首通）与 COMPLETE（首次三星源石）必须解耦：
-        // 首次只 2 星 → 只发 ONCE；之后补打 3 星 → 只发 COMPLETE
-        boolean FirstClear = checkFirstClear(UserSyncData, stageId);
-        JSONObject stageRecord = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
-                .getJSONObject(stageId);
-        int prevState = stageRecord == null ? 0 : stageRecord.getIntValue("completeState");
-        boolean firstThreeStar = prevState < 3 && completeState >= 3;
-        JSONObject recruit = new JSONObject();
-        JSONObject charGet = null;
-        if (FirstClear) {
-            charGet = handleFirstClearRewards(UserSyncData, stageId, chars, troop, firstReward,
-                    firstThreeStar);
-            if (stageId.equals("main_00-02") ) {
-                recruit = handleNormalGachaUnlock(UserSyncData, uid);
+        synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
+            // old6/01 B4/B12：账号锁 + 锁内重读（并发结算会重复发首通/掉落奖励）
+            Accounts = userDao.queryAccountBySecret(secret);
+            if (Accounts.size() != 1) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 2);
+                bad.put("error", "无法查询到此账户");
+                return bad;
             }
-        } else if (firstThreeStar) {
-            // 首通时没到 3 星，这次补上的三星源石在这里发
-            grantCompleteRewards(UserSyncData, stageId, chars, troop, firstReward);
-        }
+            if (Accounts.size() != 1) {
+                result.put("result", 2);
+                result.put("error", "无法查询到此账户");
+                return result;
+            }
 
-        // 11. 关卡解锁
-        JSONArray unlockStages = new JSONArray();
-        JSONArray unlockStagesObject = new JSONArray();
-        handleStageUnlock(UserSyncData, stageId, completeState, unlockStages, unlockStagesObject, FirstClear);
+            Account account = Accounts.get(0);
+            Long uid = account.getUid();
 
-        // 12. 发放奖励
-        JSONObject rewards = calculateRewards(UserSyncData, stage_table, completeState, FirstClear, DropRate, firstReward);
+            if (account.getBan() == 1L) {
+                response.setStatus(500);
+                JSONObject banResult = new JSONObject(true);
+                banResult.put("statusCode", 403);
+                banResult.put("error", "Bad Request");
+                banResult.put("message", "error");
+                return banResult;
+            }
 
-        // 13. 更新干员好感度
-        updateOperatorFavor(UserSyncData, BattleData, stage_table, completeState);
+            // 3. 获取用户数据
+            JSONObject UserSyncData = JSON.parseObject(account.getUser());
+            // 任务状态快照：结算末尾统一重算并把它与操作后状态比对，决定是否下发增量
+            String missionSnap = MissionHelper.snapshotMission(UserSyncData);
+            JSONObject BattleData = null;
+            try {
+                BattleData = Utils.BattleData_decrypt(JsonBody.getString("data"),
+                        UserSyncData.getJSONObject("pushFlags").getString("status"));
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[battleFinish] 解密对战数据抛错 uid={}: {}", uid, e.toString());
+            }
 
-        // 14. 构建返回结果
-        result.put("result", 0);
-        result.put("alert", new JSONArray());
-        result.put("suggestFriend", true);
-        result.put("apFailReturn", 0);
-        result.putAll(rewards);
-        if (charGet != null) {
-            result.put("charGet", charGet);
-        }
-        result.put("unlockStages", unlockStages);
-        withOfficialBattleFinishDefaults(result);
+            // 解密失败（payload 被篡改 / 字段不匹配）时优雅返回，别让 500 冒到客户端
+            if (BattleData == null) {
+                String rawData = JsonBody.getString("data");
+                ArknightsApplication.LOGGER.warn("[battleFinish] 对战数据解密失败 uid={} dataLen={}", uid,
+                        rawData == null ? 0 : rawData.length());
+                result.put("result", 1);
+                result.put("error", "无效的对战数据");
+                return result;
+            }
 
-        // 15. 构建玩家数据变更
-        // 14.1 活动代币（ACTIVITY_ITEM）→ modified.activity
-        JSONObject activityRewardDelta = buildActivityRewardDelta(UserSyncData, result);
-        JSONObject playerDataDelta = buildPlayerDataDelta(UserSyncData, unlockStagesObject, stageId, troop);
-        playerDataDelta.getJSONObject("modified").put("recruit", recruit);
-        if (stageId.equals("main_00-10")) {
-            playerDataDelta.getJSONObject("modified").put("checkIn", UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage"));
-        }
-        if (activityRewardDelta != null) {
-            JSONObject modForAct = playerDataDelta.getJSONObject("modified");
-            JSONObject actMod = modForAct.getJSONObject("activity");
-            if (actMod == null) {
-                modForAct.put("activity", activityRewardDelta);
+            String battleId = BattleData.getString("battleId");
+            String stageId = /*resolveBattleStage(battleId);*/ battleId;
+
+            // 模组任务变化项（末尾作为 playerDataDelta.modified.equipment 下发，与官服一致）
+            JSONObject equipMissionDelta = new JSONObject(true);
+
+            JSONObject stage_table = stageId == null ? null : stageTable.getJSONObject(stageId);
+            if (stage_table == null) {
+                ArknightsApplication.LOGGER.warn("[battleFinish] 找不到战斗记录 battleId={}（stageId={}）", battleId, stageId);
+                result.put("result", 1);
+                result.put("error", "找不到这次战斗的记录: battleId=" + battleId);
+                return result;
+            }
+
+            // 4. 获取关卡解锁信息
+            JSONObject stageClear = new JSONObject();
+            if (ArknightsApplication.mainStage.containsKey(stageId)) {
+                stageClear = ArknightsApplication.mainStage.getJSONObject(stageId);
             } else {
-                for (String t : activityRewardDelta.keySet()) {
-                    JSONObject srcGroup = activityRewardDelta.getJSONObject(t);
-                    JSONObject dstGroup = actMod.getJSONObject(t);
-                    if (dstGroup == null) {
-                        actMod.put(t, srcGroup);
-                    } else {
-                        for (String id : srcGroup.keySet()) {
-                            dstGroup.put(id, srcGroup.getJSONObject(id));
+                stageClear.put("next", (Object)null);
+                stageClear.put("star", (Object)null);
+                stageClear.put("sub", (Object)null);
+                stageClear.put("hard", (Object)null);
+            }
+
+            // 5. 处理练习模式
+            // 活动关卡（act55side_01 等）首次打时 dungeon.stages 里还没有这条记录，先补一条空记录
+            JSONObject dungeonStages = UserSyncData.getJSONObject("dungeon").getJSONObject("stages");
+            if (dungeonStages.getJSONObject(stageId) == null) {
+                JSONObject freshStage = new JSONObject(true);
+                freshStage.put("hasBattleReplay", 0);
+                // 官服 dungeon.stages 没有 noCostCnt；真实字段是 startTimes（开战次数）
+                freshStage.put("startTimes", 0);
+                freshStage.put("practiceTimes", 0);
+                freshStage.put("completeTimes", 0);
+                freshStage.put("state", 0);
+                freshStage.put("stageId", stageId);
+                freshStage.put("startTimes", 0);
+                dungeonStages.put(stageId, freshStage);
+                ArknightsApplication.LOGGER.info("[battleFinish] 补建关卡记录 " + stageId);
+            }
+            if (dungeonStages.getJSONObject(stageId).getIntValue("practiceTimes") == 1) {
+                // 练习/演习不推进模组解锁任务
+                return handlePracticeMode(UserSyncData, uid, stageId);
+            }
+
+            // 模组解锁任务：只在这一局是「正常作战且通关」时推进
+            // - 练习/演习：上面已 return
+            // - 失败(completeState==1)：record() 内部会直接返回 0
+            // - 代理作战(isReplay)：每场只结算一次，资源翻倍不影响进度
+            try {
+                com.hypergryph.arknights.core.function.checkBattleEquipUlk
+                        .record(UserSyncData, BattleData, equipMissionDelta);
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[battleFinish] 推进模组任务失败 uid={}: {}", uid, e.toString());
+            }
+
+            // 6. 处理正常战斗
+            JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
+            JSONObject troop = new JSONObject(true);
+
+            int DropRate = ArknightsApplication.serverConfig.getJSONObject("battle").getIntValue("dropRate");
+            int completeState = BattleData.getIntValue("completeState");
+
+            if (ArknightsApplication.serverConfig.getJSONObject("battle").getBooleanValue("debug")) {
+                completeState = 3;
+            }
+
+            int apCost = stage_table.getIntValue("apCost");
+            int expGain = stage_table.getIntValue("expGain");
+            int goldGain = stage_table.getIntValue("goldGain");
+
+            // 7. 处理AP消耗
+            // 理智已经在 /quest/battleStart 扣过了，这里只做回体力的时间结算，apCost 传 0 避免双扣
+            handleApConsumption(UserSyncData, 0, completeState, stage_table);
+
+            // 8. 战斗失败处理
+            if (completeState == 1) {
+                return handleBattleFailure(UserSyncData, uid, stage_table, stageId, firstReward);
+            }
+
+            // 9. 战斗成功处理
+            updateStageState(UserSyncData, stageId, completeState);
+
+            int missionCompleteTimes = UserSyncData.getJSONObject("dungeon")
+                    .getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1;
+            JSONArray touchedMissions = MissionHelper.onStageCleared(UserSyncData, stageId, missionCompleteTimes);
+            // 每日/周任务：通关次数、击杀数（事件驱动）
+            MissionHelper.addProgress(UserSyncData, "CompleteStageAnyType", 1);
+            // StageWithEnemyKill = 击败敌方领袖(boss)，用 stage_table.bossMark 判定，不是「有击杀就算」
+            JSONObject stageCfgForMission = stageTable.getJSONObject(stageId);
+            if (stageCfgForMission != null && stageCfgForMission.getBooleanValue("bossMark")
+                    && BattleData.getIntValue("killCnt") > 0) {
+                MissionHelper.addProgress(UserSyncData, "StageWithEnemyKill", 1);
+            }
+            MissionHelper.addProgress(UserSyncData, "EnemyKillInAnyStage", BattleData.getIntValue("killCnt"));
+            if (Boolean.TRUE.equals(ASSIST_BATTLES.remove(uid))) {
+                MissionHelper.addProgress(UserSyncData, "StageWithAssistChar", 1);
+            }
+            // 代理指挥通关（guide_16「使用代理指挥完成任意关卡1次」）
+            if (Boolean.TRUE.equals(REPLAY_BATTLES.remove(uid))) {
+                MissionHelper.addProgress(UserSyncData, "StageWithReplay", 1);
+            }
+            // 新服开启活动 V3：打完一局立刻重算见习任务进度（不用等重进主界面）
+            MissionHelper.refreshGuideV3(UserSyncData);
+            if (!touchedMissions.isEmpty()) {
+                ArknightsApplication.LOGGER.info("[MissionHelper] 本次达成任务: " + touchedMissions.toJSONString());
+            }
+
+            // 10. 首次通关奖励
+            // ONCE（首通）与 COMPLETE（首次三星源石）必须解耦：
+            // 首次只 2 星 → 只发 ONCE；之后补打 3 星 → 只发 COMPLETE
+            boolean FirstClear = checkFirstClear(UserSyncData, stageId);
+            JSONObject stageRecord = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
+                    .getJSONObject(stageId);
+            int prevState = stageRecord == null ? 0 : stageRecord.getIntValue("completeState");
+            boolean firstThreeStar = prevState < 3 && completeState >= 3;
+            JSONObject recruit = new JSONObject();
+            JSONObject charGet = null;
+            if (FirstClear) {
+                charGet = handleFirstClearRewards(UserSyncData, stageId, chars, troop, firstReward,
+                        firstThreeStar);
+                if (stageId.equals("main_00-02") ) {
+                    recruit = handleNormalGachaUnlock(UserSyncData, uid);
+                }
+            } else if (firstThreeStar) {
+                // 首通时没到 3 星，这次补上的三星源石在这里发
+                grantCompleteRewards(UserSyncData, stageId, chars, troop, firstReward);
+            }
+
+            // 11. 关卡解锁
+            JSONArray unlockStages = new JSONArray();
+            JSONArray unlockStagesObject = new JSONArray();
+            handleStageUnlock(UserSyncData, stageId, completeState, unlockStages, unlockStagesObject, FirstClear);
+
+            // 12. 发放奖励
+            JSONObject rewards = calculateRewards(UserSyncData, stage_table, completeState, FirstClear, DropRate, firstReward);
+
+            // 13. 更新干员好感度
+            updateOperatorFavor(UserSyncData, BattleData, stage_table, completeState);
+
+            // 14. 构建返回结果
+            result.put("result", 0);
+            result.put("alert", new JSONArray());
+            result.put("suggestFriend", true);
+            result.put("apFailReturn", 0);
+            result.putAll(rewards);
+            if (charGet != null) {
+                result.put("charGet", charGet);
+            }
+            result.put("unlockStages", unlockStages);
+            withOfficialBattleFinishDefaults(result);
+
+            // 15. 构建玩家数据变更
+            // 14.1 活动代币（ACTIVITY_ITEM）→ modified.activity
+            JSONObject activityRewardDelta = buildActivityRewardDelta(UserSyncData, result);
+            JSONObject playerDataDelta = buildPlayerDataDelta(UserSyncData, unlockStagesObject, stageId, troop);
+            playerDataDelta.getJSONObject("modified").put("recruit", recruit);
+            if (stageId.equals("main_00-10")) {
+                playerDataDelta.getJSONObject("modified").put("checkIn", UserSyncData.getJSONObject("checkIn").getJSONObject("newbiePackage"));
+            }
+            if (activityRewardDelta != null) {
+                JSONObject modForAct = playerDataDelta.getJSONObject("modified");
+                JSONObject actMod = modForAct.getJSONObject("activity");
+                if (actMod == null) {
+                    modForAct.put("activity", activityRewardDelta);
+                } else {
+                    for (String t : activityRewardDelta.keySet()) {
+                        JSONObject srcGroup = activityRewardDelta.getJSONObject(t);
+                        JSONObject dstGroup = actMod.getJSONObject(t);
+                        if (dstGroup == null) {
+                            actMod.put(t, srcGroup);
+                        } else {
+                            for (String id : srcGroup.keySet()) {
+                                dstGroup.put(id, srcGroup.getJSONObject(id));
+                            }
                         }
                     }
                 }
             }
-        }
-        // 15.1 实时重算任务并下发增量（不只看 touchedMissions：
-        //      状态型任务/见习任务可能只靠重算推进，也必须让客户端看到）
-        JSONObject modifiedDelta = playerDataDelta.getJSONObject("modified");
-        MissionHelper.syncAndPutDelta(UserSyncData, modifiedDelta, missionSnap);
-        // 模组任务变化项（只发变化的那几条，不推整个 equipment 节点）
-        if (equipMissionDelta.containsKey("missions")) {
-            modifiedDelta.put("equipment", equipMissionDelta);
-            ArknightsApplication.LOGGER.info("[battleFinish] 下发模组任务增量: {}",
-                    equipMissionDelta.getJSONObject("missions").keySet());
-        }
-        result.put("playerDataDelta", playerDataDelta);
-        UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("completeTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1);
+            // 15.1 实时重算任务并下发增量（不只看 touchedMissions：
+            //      状态型任务/见习任务可能只靠重算推进，也必须让客户端看到）
+            JSONObject modifiedDelta = playerDataDelta.getJSONObject("modified");
+            MissionHelper.syncAndPutDelta(UserSyncData, modifiedDelta, missionSnap);
+            // 模组任务变化项（只发变化的那几条，不推整个 equipment 节点）
+            if (equipMissionDelta.containsKey("missions")) {
+                modifiedDelta.put("equipment", equipMissionDelta);
+                ArknightsApplication.LOGGER.info("[battleFinish] 下发模组任务增量: {}",
+                        equipMissionDelta.getJSONObject("missions").keySet());
+            }
+            result.put("playerDataDelta", playerDataDelta);
+            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("completeTimes", UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("completeTimes") + 1);
 
-        // 16. 保存数据
-        userDao.setUserData(uid, UserSyncData);
-        ArknightsApplication.LOGGER.info(result.toJSONString());
+            // 16. 保存数据
+            userDao.setUserData(uid, UserSyncData);
+            ArknightsApplication.LOGGER.info(result.toJSONString());
 
-        return result;
+            return result;
+        }
     }
 
     // ========== 辅助方法实现 ==========
@@ -595,6 +647,26 @@ public class quest {
         return (int) add;
     }
 
+    /**
+     * old6/01 B4：演习券消耗（官方 stage_table 真实字段 {@code practiceTicketCost}）。
+     *
+     * <p>国服 2.8.01 实测分布：{@code 1712} 关 = 1、{@code 802} 关 FOUR_STAR + {@code 45} 关
+     * SIX_STAR = **3**、{@code 482} 关剧情关 = 0（免费演习）、{@code 666} 关 = -1（canPractice=false）。
+     * 字段缺失时按 {@code difficulty} 兜底（FOUR_STAR/SIX_STAR → 3，其余 → 1）。
+     *
+     * @return 演习券消耗；{@code -1} 表示该关卡不支持演习
+     */
+    static int practiceTicketCostOf(JSONObject stage_table) {
+        if (stage_table == null) {
+            return 1;
+        }
+        if (stage_table.containsKey("practiceTicketCost")) {
+            return stage_table.getIntValue("practiceTicketCost");
+        }
+        String difficulty = stage_table.getString("difficulty");
+        return ("FOUR_STAR".equals(difficulty) || "SIX_STAR".equals(difficulty)) ? 3 : 1;
+    }
+
     private void handleApConsumption(JSONObject UserSyncData, int apCost, int completeState, JSONObject stage_table) {
         long nowTime = ArknightsApplication.getTimestamp();
         settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
@@ -603,11 +675,15 @@ public class quest {
 
     private JSONObject handleBattleFailure(JSONObject UserSyncData, Long uid, JSONObject stage_table, String stageId,
                                            JSONArray firstReward) {
-        int apFailReturn = stage_table.getIntValue("apFailReturn");
-        if (UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).getIntValue("noCostCnt") == 1) {
-            apFailReturn = stage_table.getIntValue("apCost");
-            UserSyncData.getJSONObject("dungeon").getJSONObject("stages").getJSONObject(stageId).put("noCostCnt", 0);
-        }
+        // 官方 battleFinish 实测：apFailReturn 就是关卡表值。
+        // old6/02 三.1 补充：apProtectTimes > 0 且该关 completeTimes == 0（首通保护期）时，
+        // battleStart 并未扣理智，所以这里返还 0（不能全额返还，否则「撤退倒赚理智」）。
+        JSONObject stageRec = UserSyncData.getJSONObject("dungeon").getJSONObject("stages")
+                .getJSONObject(stageId);
+        boolean protectedStage = Math.max(0, stage_table.getIntValue("apProtectTimes")) > 0
+                && stageRec != null && stageRec.getIntValue("completeTimes") == 0
+                && stageRec.getIntValue("practiceTimes") == 0;
+        int apFailReturn = protectedStage ? 0 : stage_table.getIntValue("apFailReturn");
 
         long nowTime = ArknightsApplication.getTimestamp();
         settleNaturalAp(UserSyncData.getJSONObject("status"), nowTime);
@@ -638,6 +714,10 @@ public class quest {
         JSONObject statusDelta = new JSONObject(true);
         statusDelta.put("exp", UserSyncData.getJSONObject("status").getIntValue("exp"));
         statusDelta.put("gold", UserSyncData.getJSONObject("status").getIntValue("gold"));
+        // old6/02 三.1：战败/撤退退还理智后把 ap 与 lastApAddTime 一起回传，客户端顶栏即时刷新。
+        // （官服抓包 modified.status 实测只有 exp/gold，这里是文档要求的超集字段，客户端忽略多余键）
+        statusDelta.put("ap", UserSyncData.getJSONObject("status").getIntValue("ap"));
+        statusDelta.put("lastApAddTime", UserSyncData.getJSONObject("status").getLongValue("lastApAddTime"));
         modified.put("status", statusDelta);
 
         playerDataDelta.put("deleted", new JSONObject(true));
@@ -661,7 +741,7 @@ public class quest {
         if (stages_data == null) {
             stages_data = new JSONObject(true);
             stages_data.put("hasBattleReplay", 0);
-            stages_data.put("noCostCnt", 0);
+            stages_data.put("startTimes", 0);
             stages_data.put("practiceTimes", 0);
             stages_data.put("completeTimes", 0);
             stages_data.put("state", 0);
@@ -718,7 +798,15 @@ public class quest {
             boolean wantOnces = dropType == 1;
             boolean wantComplete = dropType == 8 && firstThreeStar;
             if (wantOnces || wantComplete) {
-                JSONObject rewardCharGet = handleFirstClearReward(UserSyncData, reward_id, reward_type, chars, troop);
+                // old6/02 三.1：优先用奖励定义里的真实 count（>0 才取，否则兜底 1）。
+                // 国服 2.8.01 的 displayDetailRewards 实测没有 count 字段（0/13000+），故实际仍兜底 1，
+                // 但表一旦补上数量就能直接生效。
+                int rewardCount = reward.getIntValue("count");
+                if (rewardCount <= 0) {
+                    rewardCount = 1;
+                }
+                JSONObject rewardCharGet = handleFirstClearReward(UserSyncData, reward_id, reward_type,
+                        rewardCount, chars, troop);
                 if (rewardCharGet != null) {
                     charGet = rewardCharGet;
                 }
@@ -726,7 +814,7 @@ public class quest {
                     JSONObject filteredReward = new JSONObject();
                     filteredReward.put("type", reward_type);
                     filteredReward.put("id", reward_id);
-                    filteredReward.put("count", 1);
+                    filteredReward.put("count", rewardCount);
                     firstReward.add(filteredReward);
                 }
             }
@@ -755,12 +843,16 @@ public class quest {
             }
             String rewardId = reward.getString("id");
             String rewardType = reward.getString("type");
-            handleFirstClearReward(UserSyncData, rewardId, rewardType, chars, troop);
+            int rewardCount = reward.getIntValue("count");
+            if (rewardCount <= 0) {
+                rewardCount = 1;
+            }
+            handleFirstClearReward(UserSyncData, rewardId, rewardType, rewardCount, chars, troop);
             if (!"CHAR".equals(rewardType)) {
                 JSONObject filtered = new JSONObject();
                 filtered.put("type", rewardType);
                 filtered.put("id", rewardId);
-                filtered.put("count", 1);
+                filtered.put("count", rewardCount);
                 firstReward.add(filtered);
             }
             ArknightsApplication.LOGGER.info("[battleFinish] 首次三星补发 COMPLETE 奖励 {} ({})",
@@ -769,10 +861,10 @@ public class quest {
     }
 
     private JSONObject handleFirstClearReward(JSONObject UserSyncData, String reward_id, String reward_type,
-                                              JSONObject chars, JSONObject troop) {
+                                              int rewardCount, JSONObject chars, JSONObject troop) {
         if (!reward_type.equals("CHAR")) {
-            // 处理非干员奖励
-            handleNonCharFirstClearReward(UserSyncData, reward_id, reward_type);
+            // 处理非干员奖励（old6/02 三.1：按奖励真实数量发放，不再写死 1）
+            handleNonCharFirstClearReward(UserSyncData, reward_id, reward_type, Math.max(1, rewardCount));
             return null;
         } else {
             // 处理干员奖励
@@ -782,39 +874,41 @@ public class quest {
         }
     }
 
-    private void handleNonCharFirstClearReward(JSONObject UserSyncData, String reward_id, String reward_type) {
+    private void handleNonCharFirstClearReward(JSONObject UserSyncData, String reward_id, String reward_type,
+                                               int rewardCount) {
+        int n = Math.max(1, rewardCount);
         switch (reward_type) {
             case "MATERIAL":
             case "CARD_EXP":
                 UserSyncData.getJSONObject("inventory").put(reward_id,
-                        UserSyncData.getJSONObject("inventory").getIntValue(reward_id) + 1);
+                        UserSyncData.getJSONObject("inventory").getIntValue(reward_id) + n);
                 break;
             case "ACTIVITY_ITEM":
-                grantActivityItem(UserSyncData, reward_id, 1);
+                grantActivityItem(UserSyncData, reward_id, n);
                 break;
             case "DIAMOND":
                 UserSyncData.getJSONObject("status").put("androidDiamond",
-                        UserSyncData.getJSONObject("status").getIntValue("androidDiamond") + 1);
+                        UserSyncData.getJSONObject("status").getIntValue("androidDiamond") + n);
                 UserSyncData.getJSONObject("status").put("iosDiamond",
-                        UserSyncData.getJSONObject("status").getIntValue("iosDiamond") + 1);
+                        UserSyncData.getJSONObject("status").getIntValue("iosDiamond") + n);
                 break;
             case "GOLD":
                 UserSyncData.getJSONObject("status").put("gold",
-                        UserSyncData.getJSONObject("status").getIntValue("gold") + 1);
+                        UserSyncData.getJSONObject("status").getIntValue("gold") + n);
                 break;
             case "TKT_RECRUIT":
                 UserSyncData.getJSONObject("status").put("recruitLicense",
-                        UserSyncData.getJSONObject("status").getIntValue("recruitLicense") + 1);
+                        UserSyncData.getJSONObject("status").getIntValue("recruitLicense") + n);
                 break;
             case "FURN":
                 if (!UserSyncData.getJSONObject("building").getJSONObject("furniture").containsKey(reward_id)) {
                     JSONObject furniture = new JSONObject(true);
-                    furniture.put("count", 1);
+                    furniture.put("count", n);
                     furniture.put("inUse", 0);
                     UserSyncData.getJSONObject("building").getJSONObject("furniture").put(reward_id, furniture);
                 } else {
                     UserSyncData.getJSONObject("building").getJSONObject("furniture").getJSONObject(reward_id)
-                            .put("count", UserSyncData.getJSONObject("building").getJSONObject("furniture").getJSONObject(reward_id).getIntValue("count") + 1);
+                            .put("count", UserSyncData.getJSONObject("building").getJSONObject("furniture").getJSONObject(reward_id).getIntValue("count") + n);
                 }
                 break;
         }
@@ -889,7 +983,8 @@ public class quest {
         char_data.put("level", 1);
         char_data.put("exp", 0);
         char_data.put("evolvePhase", 0);
-        char_data.put("gainTime", new Date().getTime() / 1000L);
+        // old6/02 二.2：统一用服务器时间基准
+        char_data.put("gainTime", ArknightsApplication.getTimestamp());
         char_data.put("skills", skils);
         char_data.put("voiceLan", "CN_MANDARIN");
         char_data.put("defaultSkillIndex", skils.isEmpty() ? -1 : 0);
@@ -935,7 +1030,8 @@ public class quest {
     private JSONObject createBuildingCharacter(String charId) {
         JSONObject buildingChar = new JSONObject(true);
         buildingChar.put("charId", charId);
-        buildingChar.put("lastApAddTime", System.currentTimeMillis() / 1000L);
+        // old6/02 二.2：统一用服务器时间基准
+        buildingChar.put("lastApAddTime", ArknightsApplication.getTimestamp());
         buildingChar.put("ap", 8640000);
         buildingChar.put("roomSlotId", "");
         buildingChar.put("index", -1);
@@ -964,6 +1060,11 @@ public class quest {
 
         int potentialRank = char_data.getIntValue("potentialRank");
         int reward_rarity = ArknightsApplication.getCharRarity(randomCharId);
+        // old6/02 三.1：5★/6★ 的 8/15 高档黄票按「满潜后再获得」判定，
+        // 背包里未消耗的信物 p_<charId> 也算潜能进度 → (potentialRank + existingTokenCount) < 5 才发低档。
+        int existingTokens = Math.max(0,
+                UserSyncData.getJSONObject("inventory").getIntValue("p_" + randomCharId));
+        int effectiveRank = Math.min(5, potentialRank + existingTokens);
 
         String itemName = null;
         String itemType = null;
@@ -985,6 +1086,9 @@ public class quest {
                 cur = 5;
                 break;
             case 3:
+                // 重复 4★（rarity==3）= LGG 30 + 信物 ×1。
+                // 官服抓包实测（parsed_1723/010_19、parsed_2_8_20261101/002_08、parsed_live/012_07）
+                // 没有 +1 黄票；文档 old6/02 第五条的「重复 4★ +1 黄票」与抓包冲突，以抓包为准不实现。
                 itemName = "lggShard";
                 itemType = "LGG_SHD";
                 itemId = "4005";
@@ -994,13 +1098,13 @@ public class quest {
                 itemName = "hggShard";
                 itemType = "HGG_SHD";
                 itemId = "4004";
-                cur = potentialRank != 5 ? 5 : 8;
+                cur = effectiveRank != 5 ? 5 : 8;
                 break;
             case 5:
                 itemName = "hggShard";
                 itemType = "HGG_SHD";
                 itemId = "4004";
-                cur = potentialRank != 5 ? 10 : 15;
+                cur = effectiveRank != 5 ? 10 : 15;
                 break;
         }
 
@@ -1196,7 +1300,7 @@ public class quest {
                 entry = new JSONObject(true);
                 entry.put("stageId", target);
                 entry.put("hasBattleReplay", 0);
-                entry.put("noCostCnt", 1);
+                entry.put("startTimes", 0);
                 entry.put("practiceTimes", 0);
                 entry.put("completeTimes", 1);
                 entry.put("state", wantState);
@@ -1272,7 +1376,7 @@ public class quest {
             JSONObject entry = new JSONObject(true);
             entry.put("stageId", id);
             entry.put("hasBattleReplay", 0);
-            entry.put("noCostCnt", 1);
+            entry.put("startTimes", 0);
             entry.put("practiceTimes", 0);
             entry.put("completeTimes", 0);
             entry.put("state", 0);
@@ -1627,7 +1731,7 @@ public class quest {
         JSONObject newStage = new JSONObject(true);
         newStage.put("stageId", stageId);
         newStage.put("hasBattleReplay", 0);
-        newStage.put("noCostCnt", 1);
+        newStage.put("startTimes", 0);
         newStage.put("practiceTimes", 0);
         newStage.put("completeTimes", 0);
         newStage.put("state", 0);
@@ -2527,6 +2631,24 @@ public class quest {
         }
     }
 
+
+    /**
+     * 助战条目的 {@code powerScore} 估算。
+     *
+     * <p>官服该值是浮点（抓包出现 141.375 / 308.00000000000006），来自内部战力计算，无公开公式；
+     * 这里用「等级 + 精英阶段 + 技能等级 + 潜能」的确定性近似，避免所有条目都写死同一个数。
+     */
+    private static double estimatePowerScore(JSONObject assistChar) {
+        if (assistChar == null) {
+            return 0;
+        }
+        int level = assistChar.getIntValue("level");
+        int evo = assistChar.getIntValue("evolvePhase");
+        int main = assistChar.getIntValue("mainSkillLvl");
+        int pot = assistChar.getIntValue("potentialRank");
+        return Math.round((level * 1.0 + evo * 55.0 + main * 6.0 + pot * 2.5) * 1000.0) / 1000.0;
+    }
+
     private static String professionOf(String charId) {
         try {
             JSONObject cfg = ArknightsApplication.characterJson.getJSONObject(charId);
@@ -2543,9 +2665,14 @@ public class quest {
             return null;
         }
         JSONArray assistCharList = new JSONArray();
+        java.util.List<Integer> professionMatches = new java.util.ArrayList<>();
+        java.util.List<String> professionCharIds = new java.util.ArrayList<>();
         int slotIndex = -1;
         String matchedCharId = null;
-        for (int i = 0; i < slots.size(); i++) {
+        JSONObject matchedChar = null;
+        // 官服实测：每个玩家只回 3 个助战干员（211 份抓包里长度 3 占 239/240），不是全部槽位
+        int slotCount = Math.min(3, slots.size());
+        for (int i = 0; i < slotCount; i++) {
             JSONObject slot = slots.getJSONObject(i);
             if (slot == null) {
                 continue;
@@ -2557,7 +2684,16 @@ public class quest {
             }
             // 干员数据基本照搬 troop.chars（skills/unlock/equip/starMark 都在里面），
             // 只做三件事：skin → skinId（客户端立绘读这个）、写入助战技能位、补空记录字段。
-            JSONObject assistChar = JSONObject.parseObject(owned.toJSONString());
+            // 官方 assistCharList[i] 只有这 13 个键（抓包字段普查 3780/3780），
+            // 直接把 troop.chars 整份透传会多出 instId/exp/gainTime/skin/voiceLan/defaultSkillIndex
+            JSONObject assistChar = new JSONObject(true);
+            for (String k : new String[]{"charId", "skills", "mainSkillLvl", "evolvePhase", "favorPoint",
+                    "potentialRank", "level", "crisisRecord", "crisisV2Record", "currentEquip", "equip",
+                    "tmpl", "currentTmpl"}) {
+                if (owned.containsKey(k)) {
+                    assistChar.put(k, owned.get(k));
+                }
+            }
             String skin = owned.getString("skin");
             if (skin == null || skin.isEmpty()) {
                 skin = owned.getString("charId") + "#1";
@@ -2577,16 +2713,28 @@ public class quest {
             }
             assistCharList.add(assistChar);
             String charId = owned.getString("charId");
-            if (slotIndex < 0 && profession != null && profession.equals(professionOf(charId))) {
-                slotIndex = assistCharList.size() - 1;
-                matchedCharId = charId;
+            if (profession != null && profession.equals(professionOf(charId))) {
+                professionMatches.add(i);
+                professionCharIds.add(charId);
             }
         }
-        if (slotIndex < 0 || assistCharList.isEmpty()) {
+        if (assistCharList.isEmpty() || professionMatches.isEmpty()) {
             return null;      // 这个职业没有助战
         }
-        if (usedCharIds != null && matchedCharId != null && !usedCharIds.add(matchedCharId)) {
-            return null;      // 同一个干员不重复出现
+        // 官服实测：同一响应里不会出现重复的助战干员（80/80 样本）；
+        // 但某个干员被别人占用时应换该玩家的下一个同职业干员，而不是把整条丢弃
+        // （真实服里大家都挂阿米娅，整条丢弃会把助战列表打空）
+        for (int k = 0; k < professionMatches.size(); k++) {
+            String cid = professionCharIds.get(k);
+            if (usedCharIds == null || usedCharIds.add(cid)) {
+                slotIndex = professionMatches.get(k);
+                matchedCharId = cid;
+                matchedChar = assistCharList.getJSONObject(slotIndex);
+                break;
+            }
+        }
+        if (slotIndex < 0) {
+            return null;      // 该玩家所有同职业助战都被占用了
         }
         JSONObject entry = new JSONObject(true);
         entry.put("uid", uidStr);
@@ -2599,11 +2747,15 @@ public class quest {
         entry.put("lastOnlineTime", status == null ? 0 : status.getLongValue("lastOnlineTs"));
         entry.put("assistCharList", assistCharList);
         entry.put("assistSlotIndex", slotIndex);
-        entry.put("powerScore", 140);
+        // 官服 powerScore 是浮点真实战力（抓包 154~336、出现 141.375 这类小数），没有公开公式；
+        // 这里按助战干员属性给一个确定性近似，避免所有条目都写死 140
+        entry.put("powerScore", estimatePowerScore(matchedChar));
         entry.put("isFriend", isFriend);
         entry.put("canRequestFriend", !isFriend);
         entry.put("secretary", status == null ? null : status.getString("secretary"));
         entry.put("secretarySkinId", status == null ? null : status.getString("secretarySkinId"));
+        // 官服条目带 secretarySkinSp（布尔），原来漏了（实打接口缺该键）
+        entry.put("secretarySkinSp", status != null && status.getBooleanValue("secretarySkinSp"));
         return entry;
     }
 
@@ -2647,7 +2799,7 @@ public class quest {
                 java.util.Set<String> usedCharIds = new java.util.HashSet<>();
                 Collections.shuffle(FriendList);
 
-                // ① 好友的助战（最多 6 个）
+                // ① 好友的助战（官方上限 6，且总数与路人合计 6）
                 for (int i = 0; i < FriendList.size() && assistList.size() < 6; i++) {
                     // friend.list 里的元素可能是对象 {uid, alias}，也可能直接是 uid 数字
                     Object el = FriendList.get(i);
@@ -2700,7 +2852,8 @@ public class quest {
                         assistList.size());
                 if (searchAssist != null) {
                     Collections.shuffle(searchAssist);
-                    for (int i = 0; i < searchAssist.size() && assistList.size() < 9; i++) {
+                    // 官服实测 assistList 固定 6 条（(0好友,6路人)/(1好友,5路人)），不是 9
+                    for (int i = 0; i < searchAssist.size() && assistList.size() < 6; i++) {
                         long thatUid;
                         try {
                             thatUid = searchAssist.get(i).getUid();
@@ -2735,7 +2888,8 @@ public class quest {
                 playerDataDelta.put("modified", modified);
                 playerDataDelta.put("deleted", new JSONObject(true));
                 result.put("playerDataDelta", playerDataDelta);
-                result.put("allowAskTs", 1636483552);
+                // 官服是「下次允许刷新的时间戳」（捕获值在抓包时刻附近），不是硬编码常量
+                result.put("allowAskTs", ArknightsApplication.getTimestamp());
                 result.put("assistList", assistList);
                 result.put("starFriendAssistList", starFriendAssistList);
                 return result;
@@ -2830,7 +2984,6 @@ public class quest {
                             hard = stageClear.getString("next");
                             hard_unlockStage = new JSONObject(true);
                             hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
                             hard_unlockStage.put("practiceTimes", 0);
                             hard_unlockStage.put("completeTimes", 0);
                             hard_unlockStage.put("state", 0);
@@ -2845,7 +2998,6 @@ public class quest {
                             hard = stageClear.getString("sub");
                             hard_unlockStage = new JSONObject(true);
                             hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
                             hard_unlockStage.put("practiceTimes", 0);
                             hard_unlockStage.put("completeTimes", 0);
                             hard_unlockStage.put("state", 0);
@@ -2860,7 +3012,6 @@ public class quest {
                             hard = stageClear.getString("star");
                             hard_unlockStage = new JSONObject(true);
                             hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
                             hard_unlockStage.put("practiceTimes", 0);
                             hard_unlockStage.put("completeTimes", 0);
                             hard_unlockStage.put("state", 0);
@@ -2875,7 +3026,6 @@ public class quest {
                             hard = stageClear.getString("hard");
                             hard_unlockStage = new JSONObject(true);
                             hard_unlockStage.put("hasBattleReplay", 0);
-                            hard_unlockStage.put("noCostCnt", 0);
                             hard_unlockStage.put("practiceTimes", 0);
                             hard_unlockStage.put("completeTimes", 0);
                             hard_unlockStage.put("state", 0);

@@ -39,13 +39,6 @@ public class campaignV2 {
         return userData.getJSONObject("campaignsV2");
     }
 
-    /** 账号级锁：同一 uid 的剿灭领取串行，避免并发把同一档奖励发两次 */
-    private static final java.util.concurrent.ConcurrentHashMap<Long, Object> USER_LOCKS =
-            new java.util.concurrent.ConcurrentHashMap<>();
-
-    private static Object lockOf(long uid) {
-        return USER_LOCKS.computeIfAbsent(uid, k -> new Object());
-    }
 
     /** 当前开放的剿灭委托 id 集合（campaignsV2.open 里的字符串与数组元素） */
     static java.util.Set<String> openCampaignStages(JSONObject userData) {
@@ -102,6 +95,75 @@ public class campaignV2 {
         }
         return best;
     }
+
+    /**
+     * 额外任务专用的「单次作战最高歼灭数」：**不按当前 open 过滤**。
+     *
+     * <p>用 {@link #maxSingleStageKills}（带 open 过滤）会导致轮换切图后，
+     * 已经达标过的玩家丢失一次性里程碑资格（old5/03）。
+     */
+    static int maxKillsAllStages(JSONObject userData) {
+        JSONObject camp = stateOf(userData);
+        JSONObject instances = camp == null ? null : camp.getJSONObject("instances");
+        if (instances == null) {
+            return 0;
+        }
+        JSONObject campaignsNode = campaignTable() == null ? null
+                : campaignTable().getJSONObject("campaigns");
+        int best = 0;
+        for (String stageId : instances.keySet()) {
+            JSONObject cfg = campaignsNode == null ? null : campaignsNode.getJSONObject(stageId);
+            if (cfg != null && cfg.getBooleanValue("isSmallScale")) {
+                continue;                       // 小规模委托不计入额外任务
+            }
+            JSONObject one = instances.getJSONObject(stageId);
+            if (one == null || one.getIntValue("maxKills") <= best) {
+                continue;
+            }
+            best = one.getIntValue("maxKills");
+        }
+        return best;
+    }
+
+    /**
+     * 剿灭额外任务状态推进：单图歼灭数达标时把 {@code 0(未达成)} 推进为 {@code 1(可领取)}。
+     * 已领取（2）不回退；门槛读 {@code campaign_table.campaignMissions[missionId].param[0]}。
+     */
+    static boolean refreshExMissions(JSONObject userData) {
+        JSONObject camp = stateOf(userData);
+        if (camp == null) {
+            return false;
+        }
+        JSONObject missions = camp.getJSONObject("missions");
+        if (missions == null) {
+            missions = new JSONObject(true);
+            camp.put("missions", missions);
+        }
+        JSONObject table = campaignTable();
+        JSONObject cfgMissions = table == null ? null : table.getJSONObject("campaignMissions");
+        int best = maxKillsAllStages(userData);
+        boolean changed = false;
+        for (int i = 1; i <= 4; i++) {
+            String id = "exterminateActivity_" + i;
+            int need = 100 * i + 100;           // 兜底 200/300/400/500
+            JSONObject cfg = cfgMissions == null ? null : cfgMissions.getJSONObject(id);
+            if (cfg != null) {
+                JSONArray param = cfg.getJSONArray("param");
+                if (param != null && !param.isEmpty()) {
+                    need = param.getIntValue(0);
+                }
+            }
+            int cur = missions.getIntValue(id);
+            if (cur == 0 && best >= need) {
+                missions.put(id, 1);
+                changed = true;
+                ArknightsApplication.LOGGER.info("[campaignV2] 额外任务 {} 达成（单次最高 {} >= {}）→ 可领取",
+                        id, best, need);
+            }
+        }
+        return changed;
+    }
+
 
     /** 额外任务的门槛（常规规模 = param[0]） */
     static int exMissionRequirement(JSONObject missionDef) {
@@ -297,6 +359,88 @@ public class campaignV2 {
         return merged;
     }
 
+    /** 时间窗表里选当前条目：命中窗口优先，其次最近已开启，最后取最早一条 */
+    private static JSONObject pickActiveWindow(JSONArray times, long now) {
+        if (times == null || times.isEmpty()) {
+            return null;
+        }
+        JSONObject latestStarted = null;
+        JSONObject earliest = null;
+        for (int i = 0; i < times.size(); i++) {
+            JSONObject e = times.getJSONObject(i);
+            if (e == null) {
+                continue;
+            }
+            long s = e.getLongValue("startTs");
+            long t = e.getLongValue("endTs");
+            if (s <= now && now <= t) {
+                return e;
+            }
+            if (s <= now && (latestStarted == null || s > latestStarted.getLongValue("startTs"))) {
+                latestStarted = e;
+            }
+            if (earliest == null || s < earliest.getLongValue("startTs")) {
+                earliest = e;
+            }
+        }
+        return latestStarted != null ? latestStarted : earliest;
+    }
+
+    /** 按 groupId 在时间窗表里查条目 */
+    private static JSONObject findWindow(JSONArray times, String groupId) {
+        if (times == null || groupId == null || groupId.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < times.size(); i++) {
+            JSONObject e = times.getJSONObject(i);
+            if (e != null && groupId.equals(e.getString("groupId"))) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    private static boolean windowActive(JSONObject e, long now) {
+        return e != null && e.getLongValue("startTs") <= now && now <= e.getLongValue("endTs");
+    }
+
+    /** 值不同才写入，返回是否变更 */
+    private static boolean putIfDiff(JSONObject target, String key, String value) {
+        if (value == null || value.isEmpty()) {
+            return false;
+        }
+        if (value.equals(target.getString(key))) {
+            return false;
+        }
+        target.put(key, value);
+        return true;
+    }
+
+    private static void addStageIds(java.util.Set<String> out, JSONArray arr) {
+        if (arr == null) {
+            return;
+        }
+        for (int i = 0; i < arr.size(); i++) {
+            String s = arr.getString(i);
+            if (s != null && !s.isEmpty()) {
+                out.add(s);
+            }
+        }
+    }
+
+    /**
+     * 剿灭轮换/训练场/周常同步（登录自愈链每次 syncData 都会跑）。
+     *
+     * <p>关键点（对应 old5/02）：
+     * <ol>
+     *   <li>统一用 {@link ArknightsApplication#getTimestamp()}，便于测试与时间基准切换</li>
+     *   <li>按 {@code campaign_table.json} 的时间窗自动校准 {@code open.rotate/rGroup/tGroup/tAllOpen}，
+     *       配置里的期次一旦过期就换成当前生效期次（例如 group_tr_75 → group_tr_77）</li>
+     *   <li>保证 {@code open.training} 与当前 {@code tGroup} 的 stages 严格一致</li>
+     *   <li>按 campaign 全量表补齐 {@code instances}（缺 camp_r_34 时客户端进剿灭会卡死）</li>
+     *   <li>兜底 {@code campaignTotalFee/campaignCurrentFee/sweepMaxKills/missions}</li>
+     * </ol>
+     */
     public static boolean syncRotationAndWeekly(JSONObject userData) {
         boolean changed = false;
         JSONObject camp = stateOf(userData);
@@ -311,19 +455,17 @@ public class campaignV2 {
             camp.put("open", open);
             changed = true;
         }
-        // ① 轮换配置
+
         JSONObject cfg = ArknightsApplication.serverConfig == null ? null
                 : ArknightsApplication.serverConfig.getJSONObject("campaign");
+        long now = ArknightsApplication.getTimestamp();
+        JSONObject table = campaignTable();
+        JSONArray rotateTimes = table == null ? null : table.getJSONArray("campaignRotateStageOpenTimes");
+        JSONArray trTimes = table == null ? null : table.getJSONArray("campaignTrainingStageOpenTimes");
+        JSONArray allTimes = table == null ? null : table.getJSONArray("campaignTrainingAllOpenTimes");
+
+        // ① 永久关卡（配置优先）
         if (cfg != null) {
-            for (String key : new String[] { "rotate", "rGroup", "tGroup", "tAllOpen" }) {
-                String want = cfg.getString(key);
-                if (want != null && !want.isEmpty() && !want.equals(open.getString(key))) {
-                    ArknightsApplication.LOGGER.info("[campaignV2] open.{} 按配置改为 {}（原 {}）", key, want,
-                            open.getString(key));
-                    open.put(key, want);
-                    changed = true;
-                }
-            }
             JSONArray perm = cfg.getJSONArray("permanent");
             if (perm != null) {
                 JSONArray cur = open.getJSONArray("permanent");
@@ -333,21 +475,178 @@ public class campaignV2 {
                 }
             }
         }
-        // ② 每周刷新（只清本周进度，不动上限）
-        long now = System.currentTimeMillis() / 1000L;
-        long week = 7L * 86400L;
-        long last = camp.getLongValue("lastRefreshTs");
-        if (last <= 0) {
-            camp.put("lastRefreshTs", now);
+
+        // ② 轮换图：配置期次仍有效就保留，否则按时间表校准
+        JSONObject actRotate = pickActiveWindow(rotateTimes, now);
+        String wantRotate = cfg == null ? null : cfg.getString("rotate");
+        String wantRGroup = cfg == null ? null : cfg.getString("rGroup");
+        if (actRotate != null && !windowActive(findWindow(rotateTimes, wantRGroup), now)) {
+            ArknightsApplication.LOGGER.info("[campaignV2] open.rotate 按时间表同步为 {}（{}，原 {}/{}）",
+                    actRotate.getString("stageId"), actRotate.getString("groupId"),
+                    wantRotate, wantRGroup);
+            wantRotate = actRotate.getString("stageId");
+            wantRGroup = actRotate.getString("groupId");
+        }
+        changed |= putIfDiff(open, "rotate", wantRotate);
+        changed |= putIfDiff(open, "rGroup", wantRGroup);
+
+        // ③ 训练场：tGroup 与 open.training 必须严格一致
+        JSONObject actTraining = pickActiveWindow(trTimes, now);
+        String wantTGroup = cfg == null ? null : cfg.getString("tGroup");
+        JSONObject useTraining;
+        if (actTraining != null) {
+            JSONObject cfgWin = findWindow(trTimes, wantTGroup);
+            useTraining = windowActive(cfgWin, now) ? cfgWin : actTraining;
+        } else {
+            useTraining = findWindow(trTimes, wantTGroup);
+        }
+        if (useTraining != null) {
+            String gid = useTraining.getString("groupId");
+            if (gid != null && !gid.isEmpty() && !gid.equals(open.getString("tGroup"))) {
+                ArknightsApplication.LOGGER.info("[campaignV2] open.tGroup 同步为 {}（原 {}）",
+                        gid, open.getString("tGroup"));
+                open.put("tGroup", gid);
+                changed = true;
+            }
+            JSONArray stages = useTraining.getJSONArray("stages");
+            if (stages != null && !stages.toJSONString().equals(
+                    open.getJSONArray("training") == null ? "" : open.getJSONArray("training").toJSONString())) {
+                open.put("training", stages);
+                changed = true;
+            }
+        }
+
+        // ④ 全开期次：没有生效窗口时必须写成 **null**（官服 2026-12-13 实测 open.tAllOpen=null），
+        //    原来 putIfDiff 拒绝 null/空串，导致永远保持一个已过期的 group 名（audit-a FAIL2）
+        JSONObject actAll = pickActiveWindow(allTimes, now);
+        boolean allOpenActive = actAll != null && windowActive(actAll, now);
+        String wantAll = cfg == null ? null : cfg.getString("tAllOpen");
+        if (allOpenActive && !windowActive(findWindow(allTimes, wantAll), now)) {
+            wantAll = actAll.getString("groupId");
+        }
+        if (allOpenActive) {
+            changed |= putIfDiff(open, "tAllOpen", wantAll);
+        } else if (open.get("tAllOpen") != null) {
+            open.put("tAllOpen", null);
             changed = true;
-        } else if (now >= last + week) {
-            long weeks = (now - last) / week;
-            camp.put("campaignCurrentFee", 0);
-            camp.put("lastRefreshTs", last + weeks * week);
-            ArknightsApplication.LOGGER.info("[campaignV2] 剿灭周刷新：本周合成玉进度归零（跳过 {} 周），上限保持 {}",
-                    weeks, camp.getIntValue("campaignTotalFee"));
+            ArknightsApplication.LOGGER.info("[campaignV2] open.tAllOpen 无生效期次 → 置 null（原 {}）",
+                    open.get("tAllOpen"));
+        }
+        // 全开期：训练场 open.training 要展开成全量（官服 11-16 实测 33 项），不再是单期的 11 项
+        if (allOpenActive && table != null) {
+            JSONObject campaigns = table.getJSONObject("campaigns");
+            if (campaigns != null) {
+                java.util.List<String> all = new java.util.ArrayList<>();
+                for (String sid : campaigns.keySet()) {
+                    JSONObject c = campaigns.getJSONObject(sid);
+                    if (c != null && c.getBooleanValue("isSmallScale")) {
+                        continue;                       // 小规模委托不进训练场
+                    }
+                    if (sid.startsWith("camp_r_")) {
+                        all.add(sid);
+                    }
+                }
+                java.util.Collections.sort(all);
+                JSONArray full = new JSONArray();
+                full.addAll(all);
+                JSONArray cur = open.getJSONArray("training");
+                if (cur == null || !cur.toJSONString().equals(full.toJSONString())) {
+                    open.put("training", full);
+                    changed = true;
+                    ArknightsApplication.LOGGER.info("[campaignV2] 全开期：open.training 展开为 {} 项", full.size());
+                }
+            }
+        }
+
+        // ⑤ instances 补齐（全量表 + 当前 open 下所有 stageId）
+        JSONObject instances = camp.getJSONObject("instances");
+        if (instances == null) {
+            instances = new JSONObject(true);
+            camp.put("instances", instances);
             changed = true;
         }
+        java.util.LinkedHashSet<String> need = new java.util.LinkedHashSet<>();
+        if (table != null) {
+            JSONObject campaigns = table.getJSONObject("campaigns");
+            if (campaigns != null) {
+                need.addAll(campaigns.keySet());
+            }
+        }
+        addStageIds(need, open.getJSONArray("permanent"));
+        addStageIds(need, open.getJSONArray("training"));
+        addStageIds(need, open.getJSONArray("campaignZoneMapData") == null ? null : null);
+        if (wantRotate != null && !wantRotate.isEmpty()) {
+            need.add(wantRotate);
+        }
+        java.util.List<String> added = new java.util.ArrayList<>();
+        for (String id : need) {
+            if (instances.containsKey(id)) {
+                continue;
+            }
+            JSONObject one = new JSONObject(true);
+            one.put("maxKills", 0);
+            JSONArray rw = new JSONArray();
+            for (int i = 0; i < 8; i++) {
+                rw.add(0);
+            }
+            one.put("rewardStatus", rw);
+            instances.put(id, one);
+            added.add(id);
+        }
+        if (!added.isEmpty()) {
+            ArknightsApplication.LOGGER.info("[campaignV2] 补齐缺失 instances 条目: {}", added);
+            changed = true;
+        }
+
+        // ⑥ 兜底字段
+        if (!camp.containsKey("campaignTotalFee")) {
+            camp.put("campaignTotalFee", 1200);
+            changed = true;
+        }
+        if (!camp.containsKey("campaignCurrentFee")) {
+            camp.put("campaignCurrentFee", 0);
+            changed = true;
+        }
+        if (!camp.containsKey("sweepMaxKills")) {
+            camp.put("sweepMaxKills", new JSONObject(true));
+            changed = true;
+        }
+        JSONObject missions = camp.getJSONObject("missions");
+        if (missions == null) {
+            missions = new JSONObject(true);
+            camp.put("missions", missions);
+            changed = true;
+        }
+        for (int i = 1; i <= 4; i++) {
+            String key = "exterminateActivity_" + i;
+            if (!missions.containsKey(key)) {
+                missions.put(key, 0);
+                changed = true;
+            }
+        }
+
+        // ⑦ 每周刷新（只清本周进度，不动上限）
+        //    old6/01 B3：对齐 Asia/Shanghai 每周一 04:00。原实现是「上次刷新时刻 + 7*86400」的滑动窗口，
+        //    会随玩家首次登录时刻漂移；官服是周一 04:00 全服统一重置。复用 retro.weekStartTs 的周一 04:00 口径。
+        long weekStart = com.hypergryph.arknights.game.retro.weekStartTs(now);
+        long last = camp.getLongValue("lastRefreshTs");
+        if (last <= 0) {
+            camp.put("lastRefreshTs", weekStart);
+            changed = true;
+        } else {
+            long lastWeekStart = com.hypergryph.arknights.game.retro.weekStartTs(last);
+            if (weekStart > lastWeekStart) {
+                long skippedWeeks = Math.max(1L, (weekStart - lastWeekStart) / (7L * 86400L));
+                camp.put("campaignCurrentFee", 0);
+                camp.put("lastRefreshTs", weekStart);
+                ArknightsApplication.LOGGER.info("[campaignV2] 剿灭周刷新（周一 04:00）：本周合成玉进度归零（跳过 {} 周），上限保持 {}",
+                        skippedWeeks, camp.getIntValue("campaignTotalFee"));
+                changed = true;
+            }
+        }
+
+        // ⑧ 额外任务 0 → 1 点亮（登录自愈也刷新）
+        changed |= refreshExMissions(userData);
         return changed;
     }
 
@@ -387,6 +686,9 @@ public class campaignV2 {
             inst.put("maxKills", effKills);
         }
         kills = effKills;
+        // 额外任务点亮必须放在 maxKills 落库之后，否则「刚好达标的那一局」不会即时点亮
+        // （audit-b F1：原来在函数开头调用，响应里 maxKills 已更新但 missions 仍是 0）
+        refreshExMissions(userData);
 
         // 每局奖励表来自 data/battle/campaignRewards.json：
         //   tiers             歼灭数档位门槛（全局）
@@ -547,53 +849,63 @@ public class campaignV2 {
             err.put("playerDataDelta", emptyDelta());
             return err;
         }
-        Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        String stageId = body == null ? null : body.getString("stageId");
-        ArknightsApplication.LOGGER.info("[campaignV2] battleStart uid={} stage={}", account.getUid(), stageId);
-        if (stageId == null || !stageUnlocked(userData, stageId)) {
-            JSONObject err = new JSONObject(true);
-            err.put("result", 1);
-            err.put("playerDataDelta", emptyDelta());
-            return err;
-        }
-        int cost = apCostOf(stageId);
-        JSONObject status = userData.getJSONObject("status");
-        // 先结算自然恢复（保留不足 6 分钟余数），再判断理智是否足够
-        quest.settleNaturalAp(status, ArknightsApplication.getTimestamp());
-        int ap = status.getIntValue("ap");
-        if (ap < cost) {
-            JSONObject err = new JSONObject(true);
-            err.put("result", 1);
-            err.put("error", "理智不足");
-            err.put("playerDataDelta", emptyDelta());
-            return err;
-        }
-        int newAp = Math.max(0, ap - cost);
-        status.put("ap", newAp);
+        synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
+            // old6/01 B3/B12：账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
+            accounts = userDao.queryAccountBySecret(secret);
+            if (accounts == null || accounts.isEmpty()) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            String stageId = body == null ? null : body.getString("stageId");
+            ArknightsApplication.LOGGER.info("[campaignV2] battleStart uid={} stage={}", account.getUid(), stageId);
+            if (stageId == null || !stageUnlocked(userData, stageId)) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            int cost = apCostOf(stageId);
+            JSONObject status = userData.getJSONObject("status");
+            // 先结算自然恢复（保留不足 6 分钟余数），再判断理智是否足够
+            quest.settleNaturalAp(status, ArknightsApplication.getTimestamp());
+            int ap = status.getIntValue("ap");
+            if (ap < cost) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("error", "理智不足");
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            int newAp = Math.max(0, ap - cost);
+            status.put("ap", newAp);
 
-        JSONObject stages = userData.getJSONObject("dungeon").getJSONObject("stages");
-        JSONObject entry = stages.getJSONObject(stageId);
-        if (entry != null) {
-            entry.put("startTimes", entry.getIntValue("startTimes") + 1);
+            JSONObject stages = userData.getJSONObject("dungeon").getJSONObject("stages");
+            JSONObject entry = stages.getJSONObject(stageId);
+            if (entry != null) {
+                entry.put("startTimes", entry.getIntValue("startTimes") + 1);
+            }
+            LAST_BATTLE.put(account.getUid(), stageId);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject statusDelta = new JSONObject(true);
+            statusDelta.put("ap", newAp);
+            statusDelta.put("lastApAddTime", status.getLongValue("lastApAddTime"));
+            JSONObject modified = new JSONObject(true);
+            modified.put("status", statusDelta);
+            JSONObject delta = new JSONObject(true);
+            delta.put("modified", modified);
+            delta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("battleId", java.util.UUID.randomUUID().toString());
+            result.put("playerDataDelta", delta);
+            return result;
         }
-        LAST_BATTLE.put(account.getUid(), stageId);
-        userDao.setUserData(account.getUid(), userData);
-
-        JSONObject statusDelta = new JSONObject(true);
-        statusDelta.put("ap", newAp);
-        statusDelta.put("lastApAddTime", status.getLongValue("lastApAddTime"));
-        JSONObject modified = new JSONObject(true);
-        modified.put("status", statusDelta);
-        JSONObject delta = new JSONObject(true);
-        delta.put("modified", modified);
-        delta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("result", 0);
-        result.put("battleId", java.util.UUID.randomUUID().toString());
-        result.put("playerDataDelta", delta);
-        return result;
     }
 
     @PostMapping(value = {"/battleFinish"}, produces = {"application/json;charset=UTF-8"})
@@ -607,48 +919,58 @@ public class campaignV2 {
             err.put("playerDataDelta", emptyDelta());
             return err;
         }
-        Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        String stageId = LAST_BATTLE.remove(account.getUid());
-        int kills = 0;
-        int completeState = 0;
-        String dataHex = body == null ? null : body.getString("data");
-        if (dataHex != null && !dataHex.isEmpty()) {
-            // 解开对战数据，拿真实 stageId / killCnt / completeState
-            try {
-                JSONObject bd = decryptBattleData(dataHex,
-                        userData.getJSONObject("pushFlags").getString("status"));
-                if (bd != null) {
-                    if (bd.getString("stageId") != null) {
-                        stageId = bd.getString("stageId");
-                    }
-                    kills = bd.getIntValue("killCnt");
-                    completeState = bd.getIntValue("completeState");
-                }
-            } catch (Exception e) {
-                ArknightsApplication.LOGGER.warn("[campaignV2] battleFinish 解密失败: {}", e.toString());
+        synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
+            // old6/01 B3/B12：账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
+            accounts = userDao.queryAccountBySecret(secret);
+            if (accounts == null || accounts.isEmpty()) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("playerDataDelta", emptyDelta());
+                return err;
             }
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            String stageId = LAST_BATTLE.remove(account.getUid());
+            int kills = 0;
+            int completeState = 0;
+            String dataHex = body == null ? null : body.getString("data");
+            if (dataHex != null && !dataHex.isEmpty()) {
+                // 解开对战数据，拿真实 stageId / killCnt / completeState
+                try {
+                    JSONObject bd = decryptBattleData(dataHex,
+                            userData.getJSONObject("pushFlags").getString("status"));
+                    if (bd != null) {
+                        if (bd.getString("stageId") != null) {
+                            stageId = bd.getString("stageId");
+                        }
+                        kills = bd.getIntValue("killCnt");
+                        completeState = bd.getIntValue("completeState");
+                    }
+                } catch (Exception e) {
+                    ArknightsApplication.LOGGER.warn("[campaignV2] battleFinish 解密失败: {}", e.toString());
+                }
+            }
+            if (stageId == null && body != null) {
+                stageId = body.getString("stageId");
+            }
+            ArknightsApplication.LOGGER.info("[campaignV2] battleFinish uid={} stage={} kills={} state={}", account.getUid(),
+                    stageId, kills, completeState);
+            if (stageId == null || !stageUnlocked(userData, stageId)) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            JSONObject result = settle(userData, stageId, kills, false);
+            // 剿灭任务埋点：单次最高歼灭数（不累加）+ 三星期满通关
+            com.hypergryph.arknights.core.function.MissionHelper.setMaxProgress(
+                    userData, "BattleWithEnemyKill", stageId, kills);
+            if (completeState == 3) {
+                com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteCampaign", 1);
+            }
+            userDao.setUserData(account.getUid(), userData);
+            return result;
         }
-        if (stageId == null && body != null) {
-            stageId = body.getString("stageId");
-        }
-        ArknightsApplication.LOGGER.info("[campaignV2] battleFinish uid={} stage={} kills={} state={}", account.getUid(),
-                stageId, kills, completeState);
-        if (stageId == null || !stageUnlocked(userData, stageId)) {
-            JSONObject err = new JSONObject(true);
-            err.put("result", 1);
-            err.put("playerDataDelta", emptyDelta());
-            return err;
-        }
-        JSONObject result = settle(userData, stageId, kills, false);
-        // 剿灭任务埋点：单次最高歼灭数（不累加）+ 三星期满通关
-        com.hypergryph.arknights.core.function.MissionHelper.setMaxProgress(
-                userData, "BattleWithEnemyKill", stageId, kills);
-        if (completeState == 3) {
-            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteCampaign", 1);
-        }
-        userDao.setUserData(account.getUid(), userData);
-        return result;
     }
 
     @PostMapping(value = {"/battleSweep"}, produces = {"application/json;charset=UTF-8"})
@@ -662,48 +984,87 @@ public class campaignV2 {
             err.put("playerDataDelta", emptyDelta());
             return err;
         }
-        Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        String stageId = body == null ? null : body.getString("stageId");
-        String itemId = body == null ? null : body.getString("itemId");
-        int instId = body == null ? -1 : body.getIntValue("instId");
-        ArknightsApplication.LOGGER.info("[campaignV2] battleSweep uid={} stage={} item={} inst={}",
-                account.getUid(), stageId, itemId, instId);
-        // 扫荡前先结算自然恢复，避免结算时用陈旧理智值
-        quest.settleNaturalAp(userData.getJSONObject("status"), ArknightsApplication.getTimestamp());
-        if (stageId == null || !stageUnlocked(userData, stageId)) {
-            JSONObject err = new JSONObject(true);
-            err.put("result", 1);
-            err.put("playerDataDelta", emptyDelta());
-            return err;
-        }
-        // 扣剿灭代理卡
-        JSONObject consumable = userData.getJSONObject("consumable");
-        JSONObject itemNode = null;
-        if (consumable != null && itemId != null) {
-            JSONObject byId = consumable.getJSONObject(itemId);
+        synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
+            // old6/01 B3/B12：账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
+            accounts = userDao.queryAccountBySecret(secret);
+            if (accounts == null || accounts.isEmpty()) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            Account account = accounts.get(0);
+            JSONObject userData = JSONObject.parseObject(account.getUser());
+            String stageId = body == null ? null : body.getString("stageId");
+            String itemId = body == null ? null : body.getString("itemId");
+            int instId = body == null ? -1 : body.getIntValue("instId");
+            ArknightsApplication.LOGGER.info("[campaignV2] battleSweep uid={} stage={} item={} inst={}",
+                    account.getUid(), stageId, itemId, instId);
+            // 扫荡前先结算自然恢复，避免结算时用陈旧理智值
+            quest.settleNaturalAp(userData.getJSONObject("status"), ArknightsApplication.getTimestamp());
+            if (stageId == null || !stageUnlocked(userData, stageId)) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            // ── old6/01 B3：扫荡必须消耗「剿灭代理卡」EXTERMINATION_AGENT，且过期槽位不可用 ──
+            JSONObject consumable = userData.getJSONObject("consumable");
+            if (consumable == null) {
+                consumable = new JSONObject(true);
+                userData.put("consumable", consumable);
+            }
+            String agentId = (itemId == null || itemId.isEmpty()) ? "EXTERMINATION_AGENT" : itemId;
+            JSONObject byId = consumable.getJSONObject(agentId);
+            JSONObject itemNode = null;
+            String slotKey = null;
             if (byId != null) {
-                itemNode = byId.getJSONObject(String.valueOf(instId));
-                if (itemNode != null) {
-                    int left = itemNode.getIntValue("count") - 1;
-                    itemNode.put("count", Math.max(0, left));
+                if (instId >= 0) {
+                    itemNode = byId.getJSONObject(String.valueOf(instId));
+                    if (itemNode != null) {
+                        slotKey = String.valueOf(instId);
+                    }
+                }
+                if (itemNode == null) {
+                    // 客户端没带 instId（或该槽位不存在）：退化取第一个有库存的槽位
+                    for (String k : byId.keySet()) {
+                        JSONObject one = byId.getJSONObject(k);
+                        if (one != null && one.getIntValue("count") > 0) {
+                            itemNode = one;
+                            slotKey = k;
+                            break;
+                        }
+                    }
                 }
             }
-        }
-        JSONObject result = settle(userData, stageId, 0, true);
-        if (itemNode != null) {
+            long sweepNow = ArknightsApplication.getTimestamp();
+            long expireTs = itemNode == null ? 0L : itemNode.getLongValue("ts");
+            boolean expired = expireTs > 0 && sweepNow >= expireTs;
+            if (itemNode == null || itemNode.getIntValue("count") <= 0 || expired) {
+                ArknightsApplication.LOGGER.info("[campaignV2] battleSweep 拒绝：{} 代理卡不可用（slot={} ts={} now={}）",
+                        agentId, slotKey, expireTs, sweepNow);
+                JSONObject err = new JSONObject(true);
+                err.put("result", 1);
+                err.put("error", expired ? "代理卡已过期" : "剿灭代理卡不足");
+                err.put("playerDataDelta", emptyDelta());
+                return err;
+            }
+            JSONObject result = settle(userData, stageId, 0, true);
+            // 扣 1 张代理卡并把槽位增量下发（官服槽位形状 {ts,count}，count 归 0 时槽位仍保留）
+            int left = Math.max(0, itemNode.getIntValue("count") - 1);
+            itemNode.put("count", left);
             JSONObject consDelta = new JSONObject(true);
             JSONObject one = new JSONObject(true);
             JSONObject slot = new JSONObject(true);
             slot.put("ts", itemNode.getLongValue("ts"));
-            slot.put("count", itemNode.getIntValue("count"));
-            one.put(String.valueOf(instId), slot);
-            consDelta.put(itemId, one);
+            slot.put("count", left);
+            one.put(slotKey, slot);
+            consDelta.put(agentId, one);
             ((JSONObject) result.getJSONObject("playerDataDelta").getJSONObject("modified"))
                     .put("consumable", consDelta);
+            userDao.setUserData(account.getUid(), userData);
+            return result;
         }
-        userDao.setUserData(account.getUid(), userData);
-        return result;
     }
 
     @PostMapping(value = {"/getBreakReward"}, produces = {"application/json;charset=UTF-8"})
@@ -719,7 +1080,7 @@ public class campaignV2 {
             return err;
         }
         long uidForLock = accounts.get(0).getUid();
-        synchronized (lockOf(uidForLock)) {
+        synchronized (ArknightsApplication.userLock(uidForLock)) {
         // 锁内重读：并发请求可能已经改过 rewardStatus
         accounts = userDao.queryAccountBySecret(secret);
         if (accounts == null || accounts.isEmpty()) {
@@ -843,7 +1204,7 @@ public class campaignV2 {
             return err;
         }
         long uid = accounts.get(0).getUid();
-        synchronized (lockOf(uid)) {
+        synchronized (ArknightsApplication.userLock(uid)) {
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts == null || accounts.isEmpty()) {
                 JSONObject err = new JSONObject(true);
@@ -879,7 +1240,8 @@ public class campaignV2 {
                 camp.put("missions", missions);
             }
             // 官服存档里「已领取」是 2（0=未达成 / 1=可领取 / 2=已领取），兼容历史写成 1 的数据
-            if (missions.getIntValue(missionId) >= 1) {
+            // 0=未达成 1=可领取 2=已领取；只有 >=2 才是「已领取」（old5/03）
+            if (missions.getIntValue(missionId) >= 2) {
                 JSONObject err = new JSONObject(true);
                 err.put("result", 1);
                 err.put("error", "该额外任务已领取: " + missionId);
@@ -889,7 +1251,8 @@ public class campaignV2 {
             }
 
             int need = exMissionRequirement(def);
-            int best = maxSingleStageKills(userData);
+            // 用全量统计：轮换换图后，已经达标过的一次性里程碑仍要能领（audit-b F2）
+            int best = maxKillsAllStages(userData);
             if (need > 0 && best < need) {
                 ArknightsApplication.LOGGER.info("[campaignV2] {} 拒绝：需要单次 {} 歼灭，当前最高 {}",
                         missionId, need, best);

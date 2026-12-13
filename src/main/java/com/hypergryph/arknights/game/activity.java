@@ -36,78 +36,55 @@ public class activity {
             List<Account> Accounts = userDao.queryAccountBySecret(secret);
             Long uid = ((Account) Accounts.get(0)).getUid();
             JSONObject UserSyncData;
-            UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-            JSONObject result = new JSONObject();
-            JSONObject reward = new JSONObject();
-            JSONObject playerDataDelta = new JSONObject();
-            playerDataDelta.put("deleted", new JSONObject());
-            JSONObject modified = new JSONObject();
-            JSONObject todayRewards = getTodayReward(1, index);
-            String itemType = todayRewards.getJSONObject("item").getString("itemType");
-            int count = todayRewards.getJSONObject("item").getInteger("count");
-            String itemId  = todayRewards.getJSONObject("item").getString("itemId");
-            JSONObject openServer = UserSyncData.getJSONObject("openServer").getJSONObject("chainLogin");
-            reward.put("type", itemType);
-            reward.put("count", count);
-            reward.put("id", itemId);
-            result.put("reward", reward);
-            JSONArray history = openServer.getJSONArray("history");
-            history.remove(index);
-            history.add(0);
-            int T = ArknightsApplication.checkCheckInItemType(itemType);
-            JSONObject chainLogin =  new JSONObject();
-            JSONObject changedOS = new JSONObject();
-            if (index == 6) {
-                chainLogin.put("isAvailable", false);
-                chainLogin.put("nowIndex", 14);
-                chainLogin.put("finalReward", 1);
-            } else {
-                chainLogin.put("isAvailable", true);
-                chainLogin.put("nowIndex", index);
-                chainLogin.put("finalReward", 0);
-            }
-            chainLogin.put("history", history);
-            changedOS.put("chainLogin", chainLogin);
-            modified.put("openServer", changedOS);
-            if (T == 6) {
-                JSONObject changedStatus = new JSONObject();
-                JSONObject status = UserSyncData.getJSONObject("status");
-                int andD = status.getInteger("androidDiamond");
-                int iosD = status.getInteger("iosDiamond");
-                iosD = iosD + count;
-                andD = andD + count;
-                status.put("androidDiamond", andD);
-                status.put("iosDiamond", iosD);
-                UserSyncData.put("status", status);
-                changedStatus.put("iosDiamond", iosD);
-                changedStatus.put("androidDiamond", andD);
-                modified.put("status", changedStatus);
-                UserSyncData.put("status", status);
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                UserSyncData.getJSONObject("openServer").put("chainLogin", chainLogin);
-                userDao.setUserData(uid, UserSyncData);
-                return result;
-            }
-            else if(T == 3) {
-                int TP = resolveTKT(itemType);
-                JSONObject changedStatus = new JSONObject();
-                JSONObject status = UserSyncData.getJSONObject("status");
-                if(TP == 1){
-                    int gachaTicket = status.getInteger("gachaTicket");
-                    gachaTicket = gachaTicket + count;
-                    changedStatus.put("gachaTicket", gachaTicket);
-                    modified.put("status", changedStatus);
+            // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+            synchronized (ArknightsApplication.userLock(uid)) {
+                List<Account> fresh = userDao.queryAccountBySecret(secret);
+                Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : (Account) Accounts.get(0);
+                UserSyncData = JSONObject.parseObject(latest.getUser());
+                JSONObject result = new JSONObject();
+                JSONObject reward = new JSONObject();
+                JSONObject playerDataDelta = new JSONObject();
+                playerDataDelta.put("deleted", new JSONObject());
+                JSONObject modified = new JSONObject();
+                JSONObject todayRewards = getTodayReward(1, index);
+                String itemType = todayRewards.getJSONObject("item").getString("itemType");
+                int count = todayRewards.getJSONObject("item").getInteger("count");
+                String itemId  = todayRewards.getJSONObject("item").getString("itemId");
+                JSONObject openServer = UserSyncData.getJSONObject("openServer").getJSONObject("chainLogin");
+                reward.put("type", itemType);
+                reward.put("count", count);
+                reward.put("id", itemId);
+                result.put("reward", reward);
+                JSONArray history = openServer.getJSONArray("history");
+                history.remove(index);
+                history.add(0);
+                int T = ArknightsApplication.checkCheckInItemType(itemType);
+                JSONObject chainLogin =  new JSONObject();
+                JSONObject changedOS = new JSONObject();
+                if (index == 6) {
+                    chainLogin.put("isAvailable", false);
+                    chainLogin.put("nowIndex", 14);
+                    chainLogin.put("finalReward", 1);
+                } else {
+                    chainLogin.put("isAvailable", true);
+                    chainLogin.put("nowIndex", index);
+                    chainLogin.put("finalReward", 0);
+                }
+                chainLogin.put("history", history);
+                changedOS.put("chainLogin", chainLogin);
+                modified.put("openServer", changedOS);
+                if (T == 6) {
+                    JSONObject changedStatus = new JSONObject();
+                    JSONObject status = UserSyncData.getJSONObject("status");
+                    int andD = status.getInteger("androidDiamond");
+                    int iosD = status.getInteger("iosDiamond");
+                    iosD = iosD + count;
+                    andD = andD + count;
+                    status.put("androidDiamond", andD);
+                    status.put("iosDiamond", iosD);
                     UserSyncData.put("status", status);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    UserSyncData.getJSONObject("openServer").put("chainLogin", chainLogin);
-                    userDao.setUserData(uid, UserSyncData);
-                    return result;
-                } else if(TP == 2){
-                    int classicGachaTicket = status.getInteger("classicGachaTicket");
-                    classicGachaTicket = classicGachaTicket + count;
-                    changedStatus.put("classicGachaTicket", classicGachaTicket);
+                    changedStatus.put("iosDiamond", iosD);
+                    changedStatus.put("androidDiamond", andD);
                     modified.put("status", changedStatus);
                     UserSyncData.put("status", status);
                     playerDataDelta.put("modified", modified);
@@ -116,46 +93,74 @@ public class activity {
                     userDao.setUserData(uid, UserSyncData);
                     return result;
                 }
-            }
-            else if(T == 5){
-                JSONObject consumable = UserSyncData.getJSONObject("consumable");
-                if(isExist(itemId, consumable)){
-                    JSONObject consumableData = getInnerObject(consumable.getJSONObject(itemId));
-                    int num = consumableData.getInteger("count");
-                    count = num + count;
-                    int me = getInnerNumber(consumable.getJSONObject(itemId));
-                    JSONObject A = new JSONObject();
-                    A.put("count", count);
-                    A.put("ts", -1);
-                    JSONObject B = new JSONObject();
-                    B.put(String.valueOf(me), A);
-                    consumable.put(itemId, B);
-                    JSONObject Change = new JSONObject();
-                    Change.put(itemId, B);
-                    UserSyncData.put("consumable", consumable);
-                    userDao.setUserData(uid, UserSyncData);
-                    modified.put("consumable", Change);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    return result;
+                else if(T == 3) {
+                    int TP = resolveTKT(itemType);
+                    JSONObject changedStatus = new JSONObject();
+                    JSONObject status = UserSyncData.getJSONObject("status");
+                    if(TP == 1){
+                        int gachaTicket = status.getInteger("gachaTicket");
+                        gachaTicket = gachaTicket + count;
+                        changedStatus.put("gachaTicket", gachaTicket);
+                        modified.put("status", changedStatus);
+                        UserSyncData.put("status", status);
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        UserSyncData.getJSONObject("openServer").put("chainLogin", chainLogin);
+                        userDao.setUserData(uid, UserSyncData);
+                        return result;
+                    } else if(TP == 2){
+                        int classicGachaTicket = status.getInteger("classicGachaTicket");
+                        classicGachaTicket = classicGachaTicket + count;
+                        changedStatus.put("classicGachaTicket", classicGachaTicket);
+                        modified.put("status", changedStatus);
+                        UserSyncData.put("status", status);
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        UserSyncData.getJSONObject("openServer").put("chainLogin", chainLogin);
+                        userDao.setUserData(uid, UserSyncData);
+                        return result;
+                    }
                 }
-                else {
-                    int me = nextItemNumber(consumable);
-                    JSONObject A = new JSONObject();
-                    A.put("count", count);
-                    A.put("ts", -1);
-                    JSONObject B = new JSONObject();
-                    B.put(String.valueOf(me), A);
-                    JSONObject consumableData = new JSONObject();
-                    consumable.put(itemId, B);
-                    JSONObject Change = new JSONObject();
-                    Change.put(itemId, consumableData);
-                    UserSyncData.put("consumable", consumable);
-                    userDao.setUserData(uid, UserSyncData);
-                    modified.put("consumable", Change);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    return result;
+                else if(T == 5){
+                    JSONObject consumable = UserSyncData.getJSONObject("consumable");
+                    if(isExist(itemId, consumable)){
+                        JSONObject consumableData = getInnerObject(consumable.getJSONObject(itemId));
+                        int num = consumableData.getInteger("count");
+                        count = num + count;
+                        int me = getInnerNumber(consumable.getJSONObject(itemId));
+                        JSONObject A = new JSONObject();
+                        A.put("count", count);
+                        A.put("ts", -1);
+                        JSONObject B = new JSONObject();
+                        B.put(String.valueOf(me), A);
+                        consumable.put(itemId, B);
+                        JSONObject Change = new JSONObject();
+                        Change.put(itemId, B);
+                        UserSyncData.put("consumable", consumable);
+                        userDao.setUserData(uid, UserSyncData);
+                        modified.put("consumable", Change);
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        return result;
+                    }
+                    else {
+                        int me = nextItemNumber(consumable);
+                        JSONObject A = new JSONObject();
+                        A.put("count", count);
+                        A.put("ts", -1);
+                        JSONObject B = new JSONObject();
+                        B.put(String.valueOf(me), A);
+                        JSONObject consumableData = new JSONObject();
+                        consumable.put(itemId, B);
+                        JSONObject Change = new JSONObject();
+                        Change.put(itemId, consumableData);
+                        UserSyncData.put("consumable", consumable);
+                        userDao.setUserData(uid, UserSyncData);
+                        modified.put("consumable", Change);
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        return result;
+                    }
                 }
             }
         } else {
@@ -184,118 +189,153 @@ public class activity {
         if (checkAccount(secret)) {
             List<Account> Accounts = userDao.queryAccountBySecret(secret);
             Long uid = ((Account) Accounts.get(0)).getUid();
-            JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-            JSONObject result = new JSONObject();
-            JSONObject reward = new JSONObject();
-            JSONObject playerDataDelta = new JSONObject();
-            playerDataDelta.put("deleted", new JSONObject());
-            JSONObject modified = new JSONObject();
-            JSONObject openServer = UserSyncData.getJSONObject("openServer").getJSONObject("checkIn");
-            JSONArray history = openServer.getJSONArray("history");
-            int index = history.size() - 1;
-            history.remove(index);
-            history.add(0);
-            JSONObject todayRewards = getTodayReward(2, index);
-            String itemType = todayRewards.getJSONObject("item").getString("itemType");
-            int count = todayRewards.getJSONObject("item").getInteger("count");
-            String itemId  = todayRewards.getJSONObject("item").getString("itemId");
-            reward.put("type", itemType);
-            reward.put("count", count);
-            reward.put("id", itemId);
-            result.put("reward", reward);
-            openServer.put("history", history);
-            JSONObject CI = new JSONObject();
-            CI.put("checkIn", openServer);
-            modified.put("openServer", CI);
-            UserSyncData.getJSONObject("openServer").getJSONObject("checkIn").put("history", history);
-            int T = ArknightsApplication.checkCheckInItemType(itemType);
-            if(T == 5){
-                JSONObject consumable = UserSyncData.getJSONObject("consumable");
-                if(isExist(itemId, consumable)){
-                    JSONObject consumableData = getInnerObject(consumable.getJSONObject(itemId));
-                    int num = consumableData.getInteger("count");
+            // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+            synchronized (ArknightsApplication.userLock(uid)) {
+                List<Account> fresh = userDao.queryAccountBySecret(secret);
+                Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : (Account) Accounts.get(0);
+                JSONObject UserSyncData = JSONObject.parseObject(latest.getUser());
+                JSONObject result = new JSONObject();
+                JSONObject reward = new JSONObject();
+                JSONObject playerDataDelta = new JSONObject();
+                playerDataDelta.put("deleted", new JSONObject());
+                JSONObject modified = new JSONObject();
+                JSONObject openServer = UserSyncData.getJSONObject("openServer").getJSONObject("checkIn");
+                JSONArray history = openServer.getJSONArray("history");
+                if (history == null) {
+                    history = new JSONArray();
+                    openServer.put("history", history);
+                }
+                long claimNow = ArknightsApplication.getTimestamp();
+                long claimDayStart = dayStartTs(claimNow);
+                // 官服请求带 index（0/7 等）；缺省时退回「history 里第一个未领的天」
+                int index = JsonBody != null && JsonBody.containsKey("index")
+                        ? JsonBody.getIntValue("index") : -1;
+                if (index < 0 || index >= history.size()) {
+                    index = -1;
+                    for (int i = 0; i < history.size(); i++) {
+                        if (history.getIntValue(i) != 1) {
+                            index = i;
+                            break;
+                        }
+                    }
+                }
+                if (index < 0) {
+                    // 没有可领的天数，别把奖励白送（原实现每次调用都发一份，可无限刷）
+                    JSONObject done = new JSONObject(true);
+                    done.put("result", 1);
+                    done.put("error", "没有可领取的开服签到奖励");
+                    return done;
+                }
+                if (history.getIntValue(index) == 1) {
+                    JSONObject done = new JSONObject(true);
+                    done.put("result", 1);
+                    done.put("error", "该天奖励已领取: " + index);
+                    return done;
+                }
+                history.set(index, 1);
+                openServer.put("lastTs", claimDayStart);
+                JSONObject todayRewards = getTodayReward(2, index);
+                String itemType = todayRewards.getJSONObject("item").getString("itemType");
+                int count = todayRewards.getJSONObject("item").getInteger("count");
+                String itemId  = todayRewards.getJSONObject("item").getString("itemId");
+                reward.put("type", itemType);
+                reward.put("count", count);
+                reward.put("id", itemId);
+                result.put("reward", reward);
+                openServer.put("history", history);
+                JSONObject CI = new JSONObject();
+                CI.put("checkIn", openServer);
+                modified.put("openServer", CI);
+                UserSyncData.getJSONObject("openServer").getJSONObject("checkIn").put("history", history);
+                int T = ArknightsApplication.checkCheckInItemType(itemType);
+                if(T == 5){
+                    JSONObject consumable = UserSyncData.getJSONObject("consumable");
+                    if(isExist(itemId, consumable)){
+                        JSONObject consumableData = getInnerObject(consumable.getJSONObject(itemId));
+                        int num = consumableData.getInteger("count");
+                        count = num + count;
+                        int me = getInnerNumber(consumable.getJSONObject(itemId));
+                        JSONObject A = new JSONObject();
+                        A.put("count", count);
+                        A.put("ts", -1);
+                        JSONObject B = new JSONObject();
+                        B.put(String.valueOf(me), A);
+                        consumable.put(itemId, B);
+                        JSONObject Change = new JSONObject();
+                        Change.put(itemId, B);
+                        UserSyncData.put("consumable", consumable);
+                        userDao.setUserData(uid, UserSyncData);
+                        modified.put("consumable", Change);
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        return result;
+                    }
+                    else {
+                        int me = nextItemNumber(consumable);
+                        JSONObject A = new JSONObject();
+                        A.put("count", count);
+                        A.put("ts", -1);
+                        JSONObject B = new JSONObject();
+                        B.put(String.valueOf(me), A);
+                        JSONObject consumableData = new JSONObject();
+                        consumable.put(itemId, B);
+                        JSONObject Change = new JSONObject();
+                        Change.put(itemId, consumableData);
+                        UserSyncData.put("consumable", consumable);
+                        userDao.setUserData(uid, UserSyncData);
+                        modified.put("consumable", Change);
+                        playerDataDelta.put("modified", modified);
+                        result.put("playerDataDelta", playerDataDelta);
+                        return result;
+                    }
+                }else if (T == 1){
+                    JSONObject status = UserSyncData.getJSONObject("status");
+                    JSONObject changedStatus = new JSONObject();
+                    int num = status.getInteger("gold");
                     count = num + count;
-                    int me = getInnerNumber(consumable.getJSONObject(itemId));
-                    JSONObject A = new JSONObject();
-                    A.put("count", count);
-                    A.put("ts", -1);
-                    JSONObject B = new JSONObject();
-                    B.put(String.valueOf(me), A);
-                    consumable.put(itemId, B);
-                    JSONObject Change = new JSONObject();
-                    Change.put(itemId, B);
-                    UserSyncData.put("consumable", consumable);
+                    status.put("gold", count);
+                    changedStatus.put("gold", count);
+                    UserSyncData.put("status", status);
                     userDao.setUserData(uid, UserSyncData);
-                    modified.put("consumable", Change);
+                    modified.put("status", changedStatus);
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
                     return result;
                 }
-                else {
-                    int me = nextItemNumber(consumable);
-                    JSONObject A = new JSONObject();
-                    A.put("count", count);
-                    A.put("ts", -1);
-                    JSONObject B = new JSONObject();
-                    B.put(String.valueOf(me), A);
-                    JSONObject consumableData = new JSONObject();
-                    consumable.put(itemId, B);
-                    JSONObject Change = new JSONObject();
-                    Change.put(itemId, consumableData);
-                    UserSyncData.put("consumable", consumable);
+                else if (T == 2) {
+                    JSONObject inventory = UserSyncData.getJSONObject("inventory");
+                    JSONObject inventoryU = new JSONObject();
+                    if (inventory.getInteger(itemId) != null) {
+                        int counts = inventory.getInteger(itemId);
+                        count = counts + count;
+                        inventory.put(itemId, count);
+                        UserSyncData.put("inventory", inventory);
+                        inventoryU.put(itemId, count);
+                    } else {
+                        inventory.put(itemId, count);
+                        UserSyncData.put("inventory", inventory);
+                        inventoryU.put(itemId, count);
+                    }
+                    modified.put("inventory", inventoryU);
+                    playerDataDelta.put("modified", modified);
+                    result.put("playerDataDelta", playerDataDelta);
                     userDao.setUserData(uid, UserSyncData);
-                    modified.put("consumable", Change);
+                    return result;
+                }
+                else if (T == 3) {
+                    JSONObject status = UserSyncData.getJSONObject("status");
+                    JSONObject changedStatus = new JSONObject();
+                    int num = status.getInteger("instantFinishTicket");
+                    count = num + count;
+                    status.put("instantFinishTicket", count);
+                    changedStatus.put("instantFinishTicket", count);
+                    UserSyncData.put("status", status);
+                    userDao.setUserData(uid, UserSyncData);
+                    modified.put("status", changedStatus);
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
                     return result;
                 }
-            }else if (T == 1){
-                JSONObject status = UserSyncData.getJSONObject("status");
-                JSONObject changedStatus = new JSONObject();
-                int num = status.getInteger("gold");
-                count = num + count;
-                status.put("gold", count);
-                changedStatus.put("gold", count);
-                UserSyncData.put("status", status);
-                userDao.setUserData(uid, UserSyncData);
-                modified.put("status", changedStatus);
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                return result;
-            }
-            else if (T == 2) {
-                JSONObject inventory = UserSyncData.getJSONObject("inventory");
-                JSONObject inventoryU = new JSONObject();
-                if (inventory.getInteger(itemId) != null) {
-                    int counts = inventory.getInteger(itemId);
-                    count = counts + count;
-                    inventory.put(itemId, count);
-                    UserSyncData.put("inventory", inventory);
-                    inventoryU.put(itemId, count);
-                } else {
-                    inventory.put(itemId, count);
-                    UserSyncData.put("inventory", inventory);
-                    inventoryU.put(itemId, count);
-                }
-                modified.put("inventory", inventoryU);
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                userDao.setUserData(uid, UserSyncData);
-                return result;
-            }
-            else if (T == 3) {
-                JSONObject status = UserSyncData.getJSONObject("status");
-                JSONObject changedStatus = new JSONObject();
-                int num = status.getInteger("instantFinishTicket");
-                count = num + count;
-                status.put("instantFinishTicket", count);
-                changedStatus.put("instantFinishTicket", count);
-                UserSyncData.put("status", status);
-                userDao.setUserData(uid, UserSyncData);
-                modified.put("status", changedStatus);
-                playerDataDelta.put("modified", modified);
-                result.put("playerDataDelta", playerDataDelta);
-                return result;
             }
         } else {
             return createError(secret, response);
@@ -608,47 +648,53 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
 
-        JSONObject cfg = actConfig("CHECKIN_ONLY", activityId);
-        JSONObject slot = cfg == null || cfg.getJSONObject("checkInList") == null ? null
-                : cfg.getJSONObject("checkInList").getJSONObject(String.valueOf(index));
-        if (slot == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "没有这个签到奖励: " + activityId + "[" + index + "]");
-            return bad;
-        }
-        JSONObject st = actState(userData, "CHECKIN_ONLY", activityId);
-        JSONArray hist = st.getJSONArray("history");
-        if (hist == null) {
-            hist = new JSONArray();
-            st.put("history", hist);
-        }
-        while (hist.size() <= index) {
-            hist.add(1);   // 新增格默认「未签到」
-        }
-        // 官服语义：0 = 已签到（已领），1 = 未签到（可领）
-        if (hist.getIntValue(index) == 0) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该签到奖励已领取");
-            return bad;
-        }
-        JSONObject snap = snapshot(userData);
-        JSONArray got = grantList(userData, slot.getJSONArray("itemList"), account.getUid());
-        hist.set(index, 0);   // 0 = 已签到
-        st.put("lastTs", ArknightsApplication.getTimestamp());
+            JSONObject cfg = actConfig("CHECKIN_ONLY", activityId);
+            JSONObject slot = cfg == null || cfg.getJSONObject("checkInList") == null ? null
+                    : cfg.getJSONObject("checkInList").getJSONObject(String.valueOf(index));
+            if (slot == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "没有这个签到奖励: " + activityId + "[" + index + "]");
+                return bad;
+            }
+            JSONObject st = actState(userData, "CHECKIN_ONLY", activityId);
+            JSONArray hist = st.getJSONArray("history");
+            if (hist == null) {
+                hist = new JSONArray();
+                st.put("history", hist);
+            }
+            while (hist.size() <= index) {
+                hist.add(1);   // 新增格默认「未签到」
+            }
+            // 官服语义：0 = 已签到（已领），1 = 未签到（可领）
+            if (hist.getIntValue(index) == 0) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "该签到奖励已领取");
+                return bad;
+            }
+            JSONObject snap = snapshot(userData);
+            JSONArray got = grantList(userData, slot.getJSONArray("itemList"), account.getUid());
+            hist.set(index, 0);   // 0 = 已签到
+            st.put("lastTs", ArknightsApplication.getTimestamp());
 
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject patch = new JSONObject(true);
-        JSONObject patchGroup = new JSONObject(true);
-        patchGroup.put(activityId, st);
-        patch.put("CHECKIN_ONLY", patchGroup);
-        JSONObject result = new JSONObject(true);
-        result.put("items", got);
-        result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
-        return result;
+            userDao.setUserData(uid, userData);
+            JSONObject patch = new JSONObject(true);
+            JSONObject patchGroup = new JSONObject(true);
+            patchGroup.put(activityId, st);
+            patch.put("CHECKIN_ONLY", patchGroup);
+            JSONObject result = new JSONObject(true);
+            result.put("items", got);
+            result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
+            return result;
+        }
     }
 
     /** 视频签到（CHECKIN_VIDEO）：结构同签到 */
@@ -665,48 +711,54 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
 
-        JSONObject cfg = actConfig("CHECKIN_VIDEO", activityId);
-        JSONObject slot = cfg == null || cfg.getJSONObject("checkInList") == null ? null
-                : cfg.getJSONObject("checkInList").getJSONObject(String.valueOf(index));
-        if (slot == null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "没有这个签到奖励: " + activityId + "[" + index + "]");
-            return bad;
-        }
-        JSONObject st = actState(userData, "CHECKIN_VIDEO", activityId);
-        JSONArray hist = st.getJSONArray("history");
-        if (hist == null) {
-            hist = new JSONArray();
-            st.put("history", hist);
-        }
-        while (hist.size() <= index) {
-            hist.add(1);   // 新增格默认「未签到」
-        }
-        // 官服语义：0 = 已签到（已领），1 = 未签到（可领）
-        if (hist.getIntValue(index) == 0) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该签到奖励已领取");
-            return bad;
-        }
-        JSONObject snap = snapshot(userData);
-        JSONArray got = grantList(userData, slot.getJSONArray("itemList"), account.getUid());
-        hist.set(index, 0);   // 0 = 已签到
-        st.put("lastTs", ArknightsApplication.getTimestamp());
+            JSONObject cfg = actConfig("CHECKIN_VIDEO", activityId);
+            JSONObject slot = cfg == null || cfg.getJSONObject("checkInList") == null ? null
+                    : cfg.getJSONObject("checkInList").getJSONObject(String.valueOf(index));
+            if (slot == null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "没有这个签到奖励: " + activityId + "[" + index + "]");
+                return bad;
+            }
+            JSONObject st = actState(userData, "CHECKIN_VIDEO", activityId);
+            JSONArray hist = st.getJSONArray("history");
+            if (hist == null) {
+                hist = new JSONArray();
+                st.put("history", hist);
+            }
+            while (hist.size() <= index) {
+                hist.add(1);   // 新增格默认「未签到」
+            }
+            // 官服语义：0 = 已签到（已领），1 = 未签到（可领）
+            if (hist.getIntValue(index) == 0) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "该签到奖励已领取");
+                return bad;
+            }
+            JSONObject snap = snapshot(userData);
+            JSONArray got = grantList(userData, slot.getJSONArray("itemList"), account.getUid());
+            hist.set(index, 0);   // 0 = 已签到
+            st.put("lastTs", ArknightsApplication.getTimestamp());
 
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject patch = new JSONObject(true);
-        JSONObject patchGroup = new JSONObject(true);
-        patchGroup.put(activityId, st);
-        patch.put("CHECKIN_VIDEO", patchGroup);
-        JSONObject result = new JSONObject(true);
-        result.put("items", got);
-        result.put("index", index);
-        result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
-        return result;
+            userDao.setUserData(uid, userData);
+            JSONObject patch = new JSONObject(true);
+            JSONObject patchGroup = new JSONObject(true);
+            patchGroup.put(activityId, st);
+            patch.put("CHECKIN_VIDEO", patchGroup);
+            JSONObject result = new JSONObject(true);
+            result.put("items", got);
+            result.put("index", index);
+            result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
+            return result;
+        }
     }
 
     /** 登录送礼（LOGIN_ONLY）：activity.LOGIN_ONLY.<actId>.itemList，领过后 reward 置 0 且记 lastTs 防重领 */
@@ -722,39 +774,45 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
 
-        JSONObject cfg = actConfig("LOGIN_ONLY", activityId);
-        JSONArray itemList = cfg == null ? null : cfg.getJSONArray("itemList");
-        if (itemList == null || itemList.isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该活动没有配置奖励: " + activityId);
-            return bad;
-        }
-        JSONObject st = actState(userData, "LOGIN_ONLY", activityId);
-        if (st.getLongValue("lastTs") > 0) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "该奖励已领取");
-            return bad;
-        }
-        JSONObject snap = snapshot(userData);
-        JSONArray got = grantList(userData, itemList, account.getUid());
-        st.put("reward", 0);
-        st.put("lastTs", ArknightsApplication.getTimestamp());
+            JSONObject cfg = actConfig("LOGIN_ONLY", activityId);
+            JSONArray itemList = cfg == null ? null : cfg.getJSONArray("itemList");
+            if (itemList == null || itemList.isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "该活动没有配置奖励: " + activityId);
+                return bad;
+            }
+            JSONObject st = actState(userData, "LOGIN_ONLY", activityId);
+            if (st.getLongValue("lastTs") > 0) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "该奖励已领取");
+                return bad;
+            }
+            JSONObject snap = snapshot(userData);
+            JSONArray got = grantList(userData, itemList, account.getUid());
+            st.put("reward", 0);
+            st.put("lastTs", ArknightsApplication.getTimestamp());
 
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject patch = new JSONObject(true);
-        JSONObject patchGroup = new JSONObject(true);
-        JSONObject patchState = new JSONObject(true);
-        patchState.put("reward", st.getIntValue("reward"));
-        patchGroup.put(activityId, patchState);
-        patch.put("LOGIN_ONLY", patchGroup);
-        JSONObject result = new JSONObject(true);
-        result.put("reward", got);
-        result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
-        return result;
+            userDao.setUserData(uid, userData);
+            JSONObject patch = new JSONObject(true);
+            JSONObject patchGroup = new JSONObject(true);
+            JSONObject patchState = new JSONObject(true);
+            patchState.put("reward", st.getIntValue("reward"));
+            patchGroup.put(activityId, patchState);
+            patch.put("LOGIN_ONLY", patchGroup);
+            JSONObject result = new JSONObject(true);
+            result.put("reward", got);
+            result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
+            return result;
+        }
     }
 
     /** 自选池设置：只存 choice */
@@ -771,19 +829,25 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
-        JSONObject st = actState(userData, "REWARD_ONLY", activityId);
-        st.put("choice", poolId);
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject patch = new JSONObject(true);
-        JSONObject patchGroup = new JSONObject(true);
-        JSONObject patchState = new JSONObject(true);
-        patchState.put("choice", poolId);
-        patchGroup.put(activityId, patchState);
-        patch.put("REWARD_ONLY", patchGroup);
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", wrapDelta(buildDelta(userData, snapshot(userData), patch)));
-        return result;
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
+            JSONObject st = actState(userData, "REWARD_ONLY", activityId);
+            st.put("choice", poolId);
+            userDao.setUserData(uid, userData);
+            JSONObject patch = new JSONObject(true);
+            JSONObject patchGroup = new JSONObject(true);
+            JSONObject patchState = new JSONObject(true);
+            patchState.put("choice", poolId);
+            patchGroup.put(activityId, patchState);
+            patch.put("REWARD_ONLY", patchGroup);
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", wrapDelta(buildDelta(userData, snapshot(userData), patch)));
+            return result;
+        }
     }
 
     /** 自选池开奖：从 dynActs.<actId>.rewardPoolDataDict.<poolId>.charIdList 随机给一名干员 */
@@ -800,52 +864,58 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
 
-        JSONObject st = actState(userData, "REWARD_ONLY", activityId);
-        if (st.getString("hit") != null && !st.getString("hit").isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "已经开过奖了: " + st.getString("hit"));
-            return bad;
-        }
-        if (poolId == null) {
-            poolId = st.getString("choice");
-        }
-        JSONObject dyn = dynAct(activityId);
-        JSONObject pool = dyn == null || dyn.getJSONObject("rewardPoolDataDict") == null ? null
-                : dyn.getJSONObject("rewardPoolDataDict").getJSONObject(String.valueOf(poolId));
-        JSONArray charIds = pool == null ? null : pool.getJSONArray("charIdList");
-        if (charIds == null || charIds.isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "池子没有配置: " + activityId + "/" + poolId);
-            return bad;
-        }
-        String charId = charIds.getString(new java.util.Random().nextInt(charIds.size()));
-        JSONObject snap = snapshot(userData);
-        JSONArray got = new JSONArray();
-        JSONObject one = new JSONObject(true);
-        one.put("id", charId);
-        one.put("count", 1);
-        one.put("type", "CHAR");
-        com.hypergryph.arknights.core.work.processArray.handleUserDataChange(one, userData, account.getUid(), 0, got);
+            JSONObject st = actState(userData, "REWARD_ONLY", activityId);
+            if (st.getString("hit") != null && !st.getString("hit").isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "已经开过奖了: " + st.getString("hit"));
+                return bad;
+            }
+            if (poolId == null) {
+                poolId = st.getString("choice");
+            }
+            JSONObject dyn = dynAct(activityId);
+            JSONObject pool = dyn == null || dyn.getJSONObject("rewardPoolDataDict") == null ? null
+                    : dyn.getJSONObject("rewardPoolDataDict").getJSONObject(String.valueOf(poolId));
+            JSONArray charIds = pool == null ? null : pool.getJSONArray("charIdList");
+            if (charIds == null || charIds.isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "池子没有配置: " + activityId + "/" + poolId);
+                return bad;
+            }
+            String charId = charIds.getString(new java.util.Random().nextInt(charIds.size()));
+            JSONObject snap = snapshot(userData);
+            JSONArray got = new JSONArray();
+            JSONObject one = new JSONObject(true);
+            one.put("id", charId);
+            one.put("count", 1);
+            one.put("type", "CHAR");
+            com.hypergryph.arknights.core.work.processArray.handleUserDataChange(one, userData, account.getUid(), 0, got);
 
-        st.put("choice", poolId);
-        st.put("hit", charId);
-        userDao.setUserData(account.getUid(), userData);
+            st.put("choice", poolId);
+            st.put("hit", charId);
+            userDao.setUserData(uid, userData);
 
-        JSONObject charGet = got.isEmpty() ? null : got.getJSONObject(0);
-        JSONObject patch = new JSONObject(true);
-        JSONObject patchGroup = new JSONObject(true);
-        patchGroup.put(activityId, st);
-        patch.put("REWARD_ONLY", patchGroup);
-        JSONObject result = new JSONObject(true);
-        if (charGet != null) {
-            result.put("charGet", charGet.getJSONObject("charGet") == null ? charGet : charGet.getJSONObject("charGet"));
+            JSONObject charGet = got.isEmpty() ? null : got.getJSONObject(0);
+            JSONObject patch = new JSONObject(true);
+            JSONObject patchGroup = new JSONObject(true);
+            patchGroup.put(activityId, st);
+            patch.put("REWARD_ONLY", patchGroup);
+            JSONObject result = new JSONObject(true);
+            if (charGet != null) {
+                result.put("charGet", charGet.getJSONObject("charGet") == null ? charGet : charGet.getJSONObject("charGet"));
+            }
+            result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
+            return result;
         }
-        result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
-        return result;
     }
 
     /** 祈愿墙（PRAY_ONLY）：12 个槽，选 2 张（前一天 <400 则 3 张），取最大值为奖励 */
@@ -862,103 +932,109 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSON.parseObject(account.getUser());
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
 
-        int slotCount = 12;
-        JSONObject dyn = dynAct(activityId);
-        if (dyn != null && dyn.getIntValue("slotCount") > 0) {
-            slotCount = dyn.getIntValue("slotCount");
-        }
-        if (picked == null || picked.isEmpty()) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "prayArray 为空");
-            return bad;
-        }
-        JSONObject st = actState(userData, "PRAY_ONLY", activityId);
-        long todayStart = todayStartTs();
-        st.putIfAbsent("prayDaily", 2);
-        st.putIfAbsent("prayMax", 0);
-        st.putIfAbsent("prayMaxIndex", 0);
-        st.putIfAbsent("prayCount", 0);
-        st.putIfAbsent("insureCount", 0);
-        st.putIfAbsent("extraCount", 0);
-        st.putIfAbsent("praying", 0);
-        st.putIfAbsent("prayArray", new JSONArray());
-        if (st.getLongValue("lastTs") >= todayStart) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "今日已经许愿过了");
-            return bad;
-        }
-        int allowed = st.getIntValue("prayDaily") + st.getIntValue("extraCount");
-        if (picked.size() > allowed) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", "今天只能选 " + allowed + " 张");
-            return bad;
-        }
-
-        // 官服每次揭示的数值范围（实测出现 200/300/400/500/600/800）
-        int[] poolCounts = {200, 300, 300, 400, 400, 500, 500, 600, 600, 800};
-        java.util.Random rnd = new java.util.Random();
-        JSONArray revealed = new JSONArray();
-        int max = 0;
-        int maxIndex = 0;
-        for (int i = 0; i < picked.size(); i++) {
-            int idx = picked.getIntValue(i);
-            if (idx < 0 || idx >= slotCount) {
-                idx = Math.abs(idx) % slotCount;
+            int slotCount = 12;
+            JSONObject dyn = dynAct(activityId);
+            if (dyn != null && dyn.getIntValue("slotCount") > 0) {
+                slotCount = dyn.getIntValue("slotCount");
             }
-            int count = poolCounts[rnd.nextInt(poolCounts.length)];
-            JSONObject one = new JSONObject(true);
-            one.put("index", idx);
-            one.put("count", count);
-            revealed.add(one);
-            if (count > max) {
-                max = count;
-                maxIndex = idx;
+            if (picked == null || picked.isEmpty()) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "prayArray 为空");
+                return bad;
             }
+            JSONObject st = actState(userData, "PRAY_ONLY", activityId);
+            long todayStart = todayStartTs();
+            st.putIfAbsent("prayDaily", 2);
+            st.putIfAbsent("prayMax", 0);
+            st.putIfAbsent("prayMaxIndex", 0);
+            st.putIfAbsent("prayCount", 0);
+            st.putIfAbsent("insureCount", 0);
+            st.putIfAbsent("extraCount", 0);
+            st.putIfAbsent("praying", 0);
+            st.putIfAbsent("prayArray", new JSONArray());
+            if (st.getLongValue("lastTs") >= todayStart) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "今日已经许愿过了");
+                return bad;
+            }
+            int allowed = st.getIntValue("prayDaily") + st.getIntValue("extraCount");
+            if (picked.size() > allowed) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", "今天只能选 " + allowed + " 张");
+                return bad;
+            }
+
+            // 官服每次揭示的数值范围（实测出现 200/300/400/500/600/800）
+            int[] poolCounts = {200, 300, 300, 400, 400, 500, 500, 600, 600, 800};
+            java.util.Random rnd = new java.util.Random();
+            JSONArray revealed = new JSONArray();
+            int max = 0;
+            int maxIndex = 0;
+            for (int i = 0; i < picked.size(); i++) {
+                int idx = picked.getIntValue(i);
+                if (idx < 0 || idx >= slotCount) {
+                    idx = Math.abs(idx) % slotCount;
+                }
+                int count = poolCounts[rnd.nextInt(poolCounts.length)];
+                JSONObject one = new JSONObject(true);
+                one.put("index", idx);
+                one.put("count", count);
+                revealed.add(one);
+                if (count > max) {
+                    max = count;
+                    maxIndex = idx;
+                }
+            }
+
+            st.put("lastTs", ArknightsApplication.getTimestamp());
+            st.put("praying", 1);
+            st.put("prayCount", st.getIntValue("prayCount") + picked.size());
+            st.put("prayMax", max);
+            st.put("prayMaxIndex", maxIndex);
+            st.put("prayArray", revealed);
+            // rule2：当日奖励 < 400 → 次日多给一张（extraCount=1）
+            if (max < 400) {
+                st.put("insureCount", st.getIntValue("insureCount") + 1);
+                st.put("extraCount", 1);
+            } else {
+                st.put("insureCount", 0);
+                st.put("extraCount", 0);
+            }
+
+            JSONObject snap = snapshot(userData);
+            JSONArray got = new JSONArray();
+            JSONObject rewardItem = new JSONObject(true);
+            rewardItem.put("type", "DIAMOND_SHD");
+            rewardItem.put("id", "4003");
+            rewardItem.put("count", max);
+            com.hypergryph.arknights.core.work.processArray.handleUserDataChange(rewardItem, userData, account.getUid(), 0, got);
+
+            userDao.setUserData(uid, userData);
+            JSONObject patch = new JSONObject(true);
+            JSONObject patchGroup = new JSONObject(true);
+            patchGroup.put(activityId, st);
+            patch.put("PRAY_ONLY", patchGroup);
+            JSONObject result = new JSONObject(true);
+            JSONArray rewards = new JSONArray();
+            JSONObject r = new JSONObject(true);
+            r.put("type", "DIAMOND_SHD");
+            r.put("id", "4003");
+            r.put("count", max);
+            rewards.add(r);
+            result.put("rewards", rewards);
+            result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
+            return result;
         }
-
-        st.put("lastTs", ArknightsApplication.getTimestamp());
-        st.put("praying", 1);
-        st.put("prayCount", st.getIntValue("prayCount") + picked.size());
-        st.put("prayMax", max);
-        st.put("prayMaxIndex", maxIndex);
-        st.put("prayArray", revealed);
-        // rule2：当日奖励 < 400 → 次日多给一张（extraCount=1）
-        if (max < 400) {
-            st.put("insureCount", st.getIntValue("insureCount") + 1);
-            st.put("extraCount", 1);
-        } else {
-            st.put("insureCount", 0);
-            st.put("extraCount", 0);
-        }
-
-        JSONObject snap = snapshot(userData);
-        JSONArray got = new JSONArray();
-        JSONObject rewardItem = new JSONObject(true);
-        rewardItem.put("type", "DIAMOND_SHD");
-        rewardItem.put("id", "4003");
-        rewardItem.put("count", max);
-        com.hypergryph.arknights.core.work.processArray.handleUserDataChange(rewardItem, userData, account.getUid(), 0, got);
-
-        userDao.setUserData(account.getUid(), userData);
-        JSONObject patch = new JSONObject(true);
-        JSONObject patchGroup = new JSONObject(true);
-        patchGroup.put(activityId, st);
-        patch.put("PRAY_ONLY", patchGroup);
-        JSONObject result = new JSONObject(true);
-        JSONArray rewards = new JSONArray();
-        JSONObject r = new JSONObject(true);
-        r.put("type", "DIAMOND_SHD");
-        r.put("id", "4003");
-        r.put("count", max);
-        rewards.add(r);
-        result.put("rewards", rewards);
-        result.put("playerDataDelta", wrapDelta(buildDelta(userData, snap, patch)));
-        return result;
     }
 
     private static long todayStartTs() {
@@ -1023,19 +1099,16 @@ public class activity {
                     hist = new JSONArray();
                     st.put("history", hist);
                 }
-                boolean hasOne = false;
-                for (int i = 0; i < hist.size(); i++) {
-                    Integer v = hist.getInteger(i);
-                    if (v != null && v == 1) {
-                        hasOne = true;
-                        break;
-                    }
-                }
-                if (!hasOne) {
-                    hist.add(1);
-                }
-                if (!st.containsKey("lastTs")) {
-                    st.put("lastTs", 0L);
+                // 官服 lastTs 是「当日 04:00（东八区）」的秒级时间戳，history 是逐日领取标记。
+                // 旧实现「没有 1 就 add(1)」等于凭空把某天标记成已领，会让玩家永远领不到（audit-d）
+                long nowTs = ArknightsApplication.getTimestamp();
+                long dayStart = dayStartTs(nowTs);
+                long lastTs = st.getLongValue("lastTs");
+                if (lastTs <= 0) {
+                    st.put("lastTs", dayStart);
+                } else if (dayStart > lastTs) {
+                    // 跨日：补足 history 长度（补 0 表示不该自动算已领），并把 lastTs 推到今天 04:00
+                    st.put("lastTs", dayStart);
                 }
             }
         }
@@ -1065,6 +1138,13 @@ public class activity {
         }
         if (userData.getJSONObject("building") != null) {
             modified.put("building", userData.getJSONObject("building"));
+        }
+        // 活动任务奖励可能带蚀刻章/消耗品，必须回传（audit-d：原来缺 medal）
+        if (userData.getJSONObject("medal") != null) {
+            modified.put("medal", userData.getJSONObject("medal"));
+        }
+        if (userData.getJSONObject("consumable") != null) {
+            modified.put("consumable", userData.getJSONObject("consumable"));
         }
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
@@ -1111,30 +1191,36 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        JSONObject bucket = userData.getJSONObject("mission").getJSONObject("missions")
-                .getJSONObject("ACTIVITY");
-        JSONObject node = bucket == null ? null : bucket.getJSONObject(missionId);
-        if (node == null) {
-            bad.put("result", 1);
-            bad.put("error", "没有这个活动任务: " + missionId);
-            return bad;
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            JSONObject bucket = userData.getJSONObject("mission").getJSONObject("missions")
+                    .getJSONObject("ACTIVITY");
+            JSONObject node = bucket == null ? null : bucket.getJSONObject(missionId);
+            if (node == null) {
+                bad.put("result", 1);
+                bad.put("error", "没有这个活动任务: " + missionId);
+                return bad;
+            }
+            if (!activityMissionClaimable(node)) {
+                bad.put("result", 1);
+                bad.put("error", "任务未达成或已领取: " + missionId);
+                return bad;
+            }
+            JSONArray items = com.hypergryph.arknights.core.function.MissionHelper
+                    .grantRewards(userData, missionId);
+            com.hypergryph.arknights.core.function.MissionHelper.setClaimed(userData, missionId);
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .advanceAfterClaim(userData, missionId);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[activity] 活动任务领取 {} → {}", missionId, items.toJSONString());
+            return activityMissionResult(userData, items);
         }
-        if (!activityMissionClaimable(node)) {
-            bad.put("result", 1);
-            bad.put("error", "任务未达成或已领取: " + missionId);
-            return bad;
-        }
-        JSONArray items = com.hypergryph.arknights.core.function.MissionHelper
-                .grantRewards(userData, missionId);
-        com.hypergryph.arknights.core.function.MissionHelper.setClaimed(userData, missionId);
-        com.hypergryph.arknights.core.function.MissionHelper
-                .advanceAfterClaim(userData, missionId);
-        com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
-        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[activity] 活动任务领取 {} → {}", missionId, items.toJSONString());
-        return activityMissionResult(userData, items);
     }
 
     @PostMapping(value = {"/confirmActivityMissionList"}, produces = {"application/json;charset=UTF-8"})
@@ -1149,33 +1235,39 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        JSONObject bucket = userData.getJSONObject("mission").getJSONObject("missions")
-                .getJSONObject("ACTIVITY");
-        JSONArray allItems = new JSONArray();
-        if (bucket != null) {
-            List<String> claimable = new java.util.ArrayList<>();
-            for (String id : bucket.keySet()) {
-                if (activityMissionClaimable(bucket.getJSONObject(id))) {
-                    claimable.add(id);
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            JSONObject bucket = userData.getJSONObject("mission").getJSONObject("missions")
+                    .getJSONObject("ACTIVITY");
+            JSONArray allItems = new JSONArray();
+            if (bucket != null) {
+                List<String> claimable = new java.util.ArrayList<>();
+                for (String id : bucket.keySet()) {
+                    if (activityMissionClaimable(bucket.getJSONObject(id))) {
+                        claimable.add(id);
+                    }
+                }
+                for (String id : claimable) {
+                    JSONArray got = com.hypergryph.arknights.core.function.MissionHelper
+                            .grantRewards(userData, id);
+                    for (int i = 0; i < got.size(); i++) {
+                        allItems.add(got.getJSONObject(i));
+                    }
+                    com.hypergryph.arknights.core.function.MissionHelper.setClaimed(userData, id);
+                    com.hypergryph.arknights.core.function.MissionHelper
+                            .advanceAfterClaim(userData, id);
+                    ArknightsApplication.LOGGER.info("[activity] 活动任务批量领取 " + id);
                 }
             }
-            for (String id : claimable) {
-                JSONArray got = com.hypergryph.arknights.core.function.MissionHelper
-                        .grantRewards(userData, id);
-                for (int i = 0; i < got.size(); i++) {
-                    allItems.add(got.getJSONObject(i));
-                }
-                com.hypergryph.arknights.core.function.MissionHelper.setClaimed(userData, id);
-                com.hypergryph.arknights.core.function.MissionHelper
-                        .advanceAfterClaim(userData, id);
-                ArknightsApplication.LOGGER.info("[activity] 活动任务批量领取 " + id);
-            }
+            com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(uid, userData);
+            return activityMissionResult(userData, allItems);
         }
-        com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
-        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-        userDao.setUserData(account.getUid(), userData);
-        return activityMissionResult(userData, allItems);
     }
 
     @PostMapping(value = {"/confirmActivityMissionGroup"}, produces = {"application/json;charset=UTF-8"})
@@ -1196,30 +1288,48 @@ public class activity {
         }
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        if (com.hypergryph.arknights.core.function.MissionHelper.groupNode(groupId) == null) {
-            bad.put("result", 1);
-            bad.put("error", "未知活动任务组: " + groupId);
-            return bad;
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            if (com.hypergryph.arknights.core.function.MissionHelper.groupNode(groupId) == null) {
+                bad.put("result", 1);
+                bad.put("error", "未知活动任务组: " + groupId);
+                return bad;
+            }
+            if (com.hypergryph.arknights.core.function.MissionHelper.groupClaimState(userData, groupId) != 0) {
+                bad.put("result", 1);
+                bad.put("error", "该活动组奖励已领取");
+                return bad;
+            }
+            if (!com.hypergryph.arknights.core.function.MissionHelper.isGroupComplete(userData, groupId)) {
+                bad.put("result", 1);
+                bad.put("error", "活动任务组未全部完成");
+                return bad;
+            }
+            JSONArray items = com.hypergryph.arknights.core.function.MissionHelper
+                    .grantGroupRewards(userData, groupId);
+            com.hypergryph.arknights.core.function.MissionHelper.markGroupClaimed(userData, groupId);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
+            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[activity] 活动组 {} 领奖 → {}", groupId, items.toJSONString());
+            return activityMissionResult(userData, items);
         }
-        if (com.hypergryph.arknights.core.function.MissionHelper.groupClaimState(userData, groupId) != 0) {
-            bad.put("result", 1);
-            bad.put("error", "该活动组奖励已领取");
-            return bad;
-        }
-        if (!com.hypergryph.arknights.core.function.MissionHelper.isGroupComplete(userData, groupId)) {
-            bad.put("result", 1);
-            bad.put("error", "活动任务组未全部完成");
-            return bad;
-        }
-        JSONArray items = com.hypergryph.arknights.core.function.MissionHelper
-                .grantGroupRewards(userData, groupId);
-        com.hypergryph.arknights.core.function.MissionHelper.markGroupClaimed(userData, groupId);
-        com.hypergryph.arknights.core.function.MissionHelper.refreshActiveMissions(userData);
-        com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[activity] 活动组 {} 领奖 → {}", groupId, items.toJSONString());
-        return activityMissionResult(userData, items);
+    }
+
+
+    /**
+     * 东八区「业务日」起点：当天 04:00 的秒级时间戳（04:00 之前算前一天）。
+     */
+    static long dayStartTs(long nowSec) {
+        java.time.ZonedDateTime t = java.time.Instant.ofEpochSecond(nowSec)
+                .atZone(java.time.ZoneId.of("Asia/Shanghai"));
+        java.time.ZonedDateTime dayStart = t.minusHours(4).truncatedTo(java.time.temporal.ChronoUnit.DAYS)
+                .plusHours(4);
+        return dayStart.toEpochSecond();
     }
 
 }

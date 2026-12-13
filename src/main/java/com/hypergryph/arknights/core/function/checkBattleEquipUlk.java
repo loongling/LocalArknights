@@ -120,7 +120,8 @@ public final class checkBattleEquipUlk {
                     d[1] += six.getDoubleValue(2);
                     d[2] += six.getDoubleValue(3);
                     m.heal.merge(charId, six.getDoubleValue(4), Double::sum);
-                    m.element.merge(charId, six.getDoubleValue(5), Double::sum);
+                    // 元素伤害单独统计，不能混进「元素破条次数」（old5/03）
+                    m.elementDamage.merge(charId, six.getDoubleValue(5), Double::sum);
                 }
                 JSONArray five = arr.getJSONArray(5);
                 if (five != null) {

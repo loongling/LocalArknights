@@ -473,20 +473,26 @@ public class gallery {
             return errorOf("缺少 magazine");
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        JSONObject gallery = galleryNodeOf(userData);
-        JSONObject leaf = applyMagazine(gallery, magazine);
-        if (leaf == null) {
-            return errorOf("特辑页不存在或未经拥有: " + magazine.getString("leafId"));
-        }
-        userDao.setUserData(account.getUid(), userData);
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            JSONObject gallery = galleryNodeOf(userData);
+            JSONObject leaf = applyMagazine(gallery, magazine);
+            if (leaf == null) {
+                return errorOf("特辑页不存在或未经拥有: " + magazine.getString("leafId"));
+            }
+            userDao.setUserData(uid, userData);
 
-        JSONObject leafMapDelta = new JSONObject(true);
-        leafMapDelta.put(leaf.getString("leafId"), leaf);
-        ArknightsApplication.LOGGER.info("[gallery] 保存特辑页 {}（version={}，decor={}）",
-                leaf.getString("leafId"), leaf.getIntValue("version"),
-                leaf.getJSONArray("decorList").size());
-        return deltaOf("leafMap", leafMapDelta);
+            JSONObject leafMapDelta = new JSONObject(true);
+            leafMapDelta.put(leaf.getString("leafId"), leaf);
+            ArknightsApplication.LOGGER.info("[gallery] 保存特辑页 {}（version={}，decor={}）",
+                    leaf.getString("leafId"), leaf.getIntValue("version"),
+                    leaf.getJSONArray("decorList").size());
+            return deltaOf("leafMap", leafMapDelta);
+        }
     }
 
     @PostMapping(value = {"/changeMagazineSquad"}, produces = {"application/json;charset=UTF-8"})
@@ -503,13 +509,19 @@ public class gallery {
             return errorOf("缺少 squad");
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        JSONObject gallery = galleryNodeOf(userData);
-        JSONArray filtered = filterOwnedSquad(squad, gallery.getJSONObject("leafMap"));
-        gallery.put("magazineSquad", filtered);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[gallery] 特辑页编队写入 {} 页", filtered.size());
-        return deltaOf("magazineSquad", filtered);
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            JSONObject gallery = galleryNodeOf(userData);
+            JSONArray filtered = filterOwnedSquad(squad, gallery.getJSONObject("leafMap"));
+            gallery.put("magazineSquad", filtered);
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[gallery] 特辑页编队写入 {} 页", filtered.size());
+            return deltaOf("magazineSquad", filtered);
+        }
     }
 
     /** 带 rewards 的响应：{playerDataDelta:{modified:{gallery},deleted:{}}, rewards:[...]} */
@@ -545,37 +557,43 @@ public class gallery {
             return createError(secret, response);
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        JSONObject gallery = galleryNodeOf(userData);
-        if (gallery.getIntValue("firstRewards") == 1) {
-            // 已领过：保持幂等，不再发奖
-            return withRewards(gallery, new JSONArray());
-        }
-        long now = ArknightsApplication.getTimestamp();
-        JSONObject leafData = displayMeta().getJSONObject("magazineLeafData");
-        JSONObject constData = leafData == null ? null : leafData.getJSONObject("constData");
-        JSONArray expanded = expandRewards(constData == null ? null
-                : constData.getJSONArray("sysUnlockRewards"));
-        JSONArray granted = new JSONArray();
-        for (int i = 0; i < expanded.size(); i++) {
-            JSONObject one = expanded.getJSONObject(i);
-            if (grantGalleryReward(gallery, one, now)) {
-                granted.add(one);
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            JSONObject gallery = galleryNodeOf(userData);
+            if (gallery.getIntValue("firstRewards") == 1) {
+                // 已领过：保持幂等，不再发奖
+                return withRewards(gallery, new JSONArray());
             }
+            long now = ArknightsApplication.getTimestamp();
+            JSONObject leafData = displayMeta().getJSONObject("magazineLeafData");
+            JSONObject constData = leafData == null ? null : leafData.getJSONObject("constData");
+            JSONArray expanded = expandRewards(constData == null ? null
+                    : constData.getJSONArray("sysUnlockRewards"));
+            JSONArray granted = new JSONArray();
+            for (int i = 0; i < expanded.size(); i++) {
+                JSONObject one = expanded.getJSONObject(i);
+                if (grantGalleryReward(gallery, one, now)) {
+                    granted.add(one);
+                }
+            }
+            gallery.put("firstRewards", 1);
+            JSONArray squad = gallery.getJSONArray("magazineSquad");
+            if (squad == null) {
+                squad = new JSONArray();
+                gallery.put("magazineSquad", squad);
+            }
+            if (squad.isEmpty()) {
+                String defaultLeaf = constData == null ? null : constData.getString("defaultLeafId");
+                squad.add(defaultLeaf == null || defaultLeaf.isEmpty() ? "leaf_default" : defaultLeaf);
+            }
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[gallery] 创刊号领取完成：发放 {} 项，firstRewards=1", granted.size());
+            return withRewards(gallery, granted);
         }
-        gallery.put("firstRewards", 1);
-        JSONArray squad = gallery.getJSONArray("magazineSquad");
-        if (squad == null) {
-            squad = new JSONArray();
-            gallery.put("magazineSquad", squad);
-        }
-        if (squad.isEmpty()) {
-            String defaultLeaf = constData == null ? null : constData.getString("defaultLeafId");
-            squad.add(defaultLeaf == null || defaultLeaf.isEmpty() ? "leaf_default" : defaultLeaf);
-        }
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[gallery] 创刊号领取完成：发放 {} 项，firstRewards=1", granted.size());
-        return withRewards(gallery, granted);
     }
 
     /**
@@ -603,33 +621,39 @@ public class gallery {
             return errorOf("套组奖励不存在: " + setId + "/" + missionId);
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
-        JSONObject userData = JSONObject.parseObject(account.getUser());
-        JSONObject gallery = galleryNodeOf(userData);
-        JSONObject collections = gallery.getJSONObject("collectionRewards");
-        if (collections.getIntValue(missionId) == 1) {
-            return withRewards(gallery, new JSONArray());
-        }
-        int require = mission.getIntValue("requireItemCount");
-        int owned = countOwnedSetItems(userData, set);
-        if (owned < require) {
-            ArknightsApplication.LOGGER.info("[gallery] 套组 {} 持有不足：{}/{}", setId, owned, require);
-            return errorOf("收藏数量不足: " + owned + "/" + require);
-        }
-        long now = ArknightsApplication.getTimestamp();
-        JSONArray expanded = expandRewards(mission.getJSONArray("rewardList"));
-        JSONArray granted = new JSONArray();
-        for (int i = 0; i < expanded.size(); i++) {
-            JSONObject one = expanded.getJSONObject(i);
-            if (grantGalleryReward(gallery, one, now)) {
-                granted.add(one);
-            } else {
-                granted.add(one);   // 非画册类（材料等）也要在响应里返回给客户端
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
+            JSONObject gallery = galleryNodeOf(userData);
+            JSONObject collections = gallery.getJSONObject("collectionRewards");
+            if (collections.getIntValue(missionId) == 1) {
+                return withRewards(gallery, new JSONArray());
             }
+            int require = mission.getIntValue("requireItemCount");
+            int owned = countOwnedSetItems(userData, set);
+            if (owned < require) {
+                ArknightsApplication.LOGGER.info("[gallery] 套组 {} 持有不足：{}/{}", setId, owned, require);
+                return errorOf("收藏数量不足: " + owned + "/" + require);
+            }
+            long now = ArknightsApplication.getTimestamp();
+            JSONArray expanded = expandRewards(mission.getJSONArray("rewardList"));
+            JSONArray granted = new JSONArray();
+            for (int i = 0; i < expanded.size(); i++) {
+                JSONObject one = expanded.getJSONObject(i);
+                if (grantGalleryReward(gallery, one, now)) {
+                    granted.add(one);
+                } else {
+                    granted.add(one);   // 非画册类（材料等）也要在响应里返回给客户端
+                }
+            }
+            collections.put(missionId, 1);
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[gallery] 套组奖励领取 {}：发放 {} 项（持有 {}/{}）",
+                    missionId, granted.size(), owned, require);
+            return withRewards(gallery, granted);
         }
-        collections.put(missionId, 1);
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[gallery] 套组奖励领取 {}：发放 {} 项（持有 {}/{}）",
-                missionId, granted.size(), owned, require);
-        return withRewards(gallery, granted);
     }
 }

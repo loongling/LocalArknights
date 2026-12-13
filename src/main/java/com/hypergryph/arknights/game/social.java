@@ -19,6 +19,18 @@ import java.util.List;
 @RequestMapping("/social")
 public class social {
 
+    /** 业务早退分支也要带 playerDataDelta（old6/03 举一反三）。 */
+    private static JSONObject withEmptyDelta(JSONObject out) {
+        if (out != null && !out.containsKey("playerDataDelta")) {
+            JSONObject delta = new JSONObject(true);
+            delta.put("modified", new JSONObject(true));
+            delta.put("deleted", new JSONObject(true));
+            out.put("playerDataDelta", delta);
+        }
+        return out;
+    }
+
+
     @PostMapping("/sendFriendRequest")
     public JSONObject sendFriendRequest(@RequestHeader(value = "secret", required = false) String secret,
                                         @RequestBody JSONObject jsonBody,
@@ -33,68 +45,78 @@ public class social {
             return (JSONObject) holder.remove("__error");
         }
         long myUid = account.getUid();
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            JSONObject freshHolder = new JSONObject();
+            Account freshAccount = auth(secret, response, freshHolder);
+            if (freshAccount == null) {
+                return (JSONObject) freshHolder.remove("__error");
+            }
+            account = freshAccount;
+            holder = freshHolder;
 
-        String friendId = jsonBody.getString("friendId");
-        Object battleOriginRaw = jsonBody.get("battleOrigin");
+            String friendId = jsonBody.getString("friendId");
+            Object battleOriginRaw = jsonBody.get("battleOrigin");
 
-        if (friendId == null || friendId.trim().isEmpty()) {
-            response.setStatus(400);
-            return createErrorResponse(222, "validation", "\"friendId\" is required");
-        }
-        if (battleOriginRaw instanceof String && ((String) battleOriginRaw).trim().isEmpty()) {
-            response.setStatus(400);
-            return createErrorResponse(222, "validation", "\"battleOrigin\" is not allowed to be empty");
-        }
+            if (friendId == null || friendId.trim().isEmpty()) {
+                response.setStatus(400);
+                return createErrorResponse(222, "validation", "\"friendId\" is required");
+            }
+            if (battleOriginRaw instanceof String && ((String) battleOriginRaw).trim().isEmpty()) {
+                response.setStatus(400);
+                return createErrorResponse(222, "validation", "\"battleOrigin\" is not allowed to be empty");
+            }
 
-        long targetUid;
-        try {
-            targetUid = Long.parseLong(friendId.trim());
-        } catch (NumberFormatException e) {
-            return sendFriendResult(3);
-        }
-        if (targetUid <= 0 || targetUid == myUid) {
-            return sendFriendResult(3);
-        }
-        if (userDao.queryAccountByUid(targetUid).isEmpty()) {
-            ArknightsApplication.LOGGER.info("[social] 好友申请目标 {} 不存在", targetUid);
-            return sendFriendResult(3);
-        }
+            long targetUid;
+            try {
+                targetUid = Long.parseLong(friendId.trim());
+            } catch (NumberFormatException e) {
+                return sendFriendResult(3);
+            }
+            if (targetUid <= 0 || targetUid == myUid) {
+                return sendFriendResult(3);
+            }
+            if (userDao.queryAccountByUid(targetUid).isEmpty()) {
+                ArknightsApplication.LOGGER.info("[social] 好友申请目标 {} 不存在", targetUid);
+                return sendFriendResult(3);
+            }
 
-        JSONObject myFriend = loadFriend(myUid);
-        int existing = relationOf(myFriend, targetUid);
-        if (existing == REL_FRIEND) {
-            return sendFriendResult(1);
-        }
-        if (existing == REL_SENT) {
-            return sendFriendResult(2);
-        }
+            JSONObject myFriend = loadFriend(myUid);
+            int existing = relationOf(myFriend, targetUid);
+            if (existing == REL_FRIEND) {
+                return sendFriendResult(1);
+            }
+            if (existing == REL_SENT) {
+                return sendFriendResult(2);
+            }
 
-        // 去重：已有同方向记录就不再追加
-        if (requestDirectionOf(myFriend, targetUid) != 0) {
-            appendRequest(myFriend, targetUid, 0);
-            userDao.setFriendData(myUid, myFriend);
-        } else if (!hasRequestFrom(myFriend, targetUid, 0)) {
-            appendRequest(myFriend, targetUid, 0);
-            userDao.setFriendData(myUid, myFriend);
+            // 去重：已有同方向记录就不再追加
+            if (requestDirectionOf(myFriend, targetUid) != 0) {
+                appendRequest(myFriend, targetUid, 0);
+                userDao.setFriendData(myUid, myFriend);
+            } else if (!hasRequestFrom(myFriend, targetUid, 0)) {
+                appendRequest(myFriend, targetUid, 0);
+                userDao.setFriendData(myUid, myFriend);
+            }
+
+            JSONObject targetFriend = loadFriend(targetUid);
+            if (!hasRequestFrom(targetFriend, myUid, 1)) {
+                appendRequest(targetFriend, myUid, 1);
+                userDao.setFriendData(targetUid, targetFriend);
+            }
+            // 接收方红点实时置位（原来要等对方重登才亮）
+            syncFriendRequestFlag(targetUid);
+
+            ArknightsApplication.LOGGER.info("[social] {} -> {} 好友申请已写入双方 request", myUid, targetUid);
+
+            JSONObject out = new JSONObject(true);
+            out.put("result", 0);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", new JSONObject(true));
+            playerDataDelta.put("deleted", new JSONObject(true));
+            out.put("playerDataDelta", playerDataDelta);
+            return out;
         }
-
-        JSONObject targetFriend = loadFriend(targetUid);
-        if (!hasRequestFrom(targetFriend, myUid, 1)) {
-            appendRequest(targetFriend, myUid, 1);
-            userDao.setFriendData(targetUid, targetFriend);
-        }
-        // 接收方红点实时置位（原来要等对方重登才亮）
-        syncFriendRequestFlag(targetUid);
-
-        ArknightsApplication.LOGGER.info("[social] {} -> {} 好友申请已写入双方 request", myUid, targetUid);
-
-        JSONObject out = new JSONObject(true);
-        out.put("result", 0);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", new JSONObject(true));
-        playerDataDelta.put("deleted", new JSONObject(true));
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
     }
 
     private static JSONObject sendFriendResult(int result) {
@@ -359,10 +381,9 @@ public class social {
             assist.add(null);
         }
 
-        JSONObject skin = new JSONObject(true);
-        skin.put("selected", "nc_rhodes_default");
-        skin.put("state", new JSONObject(true));
-        skin.put("tmpl", new JSONObject(true));
+        // 名片皮肤：与官服一致（tmpl 至少含默认模板，old5/07 复核时按抓包对齐）
+        JSONObject skin = com.hypergryph.arknights.core.card.NameCardBuilder
+                .buildNameCardSkin(null);
 
         JSONObject medalBoard = new JSONObject(true);
         medalBoard.put("type", "EMPTY");
@@ -602,121 +623,132 @@ public class social {
             return (JSONObject) holder.remove("__error");
         }
         JSONObject userData = holder.getJSONObject("user");
-
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        JSONArray incoming = jsonBody.getJSONArray("assistCharList");
-        if (incoming == null) {
-            response.setStatus(400);
-            return createErrorResponse(222, "validation", "assistCharList is required");
-        }
-
-        JSONObject troop = userData.getJSONObject("troop");
-        JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
-
-        JSONArray stored = new JSONArray();
-        for (int i = 0; i < incoming.size(); i++) {
-            Object raw = incoming.get(i);
-            if (raw == null) {
-                stored.add(null);
-                continue;
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            JSONObject freshHolder = new JSONObject();
+            Account freshAccount = auth(secret, response, freshHolder);
+            if (freshAccount == null) {
+                return (JSONObject) freshHolder.remove("__error");
             }
-            JSONObject entry;
-            if (raw instanceof JSONObject) {
-                entry = (JSONObject) raw;
-            } else if (raw instanceof java.util.Map) {
-                entry = (JSONObject) JSON.toJSON(raw);
-            } else {
+            account = freshAccount;
+            holder = freshHolder;
+            userData = freshHolder.getJSONObject("user");
+
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            JSONArray incoming = jsonBody.getJSONArray("assistCharList");
+            if (incoming == null) {
                 response.setStatus(400);
-                return createErrorResponse(222, "validation",
-                        "assistCharList[" + i + "] must be object or null");
+                return createErrorResponse(222, "validation", "assistCharList is required");
             }
-            int charInstId = entry.getIntValue("charInstId");
-            if (charInstId <= 0) {
-                response.setStatus(400);
-                return createErrorResponse(222, "validation",
-                        "assistCharList[" + i + "].charInstId is invalid");
-            }
-            if (chars == null || chars.getJSONObject(String.valueOf(charInstId)) == null) {
-                response.setStatus(400);
-                ArknightsApplication.LOGGER.warn("[social] 未拥有干员 instId={}，拒绝设置助战", charInstId);
-                return createErrorResponse(5847, "invalid parameter",
-                        "charRotation assistCharList char not owned: " + charInstId);
-            }
-            JSONObject owned = chars.getJSONObject(String.valueOf(charInstId));
-            JSONObject clean = new JSONObject(true);
-            clean.put("charInstId", charInstId);
-            // 模板干员的 defaultSkillIndex 在 patch 里（基节点是 -1）
-            int skillIndex = com.hypergryph.arknights.core.work.processArray.getDefaultSkillIndex(owned);
-            clean.put("skillIndex", Math.max(0, skillIndex));   // 模板干员会返回 -1，兜底成 0
-            String currentEquip = owned.getString("currentEquip");
-            clean.put("currentEquip", (currentEquip == null || currentEquip.isEmpty()) ? null : currentEquip);
-            stored.add(clean);
-        }
 
-        JSONObject social = userData.getJSONObject("social");
-        if (social == null) {
-            social = new JSONObject(true);
-            userData.put("social", social);
-        }
-        social.put("assistCharList", stored);
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SetAssistCharList", 1);
-        userDao.setUserData(account.getUid(), userData);
+            JSONObject troop = userData.getJSONObject("troop");
+            JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
 
-        // 同步到 account.assistCharList 列（按职业分组），quest/getAssistList
-        // 给好友/路人展示助战时读的就是这一列；以前没人写，所以助战永远是空的。
-        try {
-            JSONObject byProfession = new JSONObject(true);
-            for (int i = 0; i < stored.size(); i++) {
-                JSONObject slot = stored.getJSONObject(i);
-                if (slot == null) {
+            JSONArray stored = new JSONArray();
+            for (int i = 0; i < incoming.size(); i++) {
+                Object raw = incoming.get(i);
+                if (raw == null) {
+                    stored.add(null);
                     continue;
                 }
-                int instId = slot.getIntValue("charInstId");
-                JSONObject owned = chars == null ? null : chars.getJSONObject(String.valueOf(instId));
-                if (owned == null) {
-                    continue;
+                JSONObject entry;
+                if (raw instanceof JSONObject) {
+                    entry = (JSONObject) raw;
+                } else if (raw instanceof java.util.Map) {
+                    entry = (JSONObject) JSON.toJSON(raw);
+                } else {
+                    response.setStatus(400);
+                    return createErrorResponse(222, "validation",
+                            "assistCharList[" + i + "] must be object or null");
                 }
-                String charId = owned.getString("charId");
-                JSONObject charCfg = ArknightsApplication.characterJson.getJSONObject(charId);
-                String profession = charCfg == null ? null : charCfg.getString("profession");
-                if (profession == null) {
-                    continue;
+                int charInstId = entry.getIntValue("charInstId");
+                if (charInstId <= 0) {
+                    response.setStatus(400);
+                    return createErrorResponse(222, "validation",
+                            "assistCharList[" + i + "].charInstId is invalid");
                 }
-                JSONArray bucket = byProfession.getJSONArray(profession);
-                if (bucket == null) {
-                    bucket = new JSONArray();
-                    byProfession.put(profession, bucket);
+                if (chars == null || chars.getJSONObject(String.valueOf(charInstId)) == null) {
+                    response.setStatus(400);
+                    ArknightsApplication.LOGGER.warn("[social] 未拥有干员 instId={}，拒绝设置助战", charInstId);
+                    return createErrorResponse(5847, "invalid parameter",
+                            "charRotation assistCharList char not owned: " + charInstId);
                 }
-                JSONObject one = new JSONObject(true);
-                one.put("charId", charId);
-                one.put("charInstId", String.valueOf(instId));
-                one.put("skillIndex", Math.max(0, slot.getIntValue("skillIndex")));
-                one.put("currentEquip", slot.getString("currentEquip"));
-                bucket.add(one);
+                JSONObject owned = chars.getJSONObject(String.valueOf(charInstId));
+                JSONObject clean = new JSONObject(true);
+                clean.put("charInstId", charInstId);
+                // 模板干员的 defaultSkillIndex 在 patch 里（基节点是 -1）
+                int skillIndex = com.hypergryph.arknights.core.work.processArray.getDefaultSkillIndex(owned);
+                clean.put("skillIndex", Math.max(0, skillIndex));   // 模板干员会返回 -1，兜底成 0
+                String currentEquip = owned.getString("currentEquip");
+                clean.put("currentEquip", (currentEquip == null || currentEquip.isEmpty()) ? null : currentEquip);
+                stored.add(clean);
             }
-            userDao.setAssistCharListData(account.getUid(), byProfession);
-            ArknightsApplication.LOGGER.info("[social] account.assistCharList 已同步: {}", byProfession);
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[social] 同步 account.assistCharList 失败: {}", e.toString());
+
+            JSONObject social = userData.getJSONObject("social");
+            if (social == null) {
+                social = new JSONObject(true);
+                userData.put("social", social);
+            }
+            social.put("assistCharList", stored);
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SetAssistCharList", 1);
+            userDao.setUserData(account.getUid(), userData);
+
+            // 同步到 account.assistCharList 列（按职业分组），quest/getAssistList
+            // 给好友/路人展示助战时读的就是这一列；以前没人写，所以助战永远是空的。
+            try {
+                JSONObject byProfession = new JSONObject(true);
+                for (int i = 0; i < stored.size(); i++) {
+                    JSONObject slot = stored.getJSONObject(i);
+                    if (slot == null) {
+                        continue;
+                    }
+                    int instId = slot.getIntValue("charInstId");
+                    JSONObject owned = chars == null ? null : chars.getJSONObject(String.valueOf(instId));
+                    if (owned == null) {
+                        continue;
+                    }
+                    String charId = owned.getString("charId");
+                    JSONObject charCfg = ArknightsApplication.characterJson.getJSONObject(charId);
+                    String profession = charCfg == null ? null : charCfg.getString("profession");
+                    if (profession == null) {
+                        continue;
+                    }
+                    JSONArray bucket = byProfession.getJSONArray(profession);
+                    if (bucket == null) {
+                        bucket = new JSONArray();
+                        byProfession.put(profession, bucket);
+                    }
+                    JSONObject one = new JSONObject(true);
+                    one.put("charId", charId);
+                    one.put("charInstId", String.valueOf(instId));
+                    one.put("skillIndex", Math.max(0, slot.getIntValue("skillIndex")));
+                    one.put("currentEquip", slot.getString("currentEquip"));
+                    bucket.add(one);
+                }
+                userDao.setAssistCharListData(account.getUid(), byProfession);
+                ArknightsApplication.LOGGER.info("[social] account.assistCharList 已同步: {}", byProfession);
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[social] 同步 account.assistCharList 失败: {}", e.toString());
+            }
+
+            ArknightsApplication.LOGGER.info("[social] assistCharList -> {}", stored);
+
+            JSONObject socialDelta = new JSONObject(true);
+            socialDelta.put("assistCharList", stored);
+            JSONObject modified = new JSONObject(true);
+            modified.put("social", socialDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-
-        ArknightsApplication.LOGGER.info("[social] assistCharList -> {}", stored);
-
-        JSONObject socialDelta = new JSONObject(true);
-        socialDelta.put("assistCharList", stored);
-        JSONObject modified = new JSONObject(true);
-        modified.put("social", socialDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     public static int repairAssistColumn(JSONObject userData, long uid) {
@@ -793,34 +825,45 @@ public class social {
         }
         long myUid = account.getUid();
         JSONObject userData = holder.getJSONObject("user");
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            JSONObject freshHolder = new JSONObject();
+            Account freshAccount = auth(secret, response, freshHolder);
+            if (freshAccount == null) {
+                return (JSONObject) freshHolder.remove("__error");
+            }
+            account = freshAccount;
+            holder = freshHolder;
+            userData = freshHolder.getJSONObject("user");
 
-        int action = jsonBody.getIntValue("action");
-        long targetUid = parseUid(jsonBody.getString("friendId"));
-        if (targetUid <= 0 || targetUid == myUid) {
-            return processFriendResult(1, loadFriend(myUid), userData, myUid, false);
+            int action = jsonBody.getIntValue("action");
+            long targetUid = parseUid(jsonBody.getString("friendId"));
+            if (targetUid <= 0 || targetUid == myUid) {
+                return processFriendResult(1, loadFriend(myUid), userData, myUid, false);
+            }
+
+            JSONObject myFriend = loadFriend(myUid);
+            if (requestDirectionOf(myFriend, targetUid) < 0) {
+                ArknightsApplication.LOGGER.info("[social] {} 没有来自 {} 的待处理申请", myUid, targetUid);
+                return processFriendResult(1, myFriend, userData, myUid, false);
+            }
+
+            JSONObject targetFriend = loadFriend(targetUid);
+            removeRequest(myFriend, targetUid);
+            removeRequest(targetFriend, myUid);
+
+            if (action == 1) {
+                addFriend(myFriend, targetUid);
+                addFriend(targetFriend, myUid);
+                ArknightsApplication.LOGGER.info("[social] {} 同意 {} 的好友申请", myUid, targetUid);
+            } else {
+                ArknightsApplication.LOGGER.info("[social] {} 拒绝 {} 的好友申请", myUid, targetUid);
+            }
+
+            userDao.setFriendData(myUid, myFriend);
+            userDao.setFriendData(targetUid, targetFriend);
+            return processFriendResult(0, myFriend, userData, myUid, true);
         }
-
-        JSONObject myFriend = loadFriend(myUid);
-        if (requestDirectionOf(myFriend, targetUid) < 0) {
-            ArknightsApplication.LOGGER.info("[social] {} 没有来自 {} 的待处理申请", myUid, targetUid);
-            return processFriendResult(1, myFriend, userData, myUid, false);
-        }
-
-        JSONObject targetFriend = loadFriend(targetUid);
-        removeRequest(myFriend, targetUid);
-        removeRequest(targetFriend, myUid);
-
-        if (action == 1) {
-            addFriend(myFriend, targetUid);
-            addFriend(targetFriend, myUid);
-            ArknightsApplication.LOGGER.info("[social] {} 同意 {} 的好友申请", myUid, targetUid);
-        } else {
-            ArknightsApplication.LOGGER.info("[social] {} 拒绝 {} 的好友申请", myUid, targetUid);
-        }
-
-        userDao.setFriendData(myUid, myFriend);
-        userDao.setFriendData(targetUid, targetFriend);
-        return processFriendResult(0, myFriend, userData, myUid, true);
     }
 
     private JSONObject processFriendResult(int result, JSONObject myFriend, JSONObject userData,
@@ -867,22 +910,32 @@ public class social {
             return (JSONObject) holder.remove("__error");
         }
         long myUid = account.getUid();
-        long targetUid = parseUid(jsonBody.getString("friendId"));
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            JSONObject freshHolder = new JSONObject();
+            Account freshAccount = auth(secret, response, freshHolder);
+            if (freshAccount == null) {
+                return (JSONObject) freshHolder.remove("__error");
+            }
+            account = freshAccount;
+            holder = freshHolder;
+            long targetUid = parseUid(jsonBody.getString("friendId"));
 
-        JSONObject myFriend = loadFriend(myUid);
-        if (targetUid <= 0 || !removeFriend(myFriend, targetUid)) {
-            return simpleResult(1);
+            JSONObject myFriend = loadFriend(myUid);
+            if (targetUid <= 0 || !removeFriend(myFriend, targetUid)) {
+                return simpleResult(1);
+            }
+            userDao.setFriendData(myUid, myFriend);
+
+            if (targetUid != myUid) {
+                JSONObject targetFriend = loadFriend(targetUid);
+                removeFriend(targetFriend, myUid);
+                userDao.setFriendData(targetUid, targetFriend);
+            }
+
+            ArknightsApplication.LOGGER.info("[social] {} 删除了好友 {}", myUid, targetUid);
+            return simpleResult(0);
         }
-        userDao.setFriendData(myUid, myFriend);
-
-        if (targetUid != myUid) {
-            JSONObject targetFriend = loadFriend(targetUid);
-            removeFriend(targetFriend, myUid);
-            userDao.setFriendData(targetUid, targetFriend);
-        }
-
-        ArknightsApplication.LOGGER.info("[social] {} 删除了好友 {}", myUid, targetUid);
-        return simpleResult(0);
     }
 
     @PostMapping("/getFriendAndRequestSendList")
@@ -1036,45 +1089,56 @@ public class social {
         }
         long myUid = account.getUid();
         JSONObject userData = holder.getJSONObject("user");
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            JSONObject freshHolder = new JSONObject();
+            Account freshAccount = auth(secret, response, freshHolder);
+            if (freshAccount == null) {
+                return (JSONObject) freshHolder.remove("__error");
+            }
+            account = freshAccount;
+            holder = freshHolder;
+            userData = freshHolder.getJSONObject("user");
 
-        JSONArray idList = jsonBody.getJSONArray("idList");
-        JSONArray newIdList = new JSONArray();
-        if (idList != null) {
-            for (int i = 0; i < idList.size(); i++) {
-                long uid = parseUid(String.valueOf(idList.get(i)));
-                if (uid > 0) {
-                    newIdList.add(String.valueOf(uid));
+            JSONArray idList = jsonBody.getJSONArray("idList");
+            JSONArray newIdList = new JSONArray();
+            if (idList != null) {
+                for (int i = 0; i < idList.size(); i++) {
+                    long uid = parseUid(String.valueOf(idList.get(i)));
+                    if (uid > 0) {
+                        newIdList.add(String.valueOf(uid));
+                    }
                 }
             }
-        }
 
-        JSONObject friend = loadFriend(myUid);
-        friend.put("star", newIdList);
-        userDao.setFriendData(myUid, friend);
+            JSONObject friend = loadFriend(myUid);
+            friend.put("star", newIdList);
+            userDao.setFriendData(myUid, friend);
 
-        JSONObject modified = new JSONObject(true);
-        if (newIdList.isEmpty()) {
-            JSONObject social = userData.getJSONObject("social");
-            if (social == null) {
-                social = new JSONObject(true);
-                userData.put("social", social);
+            JSONObject modified = new JSONObject(true);
+            if (newIdList.isEmpty()) {
+                JSONObject social = userData.getJSONObject("social");
+                if (social == null) {
+                    social = new JSONObject(true);
+                    userData.put("social", social);
+                }
+                social.put("starFriendFlag", 1);
+                userDao.setUserData(myUid, userData);
+
+                JSONObject socialDelta = new JSONObject(true);
+                socialDelta.put("starFriendFlag", 1);
+                modified.put("social", socialDelta);
             }
-            social.put("starFriendFlag", 1);
-            userDao.setUserData(myUid, userData);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
 
-            JSONObject socialDelta = new JSONObject(true);
-            socialDelta.put("starFriendFlag", 1);
-            modified.put("social", socialDelta);
+            JSONObject out = new JSONObject(true);
+            out.put("result", 0);
+            out.put("newIdList", newIdList);
+            out.put("playerDataDelta", playerDataDelta);
+            return out;
         }
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject out = new JSONObject(true);
-        out.put("result", 0);
-        out.put("newIdList", newIdList);
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
     }
 
     @PostMapping("/setFriendAlias")
@@ -1091,25 +1155,35 @@ public class social {
             return (JSONObject) holder.remove("__error");
         }
         long myUid = account.getUid();
-        long targetUid = parseUid(jsonBody.getString("friendId"));
-        String alias = jsonBody.getString("alias");
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            JSONObject freshHolder = new JSONObject();
+            Account freshAccount = auth(secret, response, freshHolder);
+            if (freshAccount == null) {
+                return (JSONObject) freshHolder.remove("__error");
+            }
+            account = freshAccount;
+            holder = freshHolder;
+            long targetUid = parseUid(jsonBody.getString("friendId"));
+            String alias = jsonBody.getString("alias");
 
-        JSONObject friend = loadFriend(myUid);
-        if (targetUid <= 0 || !isFriend(friend, targetUid)) {
-            return simpleResult(6);
+            JSONObject friend = loadFriend(myUid);
+            if (targetUid <= 0 || !isFriend(friend, targetUid)) {
+                return simpleResult(6);
+            }
+            JSONObject aliases = friend.getJSONObject("alias");
+            if (aliases == null) {
+                aliases = new JSONObject(true);
+                friend.put("alias", aliases);
+            }
+            if (alias == null || alias.isEmpty()) {
+                aliases.remove(String.valueOf(targetUid));
+            } else {
+                aliases.put(String.valueOf(targetUid), alias);
+            }
+            userDao.setFriendData(myUid, friend);
+            return simpleResult(0);
         }
-        JSONObject aliases = friend.getJSONObject("alias");
-        if (aliases == null) {
-            aliases = new JSONObject(true);
-            friend.put("alias", aliases);
-        }
-        if (alias == null || alias.isEmpty()) {
-            aliases.remove(String.valueOf(targetUid));
-        } else {
-            aliases.put(String.valueOf(targetUid), alias);
-        }
-        userDao.setFriendData(myUid, friend);
-        return simpleResult(0);
     }
 
 
@@ -1266,6 +1340,18 @@ public class social {
             return holder;
         }
 
+        // old6/02 一.4：写接口统一账号级锁 + 锁内重读，防并发把 canReceive 领取两次
+        synchronized (ArknightsApplication.userLock(account.getUid())) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh != null && fresh.size() == 1) {
+                account = fresh.get(0);
+            }
+            return doReceiveSocialPointLocked(account);
+        }
+    }
+
+    /** 锁内实现：调用方已持有 userLock(uid)，account 为锁内重读的最新存档 */
+    private JSONObject doReceiveSocialPointLocked(Account account) {
         JSONObject userData = JSONObject.parseObject(account.getUser());
         JSONObject socialNode = userData.getJSONObject("social");
         if (socialNode == null) {
@@ -1290,9 +1376,29 @@ public class social {
             return out;
         }
 
-        int gain = yesterday.getIntValue("first") == 1
-                ? 16
-                : Math.min(16, yesterday.getIntValue("assistAmount") + yesterday.getIntValue("comfortAmount"));
+        // old6/02 一.4：官服口径 = 昨日宿舍氛围 + 助战被使用信用（yesterdayReward.assistAmount +
+        // comfortAmount），不是写死 16 份。抓包实证据（parsed/007_11、parsed_1723/012_04、
+        // parsed_rlv2_1103/009_13）：reward.count 分别是 16 / 16 / 40，即真实累加值，不是常量。
+        int assistAmount = Math.max(0, yesterday.getIntValue("assistAmount"));
+        int comfortAmount = Math.max(0, yesterday.getIntValue("comfortAmount"));
+        int gain = assistAmount + comfortAmount;
+        if (gain <= 0) {
+            // 首日 / 无宿舍无助战的兜底：官服新号首日实测 16，此处给 20 保底（文档口径），
+            // 单次发放上限 creditLimit（gamedata_const.creditLimit = 300）
+            gain = 20;
+        }
+        int creditLimit = 300;
+        try {
+            String gcRaw = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                    System.getProperty("user.dir") + "/data/excel/gamedata_const.json")),
+                    java.nio.charset.StandardCharsets.UTF_8);
+            JSONObject gc = JSONObject.parseObject(gcRaw);
+            if (gc != null && gc.getIntValue("creditLimit") > 0) {
+                creditLimit = gc.getIntValue("creditLimit");
+            }
+        } catch (Exception ignored) {
+        }
+        gain = Math.min(creditLimit, gain);
         yesterday.put("canReceive", 0);
         yesterday.put("first", 0);
         yesterday.put("assistAmount", 0);
@@ -1316,9 +1422,13 @@ public class social {
 
         JSONObject statusDelta = new JSONObject(true);
         statusDelta.put("socialPoint", socialPoint);
+        // 官服抓包（parsed/007_11、parsed_1723/012_04）只回 {canReceive:0}；
+        // 文档要求把重置后的四个字段完整回传，客户端对多余字段无副作用，这里按文档补齐。
         JSONObject yesterdayDelta = new JSONObject(true);
         yesterdayDelta.put("canReceive", 0);
         yesterdayDelta.put("first", 0);
+        yesterdayDelta.put("assistAmount", 0);
+        yesterdayDelta.put("comfortAmount", 0);
 
         JSONObject modified = new JSONObject(true);
         modified.put("status", statusDelta);
@@ -1369,13 +1479,13 @@ public class social {
         if (targetUid <= 0) {
             out.put("result", 1);
             out.put("error", "uid 不能为空");
-            return out;
+            return withEmptyDelta(out);
         }
         List<Account> mine = userDao.queryAccountBySecret(secret);
         if (mine.isEmpty()) {
             out.put("result", 2);
             out.put("error", "无法查询到此账户");
-            return out;
+            return withEmptyDelta(out);
         }
         long myUid = mine.get(0).getUid();
         JSONObject profile = com.hypergryph.arknights.core.card.NameCardBuilder
@@ -1383,7 +1493,7 @@ public class social {
         if (profile == null) {
             out.put("result", 1);
             out.put("error", "目标玩家不存在: " + targetUid);
-            return out;
+            return withEmptyDelta(out);
         }
         JSONObject friend = loadFriend(myUid);
         out.put("player", profile);
@@ -1412,45 +1522,54 @@ public class social {
         if (mine.isEmpty()) {
             out.put("result", 2);
             out.put("error", "无法查询到此账户");
+            return withEmptyDelta(out);
+        }
+        synchronized (ArknightsApplication.userLock(mine.get(0).getUid())) {
+            // old6/01 B8/B12：账号锁 + 锁内重读
+            mine = userDao.queryAccountBySecret(secret);
+            if (mine.isEmpty()) {
+                out.put("result", 2);
+                out.put("error", "无法查询到此账户");
+                return withEmptyDelta(out);
+            }
+            Account acc = mine.get(0);
+            JSONObject userData = JSONObject.parseObject(acc.getUser());
+            JSONObject social = userData.getJSONObject("social");
+            if (social == null) {
+                social = new JSONObject(true);
+                userData.put("social", social);
+            }
+            JSONObject board = social.getJSONObject("medalBoard");
+            if (board == null) {
+                board = new JSONObject(true);
+                social.put("medalBoard", board);
+            }
+            if (type == null) {
+                type = "EMPTY";
+            }
+            board.put("type", type);
+            if ("CUSTOM".equals(type)) {
+                board.put("custom", jsonBody.get("custom"));
+                board.put("template", null);
+            } else if ("TEMPLATE".equals(type)) {
+                board.put("template", jsonBody.get("template"));
+                board.put("custom", null);
+            } else {
+                board.put("custom", null);
+                board.put("template", null);
+            }
+            userDao.setUserData(acc.getUid(), userData);
+            out.put("result", 0);
+            JSONObject modified = new JSONObject(true);
+            JSONObject socialDelta = new JSONObject(true);
+            socialDelta.put("medalBoard", board);
+            modified.put("social", socialDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            out.put("playerDataDelta", playerDataDelta);
             return out;
         }
-        Account acc = mine.get(0);
-        JSONObject userData = JSONObject.parseObject(acc.getUser());
-        JSONObject social = userData.getJSONObject("social");
-        if (social == null) {
-            social = new JSONObject(true);
-            userData.put("social", social);
-        }
-        JSONObject board = social.getJSONObject("medalBoard");
-        if (board == null) {
-            board = new JSONObject(true);
-            social.put("medalBoard", board);
-        }
-        if (type == null) {
-            type = "EMPTY";
-        }
-        board.put("type", type);
-        if ("CUSTOM".equals(type)) {
-            board.put("custom", jsonBody.get("custom"));
-            board.put("template", null);
-        } else if ("TEMPLATE".equals(type)) {
-            board.put("template", jsonBody.get("template"));
-            board.put("custom", null);
-        } else {
-            board.put("custom", null);
-            board.put("template", null);
-        }
-        userDao.setUserData(acc.getUid(), userData);
-        out.put("result", 0);
-        JSONObject modified = new JSONObject(true);
-        JSONObject socialDelta = new JSONObject(true);
-        socialDelta.put("medalBoard", board);
-        modified.put("social", socialDelta);
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
     }
 
 }

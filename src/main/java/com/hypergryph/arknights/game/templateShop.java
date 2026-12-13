@@ -53,6 +53,91 @@ public class templateShop {
         return SHOP_TABLE;
     }
 
+    /** 商店列表：优先 data/shop/templateShop.json，未收录的活动商店按 activity_table 动态合成空商店 */
+    private static JSONObject findShopTable(String shopId) {
+        if (shopId == null) {
+            return null;
+        }
+        JSONObject shop = shopTable().getJSONObject(shopId);
+        if (shop != null) {
+            return shop;
+        }
+        return synthesizeFallbackShop(shopId);
+    }
+
+    private static final java.util.concurrent.ConcurrentHashMap<String, JSONObject> FALLBACK_SHOPS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /**
+     * old6/02 二.2：{@code templateShop.json} 未收录的活动商店（如 2026-12-16 开启的复刻
+     * {@code shop_act47sre}）按 {@code activity_table.basicInfo[actId].templateShopId} 动态合成
+     * 合法空商店结构（{@code shopGroup:{}}），避免客户端点进复刻活动商店报错。
+     *
+     * <p>字段形状照 {@code templateShop.json} 里同类 SHOP_RARITY_GROUP 商店：
+     * shopId / shopName / type / price / iconColorCodes / buttonColorCodes /
+     * startTime / endTime / allPriceDict / shopGroup。代币取 {@code activityItems[actId][0]}。
+     */
+    static JSONObject synthesizeFallbackShop(String shopId) {
+        if (shopId == null || !shopId.startsWith("shop_")) {
+            return null;
+        }
+        JSONObject cached = FALLBACK_SHOPS.get(shopId);
+        if (cached != null) {
+            return cached;
+        }
+        JSONObject table = activity.activityTable();
+        JSONObject basic = table == null ? null : table.getJSONObject("basicInfo");
+        if (basic == null) {
+            return null;
+        }
+        String actId = null;
+        JSONObject info = null;
+        for (String key : basic.keySet()) {
+            JSONObject one = basic.getJSONObject(key);
+            if (one != null && shopId.equals(one.getString("templateShopId"))) {
+                actId = key;
+                info = one;
+                break;
+            }
+        }
+        if (info == null) {
+            // 有些活动的 templateShopId 缺字段：退回「shop_<actId>」命名约定
+            actId = shopId.substring("shop_".length());
+            info = basic.getJSONObject(actId);
+        }
+        if (info == null) {
+            return null;
+        }
+        JSONObject shop = new JSONObject(true);
+        shop.put("shopId", shopId);
+        shop.put("shopName", info.getString("name"));
+        shop.put("type", "SHOP_RARITY_GROUP");
+        JSONObject price = new JSONObject(true);
+        JSONArray tokens = table.getJSONObject("activityItems") == null ? null
+                : table.getJSONObject("activityItems").getJSONArray(actId);
+        String tokenId = tokens == null || tokens.isEmpty() ? null : tokens.getString(0);
+        price.put("id", tokenId);
+        price.put("count", 1);
+        price.put("type", "ACTIVITY_ITEM");
+        shop.put("price", price);
+        shop.put("iconColorCodes", "beba5b");
+        shop.put("buttonColorCodes", "beba5b");
+        long start = info.getLongValue("startTime");
+        long end = info.getLongValue("endTime");
+        shop.put("startTime", start);
+        shop.put("endTime", end);
+        JSONArray allPriceDict = new JSONArray();
+        JSONObject one = new JSONObject(true);
+        one.put("startTime", start);
+        one.put("maxPrice", 0);
+        allPriceDict.add(one);
+        shop.put("allPriceDict", allPriceDict);
+        shop.put("shopGroup", new JSONObject(true));
+        FALLBACK_SHOPS.put(shopId, shop);
+        LOGGER.info("[templateShop] templateShop.json 未收录 {}，按 activity_table 合成空商店", shopId);
+        return shop;
+    }
+
     /** 商店商品列表：{shopId} → {data, nextSyncTime, playerDataDelta} */
     @PostMapping(value = {"/getGoodList"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject getGoodList(@RequestHeader(value = "secret", required = false) String secret,
@@ -64,7 +149,7 @@ public class templateShop {
         if (!checkAccount(secret)) {
             return createError(secret, response);
         }
-        JSONObject shop = shopId == null ? null : shopTable().getJSONObject(shopId);
+        JSONObject shop = findShopTable(shopId);
         if (shop == null) {
             return error("没有这个商店: " + shopId);
         }
@@ -89,12 +174,23 @@ public class templateShop {
         String clientIp = ArknightsApplication.getIpAddr(request);
         String shopId = requestBody == null ? null : requestBody.getString("shopId");
         String goodId = requestBody == null ? null : requestBody.getString("goodId");
-        int wantCount = requestBody == null ? 1 : Math.max(1, requestBody.getIntValue("count"));
+        // rawCount <= 0 是非法数量：原先 Math.max(1, count) 把负数/0 悄悄改成 1，
+        // 客户端因此可以拿负数试探经济校验（old5/06 第 5 条要求显式拦截）
+        int rawCount = requestBody == null ? 1 : requestBody.getIntValue("count");
+        if (rawCount <= 0) {
+            LOGGER.info("[templateShop] 拒绝非法购买数量 count=" + rawCount + " shopId=" + shopId
+                    + " goodId=" + goodId);
+            return error("非法购买数量: " + rawCount + "（count 必须 >= 1）");
+        }
+        int wantCount = rawCount;
         LOGGER.info("[" + clientIp + "] /templateShop/buyGood shopId=" + shopId + " goodId=" + goodId + " count=" + wantCount);
 
         if (!checkAccount(secret)) {
             return createError(secret, response);
         }
+        // old6/02 二.2：写接口统一账号级锁 + 锁内重读存档（accounts 查询在锁内）
+        long lockUid = userDao.queryUidBySecret(secret);
+        synchronized (ArknightsApplication.userLock(lockUid > 0 ? Long.valueOf(lockUid) : null)) {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts == null || accounts.size() != 1) {
             return error("无法查询到此账户");
@@ -102,7 +198,7 @@ public class templateShop {
         Account account = accounts.get(0);
         JSONObject user = com.alibaba.fastjson.JSON.parseObject(account.getUser());
 
-        JSONObject shop = shopId == null ? null : shopTable().getJSONObject(shopId);
+        JSONObject shop = findShopTable(shopId);
         if (shop == null) {
             return error("没有这个商店: " + shopId);
         }
@@ -167,7 +263,11 @@ public class templateShop {
         // ── 发物品 ──
         JSONObject snap = snapshot(user);
         JSONArray itemList = new JSONArray();
-        int grantCount = item.getIntValue("count") * wantCount;
+        long grantCountL = (long) item.getIntValue("count") * wantCount;
+        if (grantCountL > Integer.MAX_VALUE) {
+            return error("发放数量溢出: " + item.getString("id") + " x" + grantCountL);
+        }
+        int grantCount = (int) grantCountL;
         String itemType = item.getString("type");
         String itemId = item.getString("id");
         if ("CHAR_SKIN".equals(itemType)) {
@@ -219,6 +319,7 @@ public class templateShop {
         LOGGER.info("[templateShop] 购买 " + goodId + " x" + wantCount + " 花费 " + totalCost
                 + " " + currencyId + "，余额 " + tshopNode.getIntValue("coin"));
         return result;
+        } // synchronized (ArknightsApplication.userLock(uid)) old6/02
     }
 
     // ───────────────────────── 辅助 ─────────────────────────

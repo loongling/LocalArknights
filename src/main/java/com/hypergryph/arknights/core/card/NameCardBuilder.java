@@ -16,8 +16,41 @@ public final class NameCardBuilder {
     private NameCardBuilder() {
     }
 
-    public static JSONObject buildFriendDetail(long uid, boolean withRecentVisited) {
-        String json = userDao.queryUserJsonByUid(uid);
+    /**
+     * 好友名片里的「名片皮肤」节点。
+     *
+     * <p>官服实测（work/captures/bili_cap/parsed/007_27__social_getFriendList.json）：
+     * <pre>
+     * "skin": {"selected": "nc_rhodes_default", "state": {}, "tmpl": {"nc_rhodes_default": 0}}
+     * </pre>
+     * 即 {@code tmpl} 是「已拥有模板 → 时间戳」，默认模板值为 0，不能是空对象。
+     *
+     * @param nameCardStyle 存档里的 {@code user.nameCardStyle}（可为 null）
+     */
+    public static JSONObject buildNameCardSkin(JSONObject nameCardStyle) {
+        JSONObject skin = new JSONObject(true);
+        JSONObject cardSkin = nameCardStyle == null ? null : nameCardStyle.getJSONObject("skin");
+        String selected = cardSkin == null ? null : cardSkin.getString("selected");
+        if (selected == null || selected.isEmpty()) {
+            selected = "nc_rhodes_default";
+        }
+        JSONObject state = cardSkin == null ? null : cardSkin.getJSONObject("state");
+        JSONObject tmpl = cardSkin == null ? null : cardSkin.getJSONObject("tmpl");
+
+        JSONObject outTmpl = new JSONObject(true);
+        if (tmpl != null) {
+            outTmpl.putAll(tmpl);
+        }
+        if (!outTmpl.containsKey(selected)) {
+            outTmpl.put(selected, 0);       // 默认/已选模板必须在 tmpl 里
+        }
+        skin.put("selected", selected);
+        skin.put("state", state == null ? new JSONObject(true) : state);
+        skin.put("tmpl", outTmpl);
+        return skin;
+    }
+
+    public static JSONObject buildFriendDetail(long uid, boolean withRecentVisited) {        String json = userDao.queryUserJsonByUid(uid);
         if (json == null) {
             return null;
         }
@@ -41,18 +74,8 @@ public final class NameCardBuilder {
         JSONObject building = target.getJSONObject("building");
         JSONObject nameCardStyle = target.getJSONObject("nameCardStyle");
 
-        // 名片皮肤：官方响应里 state/tmpl 是空的，只取 selected
-        JSONObject skin = new JSONObject(true);
-        String selectedSkin = "nc_rhodes_default";
-        if (nameCardStyle != null) {
-            JSONObject cardSkin = nameCardStyle.getJSONObject("skin");
-            if (cardSkin != null && cardSkin.getString("selected") != null) {
-                selectedSkin = cardSkin.getString("selected");
-            }
-        }
-        skin.put("selected", selectedSkin);
-        skin.put("state", new JSONObject(true));
-        skin.put("tmpl", new JSONObject(true));
+        // 名片皮肤：官方 tmpl 里带「已拥有模板 → 时间戳」，默认模板是 {"nc_rhodes_default": 0}
+        JSONObject skin = buildNameCardSkin(nameCardStyle);
 
         JSONObject medalBoard = buildFriendMedalBoard(
                 social == null ? null : social.getJSONObject("medalBoard"));
@@ -334,23 +357,15 @@ public final class NameCardBuilder {
         Object template = playerMedalBoard.get("template");
 
         if ("CUSTOM".equals(type)) {
-            JSONObject customObj = new JSONObject(true);
-            JSONArray layout = new JSONArray();
-            if (custom instanceof JSONArray) {
-                layout = (JSONArray) custom;
-            } else if (custom instanceof JSONObject) {
-                JSONArray inner = ((JSONObject) custom).getJSONArray("layout");
-                layout = inner == null ? new JSONArray() : inner;
-            } else if (custom instanceof String && !((String) custom).trim().isEmpty()) {
-                // 字符串索引：按字符拆成位置数组，索引字符本身作为槽位内容
-                String idx = ((String) custom).trim();
-                for (int i = 0; i < idx.length(); i++) {
-                    layout.add(String.valueOf(idx.charAt(i)));
-                }
-            }
-            customObj.put("layout", layout);
-            out.put("custom", customObj);
+            // 官服存档实测（bili_cap/*/account_syncData.json）：
+            //   "medalBoard": {"type":"CUSTOM","custom":"1","template":null,"templateMedalList":null}
+            // custom 就是字符串索引，**原样透传**即可；原来把它拆成 {"layout":["1"]} 是自造结构（audit-d）
+            out.put("custom", custom);
             out.put("template", null);
+            Object tml = playerMedalBoard.get("templateMedalList");
+            if (tml != null) {
+                out.put("templateMedalList", tml);
+            }
         } else if ("TEMPLATE".equals(type)) {
             JSONObject tmplObj = new JSONObject(true);
             String groupId = null;

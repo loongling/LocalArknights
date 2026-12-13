@@ -64,62 +64,68 @@ public class mission {
             return err;
         }
 
-        JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-        // 每日/每周任务到期先重置（避免客户端停在旧任务上）
-        if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
-            userDao.setUserData(uid, UserSyncData);
-        }
+        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : ((Account) Accounts.get(0));
+            JSONObject UserSyncData = JSONObject.parseObject(latestAccount.getUser());
+            // 每日/每周任务到期先重置（避免客户端停在旧任务上）
+            if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
+                userDao.setUserData(uid, UserSyncData);
+            }
 
-        if (MissionHelper.entry(missionId) == null) {
-            result.put("result", 1);
-            result.put("error", "unknown mission: " + missionId);
+            if (MissionHelper.entry(missionId) == null) {
+                result.put("result", 1);
+                result.put("error", "unknown mission: " + missionId);
+                return result;
+            }
+
+            JSONArray items = MissionHelper.grantRewards(UserSyncData, missionId);
+            MissionHelper.setClaimed(UserSyncData, missionId);
+
+            // 领任务只累积点数；点数额度奖励由玩家在界面上逐档领取（/mission/exchangeMissionRewards），
+            // 这里不再自动发放 —— 否则一次完成任务就把整条阶梯标记成「已领取」。
+            String missionType = MissionHelper.typeOf(missionId);
+            MissionHelper.addPoint(UserSyncData, missionId);
+            ArknightsApplication.LOGGER.info("[mission] confirm {} type={} 点数已累积（不自动发阶梯）", missionId, missionType);
+
+            String next = MissionHelper.nextMissionId(UserSyncData, missionId);
+            if (next != null) {
+                MissionHelper.setInProgress(UserSyncData, next);
+                MissionHelper.refreshMission(UserSyncData, next);
+            }
+
+            JSONObject claimedEntry = MissionHelper.entry(missionId);
+            if (claimedEntry != null && claimedEntry.getBooleanValue("haveSubMissionToUnlock")) {
+                MissionHelper.syncSubMissions(UserSyncData);
+            }
+
+            // 多分支链：沿反向依赖图把后继任务/支线组一并解锁，再做一次全量刷新
+            MissionHelper.advanceAfterClaim(UserSyncData, missionId);
+            MissionHelper.refreshActiveMissions(UserSyncData);
+            MissionHelper.refreshGuideV3(UserSyncData);
+
+            userDao.setUserData(uid, UserSyncData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("mission", UserSyncData.getJSONObject("mission"));
+            putExtraNodes(modified, UserSyncData);
+            modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+            modified.put("status", UserSyncData.getJSONObject("status"));
+            if (UserSyncData.getJSONObject("openServerV3") != null) {
+                modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
+            }
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[MissionHelper] confirm " + missionId + " → next=" + next + " items=" + items.toJSONString());
             return result;
         }
-
-        JSONArray items = MissionHelper.grantRewards(UserSyncData, missionId);
-        MissionHelper.setClaimed(UserSyncData, missionId);
-
-        // 领任务只累积点数；点数额度奖励由玩家在界面上逐档领取（/mission/exchangeMissionRewards），
-        // 这里不再自动发放 —— 否则一次完成任务就把整条阶梯标记成「已领取」。
-        String missionType = MissionHelper.typeOf(missionId);
-        MissionHelper.addPoint(UserSyncData, missionId);
-        ArknightsApplication.LOGGER.info("[mission] confirm {} type={} 点数已累积（不自动发阶梯）", missionId, missionType);
-
-        String next = MissionHelper.nextMissionId(UserSyncData, missionId);
-        if (next != null) {
-            MissionHelper.setInProgress(UserSyncData, next);
-            MissionHelper.refreshMission(UserSyncData, next);
-        }
-
-        JSONObject claimedEntry = MissionHelper.entry(missionId);
-        if (claimedEntry != null && claimedEntry.getBooleanValue("haveSubMissionToUnlock")) {
-            MissionHelper.syncSubMissions(UserSyncData);
-        }
-
-        // 多分支链：沿反向依赖图把后继任务/支线组一并解锁，再做一次全量刷新
-        MissionHelper.advanceAfterClaim(UserSyncData, missionId);
-        MissionHelper.refreshActiveMissions(UserSyncData);
-        MissionHelper.refreshGuideV3(UserSyncData);
-
-        userDao.setUserData(uid, UserSyncData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("mission", UserSyncData.getJSONObject("mission"));
-        putExtraNodes(modified, UserSyncData);
-        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-        modified.put("status", UserSyncData.getJSONObject("status"));
-        if (UserSyncData.getJSONObject("openServerV3") != null) {
-            modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
-        }
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[MissionHelper] confirm " + missionId + " → next=" + next + " items=" + items.toJSONString());
-        return result;
     }
 
 
@@ -130,7 +136,15 @@ public class mission {
     public JSONObject confirmMissionGroup(@RequestHeader(value = "secret", required = false) String secret,
                                           @RequestBody JSONObject JsonBody,
                                           HttpServletResponse response, HttpServletRequest request) {
-        String groupId = JsonBody == null ? null : JsonBody.getString("groupId");
+        // 官服抓包（parsed_live/003_15、parsed_official1829/003_15）请求体字段是 missionGroupId，
+        // 老前端/自研前端用过 groupId，两者都接受（audit-d）
+        String groupId = null;
+        if (JsonBody != null) {
+            groupId = JsonBody.getString("missionGroupId");
+            if (groupId == null || groupId.isEmpty()) {
+                groupId = JsonBody.getString("groupId");
+            }
+        }
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] /mission/confirmMissionGroup " + groupId);
         JSONObject result = new JSONObject(true);
@@ -149,46 +163,52 @@ public class mission {
             err.put("message", "error");
             return err;
         }
-        JSONObject UserSyncData = JSONObject.parseObject(account.getUser());
         Long uid = account.getUid();
-        if (groupId == null || MissionHelper.groupNode(groupId) == null) {
-            result.put("result", 1);
-            result.put("error", "未知任务组: " + groupId);
-            return result;
-        }
-        if (MissionHelper.groupClaimState(UserSyncData, groupId) != 0) {
-            result.put("result", 1);
-            result.put("error", "该阶段奖励已领取");
-            return result;
-        }
-        if (!MissionHelper.isGroupComplete(UserSyncData, groupId)) {
-            result.put("result", 1);
-            result.put("error", "阶段任务未全部完成");
-            return result;
-        }
-        JSONArray items = MissionHelper.grantGroupRewards(UserSyncData, groupId);
-        MissionHelper.markGroupClaimed(UserSyncData, groupId);
-        // 领完阶段大奖后解锁下一阶段见习组
-        MissionHelper.refreshActiveMissions(UserSyncData);
-        MissionHelper.refreshGuideV3(UserSyncData);
-        userDao.setUserData(uid, UserSyncData);
+        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject UserSyncData = JSONObject.parseObject(latestAccount.getUser());
+            if (groupId == null || MissionHelper.groupNode(groupId) == null) {
+                result.put("result", 1);
+                result.put("error", "未知任务组: " + groupId);
+                return result;
+            }
+            if (MissionHelper.groupClaimState(UserSyncData, groupId) != 0) {
+                result.put("result", 1);
+                result.put("error", "该阶段奖励已领取");
+                return result;
+            }
+            if (!MissionHelper.isGroupComplete(UserSyncData, groupId)) {
+                result.put("result", 1);
+                result.put("error", "阶段任务未全部完成");
+                return result;
+            }
+            JSONArray items = MissionHelper.grantGroupRewards(UserSyncData, groupId);
+            MissionHelper.markGroupClaimed(UserSyncData, groupId);
+            // 领完阶段大奖后解锁下一阶段见习组
+            MissionHelper.refreshActiveMissions(UserSyncData);
+            MissionHelper.refreshGuideV3(UserSyncData);
+            userDao.setUserData(uid, UserSyncData);
 
-        JSONObject modified = new JSONObject(true);
-        modified.put("mission", UserSyncData.getJSONObject("mission"));
-        putExtraNodes(modified, UserSyncData);
-        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-        modified.put("status", UserSyncData.getJSONObject("status"));
-        if (UserSyncData.getJSONObject("openServerV3") != null) {
-            modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
+            JSONObject modified = new JSONObject(true);
+            modified.put("mission", UserSyncData.getJSONObject("mission"));
+            putExtraNodes(modified, UserSyncData);
+            modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+            modified.put("status", UserSyncData.getJSONObject("status"));
+            if (UserSyncData.getJSONObject("openServerV3") != null) {
+                modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            result.put("result", 0);
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[mission] 阶段组 {} 领奖 items={}", groupId, items.toJSONString());
+            return result;
         }
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        result.put("result", 0);
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[mission] 阶段组 {} 领奖 items={}", groupId, items.toJSONString());
-        return result;
     }
 
     @PostMapping(
@@ -217,65 +237,72 @@ public class mission {
             err.put("message", "error");
             return err;
         }
-        JSONObject UserSyncData = JSONObject.parseObject(account.getUser());
-        // 客户端可能用 groupIds 或 groupList，两种都认
-        JSONArray groupIds = JsonBody == null ? null : JsonBody.getJSONArray("groupIds");
-        if (groupIds == null && JsonBody != null) {
-            groupIds = JsonBody.getJSONArray("groupList");
-        }
-        if (groupIds == null || groupIds.isEmpty()) {
-            result.put("result", 1);
-            result.put("error", "groupIds 不能为空");
-            return result;
-        }
-        JSONArray items = new JSONArray();
-        int claimed = 0;
-        for (int i = 0; i < groupIds.size(); i++) {
-            String groupId = groupIds.getString(i);
-            if (groupId == null || MissionHelper.groupNode(groupId) == null) {
-                continue;
+        Long uid = account.getUid();
+        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject UserSyncData = JSONObject.parseObject(latestAccount.getUser());
+            // 客户端可能用 groupIds 或 groupList，两种都认
+            JSONArray groupIds = JsonBody == null ? null : JsonBody.getJSONArray("groupIds");
+            if (groupIds == null && JsonBody != null) {
+                groupIds = JsonBody.getJSONArray("groupList");
             }
-            if (MissionHelper.groupClaimState(UserSyncData, groupId) != 0) {
-                continue;                                   // 已领过，跳过
+            if (groupIds == null || groupIds.isEmpty()) {
+                result.put("result", 1);
+                result.put("error", "groupIds 不能为空");
+                return result;
             }
-            if (!MissionHelper.isGroupComplete(UserSyncData, groupId)) {
-                continue;                                   // 未完成，跳过
-            }
-            JSONArray got = MissionHelper.grantGroupRewards(UserSyncData, groupId);
-            MissionHelper.markGroupClaimed(UserSyncData, groupId);
-            if (got != null) {
-                for (int k = 0; k < got.size(); k++) {
-                    items.add(got.get(k));
+            JSONArray items = new JSONArray();
+            int claimed = 0;
+            for (int i = 0; i < groupIds.size(); i++) {
+                String groupId = groupIds.getString(i);
+                if (groupId == null || MissionHelper.groupNode(groupId) == null) {
+                    continue;
                 }
+                if (MissionHelper.groupClaimState(UserSyncData, groupId) != 0) {
+                    continue;                                   // 已领过，跳过
+                }
+                if (!MissionHelper.isGroupComplete(UserSyncData, groupId)) {
+                    continue;                                   // 未完成，跳过
+                }
+                JSONArray got = MissionHelper.grantGroupRewards(UserSyncData, groupId);
+                MissionHelper.markGroupClaimed(UserSyncData, groupId);
+                if (got != null) {
+                    for (int k = 0; k < got.size(); k++) {
+                        items.add(got.get(k));
+                    }
+                }
+                claimed++;
             }
-            claimed++;
-        }
-        if (claimed == 0) {
-            result.put("result", 1);
-            result.put("error", "没有可领取的阶段奖励");
+            if (claimed == 0) {
+                result.put("result", 1);
+                result.put("error", "没有可领取的阶段奖励");
+                return result;
+            }
+            MissionHelper.refreshActiveMissions(UserSyncData);
+            MissionHelper.refreshGuideV3(UserSyncData);
+            userDao.setUserData(uid, UserSyncData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("mission", UserSyncData.getJSONObject("mission"));
+            putExtraNodes(modified, UserSyncData);
+            modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+            modified.put("status", UserSyncData.getJSONObject("status"));
+            if (UserSyncData.getJSONObject("openServerV3") != null) {
+                modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
+            }
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            result.put("result", 0);
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[mission] 批量阶段组领奖 {} 组 items={}",
+                    claimed, items.toJSONString());
             return result;
         }
-        MissionHelper.refreshActiveMissions(UserSyncData);
-        MissionHelper.refreshGuideV3(UserSyncData);
-        userDao.setUserData(account.getUid(), UserSyncData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("mission", UserSyncData.getJSONObject("mission"));
-        putExtraNodes(modified, UserSyncData);
-        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-        modified.put("status", UserSyncData.getJSONObject("status"));
-        if (UserSyncData.getJSONObject("openServerV3") != null) {
-            modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
-        }
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-        result.put("result", 0);
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[mission] 批量阶段组领奖 {} 组 items={}",
-                claimed, items.toJSONString());
-        return result;
     }
 
     @PostMapping(
@@ -321,97 +348,98 @@ public class mission {
             err.put("message", "error");
             return err;
         }
-        JSONObject UserSyncData = JSONObject.parseObject(account.getUser());
-        // 每日/每周任务到期先重置（避免客户端停在旧任务上）
-        if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
-            userDao.setUserData(uid, UserSyncData);
-        }
+        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject UserSyncData = JSONObject.parseObject(latestAccount.getUser());
+            // 每日/每周任务到期先重置（避免客户端停在旧任务上）
+            if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
+                userDao.setUserData(uid, UserSyncData);
+            }
 
-        JSONArray items = new JSONArray();
-        JSONArray claimed = new JSONArray();
-        if (ids != null) {
-            boolean touchedDailyOrWeekly = false;
-            for (int i = 0; i < ids.size(); i++) {
-                String missionId = ids.getString(i);
-                if (missionId == null || MissionHelper.entry(missionId) == null) {
-                    ArknightsApplication.LOGGER.warn("[confirmMissionList] 未知任务 {}", missionId);
-                    continue;
-                }
-                String type = MissionHelper.typeOf(missionId);
-                JSONObject bucket = type == null ? null : MissionHelper.missionsOfType(UserSyncData, type, false);
-                JSONObject node = bucket == null ? null : bucket.getJSONObject(missionId);
-                if (node == null) {
-                    ArknightsApplication.LOGGER.warn("[confirmMissionList] 存档里没有任务 {}", missionId);
-                    continue;
-                }
-                int state = node.getIntValue("state");
-                if (state == 3) {
-                    continue;                     // 已领取
-                }
-                if (state != 2) {
-                    ArknightsApplication.LOGGER.warn("[confirmMissionList] {} 未解锁（state={}）", missionId, state);
-                    continue;
-                }
-                JSONArray progress = node.getJSONArray("progress");
-                boolean done = progress == null || progress.isEmpty();
-                if (progress != null && !progress.isEmpty()) {
-                    done = true;
-                    for (int k = 0; k < progress.size(); k++) {
-                        JSONObject p = progress.getJSONObject(k);
-                        if (p.getIntValue("value") < p.getIntValue("target")) {
-                            done = false;
-                            break;
+            JSONArray items = new JSONArray();
+            JSONArray claimed = new JSONArray();
+            if (ids != null) {
+                boolean touchedDailyOrWeekly = false;
+                for (int i = 0; i < ids.size(); i++) {
+                    String missionId = ids.getString(i);
+                    if (missionId == null || MissionHelper.entry(missionId) == null) {
+                        ArknightsApplication.LOGGER.warn("[confirmMissionList] 未知任务 {}", missionId);
+                        continue;
+                    }
+                    String type = MissionHelper.typeOf(missionId);
+                    JSONObject bucket = type == null ? null : MissionHelper.missionsOfType(UserSyncData, type, false);
+                    JSONObject node = bucket == null ? null : bucket.getJSONObject(missionId);
+                    if (node == null) {
+                        ArknightsApplication.LOGGER.warn("[confirmMissionList] 存档里没有任务 {}", missionId);
+                        continue;
+                    }
+                    int state = node.getIntValue("state");
+                    if (state == 3) {
+                        continue;                     // 已领取
+                    }
+                    if (state != 2) {
+                        ArknightsApplication.LOGGER.warn("[confirmMissionList] {} 未解锁（state={}）", missionId, state);
+                        continue;
+                    }
+                    JSONArray progress = node.getJSONArray("progress");
+                    boolean done = progress == null || progress.isEmpty();
+                    if (progress != null && !progress.isEmpty()) {
+                        done = true;
+                        for (int k = 0; k < progress.size(); k++) {
+                            JSONObject p = progress.getJSONObject(k);
+                            if (p.getIntValue("value") < p.getIntValue("target")) {
+                                done = false;
+                                break;
+                            }
                         }
                     }
+                    if (!done) {
+                        ArknightsApplication.LOGGER.warn("[confirmMissionList] {} 未完成，跳过", missionId);
+                        continue;
+                    }
+                    JSONArray got = MissionHelper.grantRewards(UserSyncData, missionId);
+                    for (int k = 0; k < got.size(); k++) {
+                        items.add(got.getJSONObject(k));
+                    }
+                    MissionHelper.setClaimed(UserSyncData, missionId);
+                    MissionHelper.addPoint(UserSyncData, missionId);
+                    claimed.add(missionId);
+                    // 领奖后立即沿反向依赖图推进后继任务（含支线组）
+                    MissionHelper.advanceAfterClaim(UserSyncData, missionId);
+                    if ("DAILY".equals(type) || "WEEKLY".equals(type)) {
+                        touchedDailyOrWeekly = true;
+                    }
                 }
-                if (!done) {
-                    ArknightsApplication.LOGGER.warn("[confirmMissionList] {} 未完成，跳过", missionId);
-                    continue;
-                }
-                JSONArray got = MissionHelper.grantRewards(UserSyncData, missionId);
-                for (int k = 0; k < got.size(); k++) {
-                    items.add(got.getJSONObject(k));
-                }
-                MissionHelper.setClaimed(UserSyncData, missionId);
-                MissionHelper.addPoint(UserSyncData, missionId);
-                claimed.add(missionId);
-                // 领奖后立即沿反向依赖图推进后继任务（含支线组）
-                MissionHelper.advanceAfterClaim(UserSyncData, missionId);
-                if ("DAILY".equals(type) || "WEEKLY".equals(type)) {
-                    touchedDailyOrWeekly = true;
-                }
-            }
-            if (touchedDailyOrWeekly) {
-                JSONArray bonus = MissionHelper.grantPointRewards(UserSyncData, "DAILY");
-                for (int k = 0; k < bonus.size(); k++) {
-                    items.add(bonus.getJSONObject(k));
-                }
-                bonus = MissionHelper.grantPointRewards(UserSyncData, "WEEKLY");
-                for (int k = 0; k < bonus.size(); k++) {
-                    items.add(bonus.getJSONObject(k));
+                // 官服 2.8.01：dailyPoint/weeklyPoint 是**消耗型积分**，左侧里程碑必须玩家自己点
+                // /mission/exchangeMissionRewards 兑换。这里只累加点数，不能替玩家把点数花掉（old5/09 第 1 项）
+                if (touchedDailyOrWeekly) {
+                    ArknightsApplication.LOGGER.info("[mission] 累计每日/周常点数（不再自动兑换里程碑）");
                 }
             }
+            // 批量领取后按条件重算见习任务（分组解锁推进）
+            MissionHelper.refreshActiveMissions(UserSyncData);
+            MissionHelper.refreshGuideV3(UserSyncData);
+            userDao.setUserData(uid, UserSyncData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("mission", UserSyncData.getJSONObject("mission"));
+            putExtraNodes(modified, UserSyncData);
+            modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+            modified.put("status", UserSyncData.getJSONObject("status"));
+            modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            ArknightsApplication.LOGGER.info("[confirmMissionList] 领取 " + claimed.toJSONString()
+                    + " items=" + items.toJSONString());
+            return result;
         }
-        // 批量领取后按条件重算见习任务（分组解锁推进）
-        MissionHelper.refreshActiveMissions(UserSyncData);
-        MissionHelper.refreshGuideV3(UserSyncData);
-        userDao.setUserData(uid, UserSyncData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("mission", UserSyncData.getJSONObject("mission"));
-        putExtraNodes(modified, UserSyncData);
-        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-        modified.put("status", UserSyncData.getJSONObject("status"));
-        modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        ArknightsApplication.LOGGER.info("[confirmMissionList] 领取 " + claimed.toJSONString()
-                + " items=" + items.toJSONString());
-        return result;
     }
     @PostMapping(
             value = {"/autoConfirmMissions"},
@@ -435,102 +463,102 @@ public class mission {
         }
 
         Long uid = ((Account) Accounts.get(0)).getUid();
-        JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-        // 每日/每周任务到期先重置（避免客户端停在旧任务上）
-        if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
-            userDao.setUserData(uid, UserSyncData);
-        }
-
-        JSONArray allItems = new JSONArray();
-        JSONObject missionRoot = UserSyncData.getJSONObject("mission");
-        JSONObject missionsRoot = missionRoot.getJSONObject("missions");
-
-        // 客户端「全部领取」固定只传 {"type":"MAIN"}，但主线页同时展示 MAIN 与 SUB 两个桶
-        // （MainMissionSimpleView 把 94 条 MAIN + 274 条 SUB 合并在一页）。
-        // 原来只扫 MAIN，导致只要可领的是支线就返回空 items → 点「全部领取」毫无反应。
-        List<String> bucketNames = new ArrayList<>();
-        if (type != null) {
-            bucketNames.add(type);
-        }
-        if ("MAIN".equals(type) && !bucketNames.contains("SUB")) {
-            bucketNames.add("SUB");
-        }
-
-        for (String bucketName : bucketNames) {
-            if (missionsRoot == null) {
-                break;
+        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : ((Account) Accounts.get(0));
+            JSONObject UserSyncData = JSONObject.parseObject(latestAccount.getUser());
+            // 每日/每周任务到期先重置（避免客户端停在旧任务上）
+            if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
+                userDao.setUserData(uid, UserSyncData);
             }
-            JSONObject bucket = missionsRoot.getJSONObject(bucketName);
-            if (bucket == null) {
-                continue;
+
+            JSONArray allItems = new JSONArray();
+            JSONObject missionRoot = UserSyncData.getJSONObject("mission");
+            JSONObject missionsRoot = missionRoot.getJSONObject("missions");
+
+            // 客户端「全部领取」固定只传 {"type":"MAIN"}，但主线页同时展示 MAIN 与 SUB 两个桶
+            // （MainMissionSimpleView 把 94 条 MAIN + 274 条 SUB 合并在一页）。
+            // 原来只扫 MAIN，导致只要可领的是支线就返回空 items → 点「全部领取」毫无反应。
+            List<String> bucketNames = new ArrayList<>();
+            if (type != null) {
+                bucketNames.add(type);
             }
-            // 先收集再改，避免边遍历边改 map
-            List<String> claimable = new ArrayList<>();
-            for (String id : bucket.keySet()) {
-                JSONObject node = bucket.getJSONObject(id);
-                if (node == null || node.getIntValue("state") != 2) {
+            if ("MAIN".equals(type) && !bucketNames.contains("SUB")) {
+                bucketNames.add("SUB");
+            }
+
+            for (String bucketName : bucketNames) {
+                if (missionsRoot == null) {
+                    break;
+                }
+                JSONObject bucket = missionsRoot.getJSONObject(bucketName);
+                if (bucket == null) {
                     continue;
                 }
-                JSONArray progress = node.getJSONArray("progress");
-                if (progress == null || progress.isEmpty()) {
-                    continue;
-                }
-                boolean done = true;
-                for (int i = 0; i < progress.size(); i++) {
-                    JSONObject p = progress.getJSONObject(i);
-                    if (p.getIntValue("value") < p.getIntValue("target")) {
-                        done = false;
-                        break;
+                // 先收集再改，避免边遍历边改 map
+                List<String> claimable = new ArrayList<>();
+                for (String id : bucket.keySet()) {
+                    JSONObject node = bucket.getJSONObject(id);
+                    if (node == null || node.getIntValue("state") != 2) {
+                        continue;
+                    }
+                    JSONArray progress = node.getJSONArray("progress");
+                    if (progress == null || progress.isEmpty()) {
+                        continue;
+                    }
+                    boolean done = true;
+                    for (int i = 0; i < progress.size(); i++) {
+                        JSONObject p = progress.getJSONObject(i);
+                        if (p.getIntValue("value") < p.getIntValue("target")) {
+                            done = false;
+                            break;
+                        }
+                    }
+                    if (done) {
+                        claimable.add(id);
                     }
                 }
-                if (done) {
-                    claimable.add(id);
+
+                for (String id : claimable) {
+                    JSONArray items = MissionHelper.grantRewards(UserSyncData, id);
+                    for (int i = 0; i < items.size(); i++) {
+                        allItems.add(items.getJSONObject(i));
+                    }
+                    MissionHelper.setClaimed(UserSyncData, id);
+                    // 领任务同时累积点数（每日/周），后面按点数发里程碑奖励
+                    MissionHelper.addPoint(UserSyncData, id);
+                    // 每条已领任务都要推进其后继与支线组，不能只处理最后一条
+                    MissionHelper.advanceAfterClaim(UserSyncData, id);
+                    ArknightsApplication.LOGGER.info("[MissionHelper] autoConfirm 领取 " + id);
                 }
             }
 
-            for (String id : claimable) {
-                JSONArray items = MissionHelper.grantRewards(UserSyncData, id);
-                for (int i = 0; i < items.size(); i++) {
-                    allItems.add(items.getJSONObject(i));
-                }
-                MissionHelper.setClaimed(UserSyncData, id);
-                // 领任务同时累积点数（每日/周），后面按点数发里程碑奖励
-                MissionHelper.addPoint(UserSyncData, id);
-                // 每条已领任务都要推进其后继与支线组，不能只处理最后一条
-                MissionHelper.advanceAfterClaim(UserSyncData, id);
-                ArknightsApplication.LOGGER.info("[MissionHelper] autoConfirm 领取 " + id);
-            }
+            // 点数里程碑奖励**不在这里发**：官服是玩家点左侧阶梯才走 /mission/exchangeMissionRewards，
+            // 原来这里替玩家把 dailyPoint/weeklyPoint 花掉，导致「全部领取」越权兑换（old5/09 第 1 项）
+
+            // 一键领取后全量刷新：把已解锁的 state=1 任务推进为进行中，
+            // 并按已完成进度标记可领取；不再用 firstUnlockedUnclaimed 制造幽灵任务
+            MissionHelper.refreshActiveMissions(UserSyncData);
+            MissionHelper.refreshGuideV3(UserSyncData);
+
+            userDao.setUserData(uid, UserSyncData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("mission", UserSyncData.getJSONObject("mission"));
+            putExtraNodes(modified, UserSyncData);
+            modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+            modified.put("status", UserSyncData.getJSONObject("status"));
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("items", allItems);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-
-        // 点数里程碑奖励（missionRewards.dailyPoint / weeklyPoint）：
-        // 不受「单桶是否非空」限制 —— 子任务都单领完之后再点全部领取也要能收齐阶梯奖励
-        if ("DAILY".equals(type) || "WEEKLY".equals(type)) {
-            JSONArray bonus = MissionHelper.grantPointRewards(UserSyncData, type);
-            for (int i = 0; i < bonus.size(); i++) {
-                allItems.add(bonus.getJSONObject(i));
-            }
-        }
-
-        // 一键领取后全量刷新：把已解锁的 state=1 任务推进为进行中，
-        // 并按已完成进度标记可领取；不再用 firstUnlockedUnclaimed 制造幽灵任务
-        MissionHelper.refreshActiveMissions(UserSyncData);
-        MissionHelper.refreshGuideV3(UserSyncData);
-
-        userDao.setUserData(uid, UserSyncData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("mission", UserSyncData.getJSONObject("mission"));
-        putExtraNodes(modified, UserSyncData);
-        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-        modified.put("status", UserSyncData.getJSONObject("status"));
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("items", allItems);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     @PostMapping(value = {"/exchangeMissionRewards"}, produces = {"application/json;charset=UTF-8"})
@@ -567,51 +595,57 @@ public class mission {
             return result;
         }
         Long uid = ((Account) Accounts.get(0)).getUid();
-        JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-        // 每日/每周任务到期先重置（避免客户端停在旧任务上）
-        if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
+        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : ((Account) Accounts.get(0));
+            JSONObject UserSyncData = JSONObject.parseObject(latestAccount.getUser());
+            // 每日/每周任务到期先重置（避免客户端停在旧任务上）
+            if (com.hypergryph.arknights.core.function.MissionHelper.resetPeriodicalMissions(UserSyncData)) {
+                userDao.setUserData(uid, UserSyncData);
+            }
+
+            JSONArray wanted = new JSONArray();
+            if (JsonBody != null) {
+                // 客户端真实请求形态：{"targetRewardsId":"reward_daily_697"}
+                if (JsonBody.getString("targetRewardsId") != null) {
+                    wanted.add(JsonBody.getString("targetRewardsId"));
+                }
+                if (JsonBody.getString("rewardId") != null) {
+                    wanted.add(JsonBody.getString("rewardId"));
+                }
+                if (JsonBody.getJSONArray("rewardIds") != null) {
+                    wanted.addAll(JsonBody.getJSONArray("rewardIds"));
+                }
+                if (JsonBody.containsKey("index")) {
+                    wanted.add(JsonBody.getIntValue("index"));
+                }
+                if (JsonBody.getJSONArray("indexList") != null) {
+                    wanted.addAll(JsonBody.getJSONArray("indexList"));
+                }
+            }
+
+            JSONArray items = wanted.isEmpty()
+                    ? MissionHelper.grantPointRewards(UserSyncData, type)
+                    : MissionHelper.exchangePointRewards(UserSyncData, type, wanted);
+
             userDao.setUserData(uid, UserSyncData);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("mission", UserSyncData.getJSONObject("mission"));
+            putExtraNodes(modified, UserSyncData);
+            modified.put("inventory", UserSyncData.getJSONObject("inventory"));
+            modified.put("status", UserSyncData.getJSONObject("status"));
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            result.put("result", 0);
+            result.put("items", items);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-
-        JSONArray wanted = new JSONArray();
-        if (JsonBody != null) {
-            // 客户端真实请求形态：{"targetRewardsId":"reward_daily_697"}
-            if (JsonBody.getString("targetRewardsId") != null) {
-                wanted.add(JsonBody.getString("targetRewardsId"));
-            }
-            if (JsonBody.getString("rewardId") != null) {
-                wanted.add(JsonBody.getString("rewardId"));
-            }
-            if (JsonBody.getJSONArray("rewardIds") != null) {
-                wanted.addAll(JsonBody.getJSONArray("rewardIds"));
-            }
-            if (JsonBody.containsKey("index")) {
-                wanted.add(JsonBody.getIntValue("index"));
-            }
-            if (JsonBody.getJSONArray("indexList") != null) {
-                wanted.addAll(JsonBody.getJSONArray("indexList"));
-            }
-        }
-
-        JSONArray items = wanted.isEmpty()
-                ? MissionHelper.grantPointRewards(UserSyncData, type)
-                : MissionHelper.exchangePointRewards(UserSyncData, type, wanted);
-
-        userDao.setUserData(uid, UserSyncData);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("mission", UserSyncData.getJSONObject("mission"));
-        putExtraNodes(modified, UserSyncData);
-        modified.put("inventory", UserSyncData.getJSONObject("inventory"));
-        modified.put("status", UserSyncData.getJSONObject("status"));
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        result.put("result", 0);
-        result.put("items", items);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     /**

@@ -17,6 +17,26 @@ import java.util.List;
 @RequestMapping("/autoChessPerm")
 public class autoChessPerm {
 
+    /**
+     * 逐级取子对象，缺失就补建。用于老存档自愈，避免 {@code a.getJSONObject(x).getJSONObject(y)} 链式空指针。
+     */
+    static JSONObject ensurePath(JSONObject root, String... keys) {
+        JSONObject cur = root;
+        for (String k : keys) {
+            if (k == null || k.isEmpty()) {
+                continue;
+            }
+            JSONObject next = cur.getJSONObject(k);
+            if (next == null) {
+                next = new JSONObject(true);
+                cur.put(k, next);
+            }
+            cur = next;
+        }
+        return cur;
+    }
+
+
     @PostMapping(
             value = {"/syncInfo"},
             produces = {"application/json;charset=UTF-8"}
@@ -108,14 +128,25 @@ public class autoChessPerm {
         JSONArray pushMessage = new JSONArray();
         JSONObject userSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
         Long uid = ((Account)Accounts.get(0)).getUid();
+        // 老存档可能整个缺 autochessPerm / seasons.<actId> / mode / mode_training_2 / trainingModeFin，
+        // 逐级 ensurePath 兜底，绝不链式解引用（否则教程关结算直接 500 空指针，old5/08）
+        if (activityId == null || activityId.isEmpty()) {
+            activityId = "act3autochess";
+        }
+        if (userSyncData.getJSONObject("autochessPerm") == null) {
+            userSyncData.put("autochessPerm", new JSONObject(true));
+        }
         JSONObject autochessPerm = userSyncData.getJSONObject("autochessPerm");
-        int cnt = autochessPerm.getJSONObject("seasons").getJSONObject(activityId).getJSONObject("mode").getJSONObject("mode_training_2").getInteger("completeCnt");
-        autochessPerm.getJSONObject("seasons").getJSONObject(activityId).getJSONObject("mode").getJSONObject("mode_training_2").put("completeCnt", cnt + 1);
+        JSONObject permSeason = ensurePath(autochessPerm, "seasons", activityId);
+        JSONObject permMode = ensurePath(permSeason, "mode");
+        JSONObject trainMode2 = ensurePath(permMode, "mode_training_2");
+        int cnt = trainMode2.getIntValue("completeCnt");
+        trainMode2.put("completeCnt", cnt + 1);
         if (cnt == 0) {
-            autochessPerm.getJSONObject("seasons").getJSONObject(activityId).getJSONObject("mode").getJSONObject("mode_multi_funny").put("unlock", true);
-            autochessPerm.getJSONObject("seasons").getJSONObject(activityId).getJSONObject("mode").getJSONObject("mode_single_funny").put("unlock", true);
-            autochessPerm.getJSONObject("seasons").getJSONObject(activityId).getJSONObject("mode").getJSONObject("mode_single_1").put("unlock", true);
-            autochessPerm.getJSONObject("trainingModeFin").put("mode_training_2", 1);
+            ensurePath(permMode, "mode_multi_funny").put("unlock", true);
+            ensurePath(permMode, "mode_single_funny").put("unlock", true);
+            ensurePath(permMode, "mode_single_1").put("unlock", true);
+            ensurePath(autochessPerm, "trainingModeFin").put("mode_training_2", 1);
             JSONObject autoChessSeasonUnlockMode1 =new JSONObject();
             JSONObject autoChessSeasonUnlockMode2 =new JSONObject();
             JSONObject autoChessSeasonUnlockMode3 =new JSONObject();
@@ -138,8 +169,9 @@ public class autoChessPerm {
             pushMessage.add(autoChessSeasonUnlockMode2);
             pushMessage.add(autoChessSeasonUnlockMode3);
         } else{
-            int TCnt = autochessPerm.getJSONObject("trainingModeFin").getInteger("mode_training_2");
-            autochessPerm.getJSONObject("trainingModeFin").put("mode_training_2", TCnt+1);
+            JSONObject trainFin = ensurePath(autochessPerm, "trainingModeFin");
+            int TCnt = trainFin.getIntValue("mode_training_2");
+            trainFin.put("mode_training_2", TCnt + 1);
         }
         userSyncData.put("autochessPerm", autochessPerm);
         userDao.setUserData(uid, userSyncData);
@@ -474,7 +506,9 @@ public class autoChessPerm {
         result.put("result", 0);
         result.put("playerDataDelta", playerDataDelta);
         result.put("team", team);
-        userSyncData.getJSONObject("autochessPerm").getJSONObject("seasons").getJSONObject(actId).put("team", team1);
+        // 老存档缺 autochessPerm/seasons/<actId> 时链式解引用会 500（audit-d）
+        JSONObject acpRoot = ensurePath(userSyncData, "autochessPerm");
+        ensurePath(acpRoot, "seasons", actId).put("team", team1);
         userDao.setUserData(uid, userSyncData);
         return result;
     }

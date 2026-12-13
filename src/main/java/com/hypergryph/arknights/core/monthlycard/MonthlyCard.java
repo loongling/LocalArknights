@@ -2,10 +2,11 @@ package com.hypergryph.arknights.core.monthlycard;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
-import com.hypergryph.arknights.Admin;
 import com.hypergryph.arknights.ArknightsApplication;
 
-import java.util.Calendar;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 /**
  * 月卡（每月寻访组合包 / monthlySub）。
@@ -33,7 +34,83 @@ public final class MonthlyCard {
     /** 月卡时长（天） */
     public static final int DURATION_DAYS = 30;
 
+    /**
+     * 官服日历时区：{@code Asia/Shanghai}（old5/06）。
+     *
+     * <p>月卡「每天一次」领取、到期展示一律按东八区切日，**不能**用 JVM 默认时区
+     * （服务器跑 UTC 时会整体错 8 小时）。切日口径与签到模块
+     * {@code checkCanCheckIn.checkInDayIndex} 一致：先按东八区，再减 4 小时取日期。
+     */
+    public static final ZoneId CN_ZONE = ZoneId.of("Asia/Shanghai");
+
+    /** 官服每日切日小时（04:00），与签到/周期商店保持一致 */
+    public static final int RESET_HOUR = 4;
+
     private MonthlyCard() {
+    }
+
+    /** 取 status 节点；缺失时补建，避免空存档买月卡/发奖 NPE（old5/06：月卡 500） */
+    private static JSONObject ensureStatus(JSONObject userData) {
+        if (userData == null) {
+            return null;
+        }
+        JSONObject status = userData.getJSONObject("status");
+        if (status == null) {
+            status = new JSONObject(true);
+            userData.put("status", status);
+        }
+        return status;
+    }
+
+    /**
+     * 取 consumable 节点；{@code "consumable": null} 或节点缺失时补建成空对象。
+     *
+     * <p>月卡每日奖励里的 80 理智顶液走 {@code processArray} 的 T=5 分支，
+     * 那里会无条件解引用 {@code user.consumable}；节点为 null 时直接 NPE，
+     * 表现为买月卡 / 领月卡奖励 500（old5/06）。
+     */
+    public static JSONObject ensureConsumable(JSONObject userData) {
+        if (userData == null) {
+            return null;
+        }
+        JSONObject consumable = userData.getJSONObject("consumable");
+        if (consumable == null) {
+            consumable = new JSONObject(true);
+            userData.put("consumable", consumable);
+        }
+        return consumable;
+    }
+
+    /**
+     * 清掉「空消耗品桶」外壳，例如 {@code "ap_supply_lt_80": {}} 或桶内 {@code "1": {}}。
+     *
+     * <p>这种空壳会被 {@code containsKey} 误判成「已持有」，接着取槽位对象得到 null → NPE。
+     * 发奖前删掉空壳，让 processArray 走「新建合法槽位」分支重建（old5/06）。
+     */
+    public static void dropEmptyConsumableBucket(JSONObject userData, String itemId) {
+        if (itemId == null) {
+            return;
+        }
+        JSONObject consumable = ensureConsumable(userData);
+        if (consumable == null) {
+            return;
+        }
+        JSONObject bucket = consumable.getJSONObject(itemId);
+        if (bucket == null) {
+            return;
+        }
+        boolean hasRealSlot = false;
+        for (String slotKey : new java.util.ArrayList<>(bucket.keySet())) {
+            Object slot = bucket.get(slotKey);
+            if (slot instanceof JSONObject && ((JSONObject) slot).containsKey("count")) {
+                hasRealSlot = true;
+            } else {
+                bucket.remove(slotKey);       // 没有 count 的空壳槽位
+            }
+        }
+        if (!hasRealSlot) {
+            consumable.remove(itemId);        // 整个桶都是空壳 → 删掉重建
+        }
     }
 
     /** 在 GPGoodList 里递归找 goodId 对应的商品 */
@@ -85,9 +162,14 @@ public final class MonthlyCard {
      * @return 新的到期时间
      */
     public static long activate(JSONObject userData, long nowTs) {
-        JSONObject status = userData.getJSONObject("status");
+        // status 缺失时补建（空存档 / 首次购买），避免 NPE
+        JSONObject status = ensureStatus(userData);
+        if (status == null) {
+            return 0L;
+        }
         long curEnd = status.getLongValue("monthlySubscriptionEndTime");
         long curStart = status.getLongValue("monthlySubscriptionStartTime");
+        // 到期时间按 epoch 秒累加：Asia/Shanghai 无夏令时，30 * 86400 与「官服日 04:00」切日等价
         long base = Math.max(nowTs, curEnd);
         long newEnd = base + DURATION_DAYS * 86400L;
         if (curStart <= 0) {
@@ -207,10 +289,15 @@ public final class MonthlyCard {
         if (userData == null) {
             return sink;
         }
-        long nowTs = System.currentTimeMillis() / 1000L;
+        long nowTs = ArknightsApplication.getTimestamp();
         if (!isActive(userData, nowTs)) {
             return sink;
         }
+        // 空消耗品桶兜底（old5/06）：status / consumable 缺失时先补建，
+        // 否则下面 processArray 的 T=5（AP_SUPPLY）分支会直接 NPE → 月卡发奖 500
+        ensureStatus(userData);
+        ensureConsumable(userData);
+
         int today = dayIndex(nowTs);
         JSONObject sub = userData.getJSONObject("localMonthlySub");
         if (sub == null) {
@@ -237,10 +324,26 @@ public final class MonthlyCard {
             grant.put("id", item.getString("id"));
             grant.put("type", item.getString("type"));
             grant.put("count", item.getIntValue("count"));
-            com.hypergryph.arknights.core.work.processArray
-                    .handleUserDataChange(grant, userData, 0L, 0);
-            sink.add(grant);
+
+            // 理智药这类走 consumable 的物品：先把「空壳桶」清掉，避免下游误判成已持有
+            String type = item.getString("type");
+            String id = item.getString("id");
+            if ("AP_SUPPLY".equalsIgnoreCase(type == null ? "" : type.trim())
+                    || (id != null && id.startsWith("ap_supply"))) {
+                dropEmptyConsumableBucket(userData, id);
+            }
+
+            try {
+                com.hypergryph.arknights.core.work.processArray
+                        .handleUserDataChange(grant, userData, 0L, 0);
+                sink.add(grant);
+            } catch (RuntimeException e) {
+                // 单件入账失败只跳过该件并告警，绝不让 /user/checkIn 或买月卡整体 500
+                ArknightsApplication.LOGGER.warn("[monthlycard] 每日奖励入账失败，跳过 item={} err={}",
+                        grant.toJSONString(), e.toString());
+            }
         }
+        // 无论单件是否成功都标记今天已发：否则坏存档会每次请求都重复 500
         sub.put("lastGrantDay", today);
         sub.put("lastGrantTs", nowTs);
         ArknightsApplication.LOGGER.info("[monthlycard] 发放每日奖励 {} 项: {}", sink.size(), sink.toJSONString());
@@ -316,14 +419,16 @@ public final class MonthlyCard {
     /**
      * 本地日期 yyyyMMdd，用于「每天一次」去重。
      * <p>
-     * 必须按官服口径：Asia/Shanghai + 每日 04:00 切日。
+     * 必须按官服口径：Asia/Shanghai + 每日 04:00 切日（old5/06 统一时区）。
      * 原来用 {@code Calendar.getInstance()}（JVM 默认时区、00:00 切日）：
      * 服务器跑在 UTC 时会在北京 08:00 才翻页，且 00:00~04:00 领奖会被算成「新的一天」。
+     * 现在与签到模块 {@code checkCanCheckIn.checkInDayIndex} 同一口径，只在这里转成
+     * 存档沿用的 yyyyMMdd 整数（老存档的 lastGrantDay 格式不变）。
      */
     private static int dayIndex(long ts) {
-        java.time.LocalDate d = java.time.Instant.ofEpochSecond(ts)
-                .atZone(java.time.ZoneId.of("Asia/Shanghai"))
-                .minusHours(4)
+        LocalDate d = Instant.ofEpochSecond(ts)
+                .atZone(CN_ZONE)
+                .minusHours(RESET_HOUR)
                 .toLocalDate();
         return d.getYear() * 10000 + d.getMonthValue() * 100 + d.getDayOfMonth();
     }

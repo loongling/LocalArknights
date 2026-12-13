@@ -70,8 +70,15 @@ public class userDao {
         return ArknightsApplication.jdbcTemplate.query(sql, params, rowMapper);
     }
 
+    /**
+     * 助战干员检索（old6/01 第 3 项）。
+     *
+     * <p>原实现没有 {@code LIMIT}：该查询会把每行整份 {@code troop.chars}（上千干员的大 JSON）
+     * 全部拉回 JVM 且没有任何上限，全服扫描时极易 OOM。这里固定 {@code LIMIT 50}，
+     * 助战列表本来也不需要全服结果。
+     */
     public static List<SearchAssistCharList> SearchAssistCharList(String profession) {
-        String sql = "SELECT uid as uid,user -> '$.status' as status, user -> '$.troop.chars' as chars, user -> '$.social.assistCharList' as socialAssistCharList, assistCharList -> ? as assistCharList FROM account WHERE assistCharList -> ?";
+        String sql = "SELECT uid as uid,user -> '$.status' as status, user -> '$.troop.chars' as chars, user -> '$.social.assistCharList' as socialAssistCharList, assistCharList -> ? as assistCharList FROM account WHERE assistCharList -> ? LIMIT 50";
         BeanPropertyRowMapper<SearchAssistCharList> rowMapper = new BeanPropertyRowMapper(SearchAssistCharList.class);
         Object[] params = new Object[]{profession, profession};
         return ArknightsApplication.jdbcTemplate.query(sql, params, rowMapper);
@@ -131,8 +138,14 @@ public class userDao {
         return (String) ArknightsApplication.jdbcTemplate.queryForObject(sql, String.class);
     }
 
+    /**
+     * 按昵称精确查 UID（old6/01 第 3 项）。
+     *
+     * <p>原 SQL 用 {@code ->} 取 JSON 值，返回的是带双引号的 JSON 串（{@code "昵称"}），
+     * 与参数（裸昵称）永远不相等 → 查不到任何普通昵称。改用 {@code ->>} 解包成纯文本比较。
+     */
     public static List queryNickName(String nickName) {
-        String sql = "SELECT uid FROM account WHERE user -> '$.status.nickName' = ?";
+        String sql = "SELECT uid FROM account WHERE user ->> '$.status.nickName' = ?";
         Object[] params = new Object[]{nickName};
         return ArknightsApplication.jdbcTemplate.queryForList(sql, params);
     }

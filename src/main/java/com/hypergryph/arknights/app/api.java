@@ -90,6 +90,18 @@ public class api {
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] 请求 SDK 配置信息: /api/remote_config/1/prod/default/{os}/remote_config");
         return ArknightsApplication.serverConfig.getJSONObject("remote");
     }
+    /**
+     * 安卓端启动期会请求 {@code /api/remote_config/101/prod/default/{os}/ak_sdk_config}，
+     * 官服返回 {@code {"report_device_info":10000}}；之前未实现 → 404 会被 GlobalExceptionHandler 当游戏接口处理并刷日志。
+     */
+    @GetMapping("/remote_config/101/prod/default/{os}/ak_sdk_config")
+    public JSONObject akSdkConfig101(HttpServletRequest request, @PathVariable String os) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] 请求 SDK 配置信息: /api/remote_config/101/prod/default/" + os + "/ak_sdk_config");
+        JSONObject out = new JSONObject(true);
+        out.put("report_device_info", 10000);
+        return out;
+    }
     @RequestMapping("/remote_config/1/prod/default/{os}/network_config")
     public JSONObject NetworkConfig(HttpServletRequest request, @PathVariable String os) {
         String clientIp = ArknightsApplication.getIpAddr(request);

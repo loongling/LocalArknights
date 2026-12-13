@@ -131,28 +131,44 @@ public class mail {
             return errorResult();
         }
         long uid = account.getUid();
-        JSONArray mails = mailInstanceDao.listByUid(uid);
 
-        JSONObject UserSyncData = JSON.parseObject(account.getUser());
-        JSONObject applied = applyReceiveMail(mails, UserSyncData, mailId);
-        if (applied.getString("error") != null) {
-            JSONObject bad = new JSONObject(true);
-            bad.put("result", 1);
-            bad.put("error", applied.getString("error"));
-            return bad;
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject UserSyncData = JSON.parseObject(latest.getUser());
+            // 邮件列表必须在锁内读：否则并发两次 receiveMail 会各自看到「未领取」而重复发奖
+            JSONArray mails = mailInstanceDao.listByUid(uid);
+            // 邮件附件可能推进任务，领奖前后拍快照并回传任务增量（old5/07 文档要求 mail 也接入）
+            String mailMissionSnap =
+                    com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(UserSyncData);
+            JSONObject applied = applyReceiveMail(mails, UserSyncData, mailId);
+            if (applied.getString("error") != null) {
+                JSONObject bad = new JSONObject(true);
+                bad.put("result", 1);
+                bad.put("error", applied.getString("error"));
+                return bad;
+            }
+            userDao.setUserData(uid, UserSyncData);
+            mailInstanceDao.setState(uid, mailId, 1);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            JSONObject mailModified = applied.getJSONObject("modified");
+            if (mailModified == null) {
+                mailModified = new JSONObject(true);
+            }
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .syncAndPutDelta(UserSyncData, mailModified, mailMissionSnap);
+            applied.put("modified", mailModified);
+            playerDataDelta.put("modified", applied.getJSONObject("modified"));
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject out = new JSONObject(true);
+            out.put("result", 0);
+            out.put("items", applied.getJSONArray("items"));
+            out.put("playerDataDelta", playerDataDelta);
+            return out;
         }
-        userDao.setUserData(account.getUid(), UserSyncData);
-        mailInstanceDao.setState(uid, mailId, 1);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", applied.getJSONObject("modified"));
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject out = new JSONObject(true);
-        out.put("result", 0);
-        out.put("items", applied.getJSONArray("items"));
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
     }
 
     @PostMapping(value = {"/removeAllReceivedMail"}, produces = {"application/json;charset=UTF-8"})
@@ -176,21 +192,46 @@ public class mail {
         }
 
         int removed = 0;
-        for (Integer id : ids) {
-            removed += mailInstanceDao.deleteNormal(uid, id);
-        }
-        for (String surveyId : surveyIds) {
-            removed += mailInstanceDao.tombstoneSurvey(uid, surveyId);
-        }
-        LOGGER.info("[mail] removeAllReceivedMail 删掉 {} 封（uid={}）", removed, uid);
+        // 账号锁：删除邮件 + 重算红点 + 回写存档必须原子，避免与收信/领奖并发打架
+        synchronized (ArknightsApplication.userLock(uid)) {
+            for (Integer id : ids) {
+                removed += mailInstanceDao.deleteNormal(uid, id);
+            }
+            for (String surveyId : surveyIds) {
+                removed += mailInstanceDao.tombstoneSurvey(uid, surveyId);
+            }
+            LOGGER.info("[mail] removeAllReceivedMail 删掉 {} 封（uid={}）", removed, uid);
 
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", new JSONObject(true));
-        playerDataDelta.put("deleted", new JSONObject(true));
+            // 删除后重算未领取附件红点并回写存档（原来只动 mail_instance 表，pushFlags 不会更新）
+            JSONObject modified = new JSONObject(true);
+            try {
+                List<Account> fresh = userDao.queryAccountBySecret(secret);
+                Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+                JSONObject userData = JSON.parseObject(latest.getUser());
+                JSONObject flags = userData.getJSONObject("pushFlags");
+                if (flags == null) {
+                    flags = new JSONObject(true);
+                    userData.put("pushFlags", flags);
+                }
+                long nowSec = (new java.util.Date()).getTime() / 1000L;
+                int wantGifts = mailInstanceDao.countUnreceived(uid, nowSec) > 0 ? 1 : 0;
+                flags.put("hasGifts", wantGifts);
+                userDao.setUserData(uid, userData);
+                JSONObject flagsDelta = new JSONObject(true);
+                flagsDelta.put("hasGifts", wantGifts);
+                modified.put("pushFlags", flagsDelta);
+            } catch (Exception e) {
+                LOGGER.warn("[mail] removeAllReceivedMail 重算 hasGifts 失败: {}", e.toString());
+            }
 
-        JSONObject out = new JSONObject(true);
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject out = new JSONObject(true);
+            out.put("playerDataDelta", playerDataDelta);
+            return out;
+        }
     }
 
     @PostMapping(value = {"/receiveAllMail"}, produces = {"application/json;charset=UTF-8"})
@@ -204,7 +245,6 @@ public class mail {
             return errorResult();
         }
         long uid = account.getUid();
-        JSONArray mails = mailInstanceDao.listByUid(uid);
 
         java.util.Set<Integer> ids = new java.util.LinkedHashSet<>();
         if (JsonBody != null) {
@@ -212,44 +252,51 @@ public class mail {
             collectMailIds(JsonBody.getJSONArray("mailIdList"), ids);
         }
 
-        JSONObject UserSyncData = JSON.parseObject(account.getUser());
-        JSONArray granted = new JSONArray();
-        JSONObject merged = new JSONObject(true);
-        int received = 0;
-        for (Integer mailId : ids) {
-            JSONObject applied = applyReceiveMail(mails, UserSyncData, mailId);
-            if (applied.getString("error") != null) {
-                LOGGER.info("[mail] receiveAllMail 跳过 mailId={}：{}", mailId, applied.getString("error"));
-                continue;
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject UserSyncData = JSON.parseObject(latest.getUser());
+            // 锁内重读邮件列表（并发领取同一封邮件时防重复发奖）
+            JSONArray mails = mailInstanceDao.listByUid(uid);
+            JSONArray granted = new JSONArray();
+            JSONObject merged = new JSONObject(true);
+            int received = 0;
+            for (Integer mailId : ids) {
+                JSONObject applied = applyReceiveMail(mails, UserSyncData, mailId);
+                if (applied.getString("error") != null) {
+                    LOGGER.info("[mail] receiveAllMail 跳过 mailId={}：{}", mailId, applied.getString("error"));
+                    continue;
+                }
+                JSONArray items = applied.getJSONArray("items");
+                if (items != null) {
+                    granted.addAll(items);
+                }
+                mergeInto(merged, applied.getJSONObject("modified"));
+                mailInstanceDao.setState(uid, mailId, 1);
+                received++;
             }
-            JSONArray items = applied.getJSONArray("items");
-            if (items != null) {
-                granted.addAll(items);
+            userDao.setUserData(uid, UserSyncData);
+
+            if (!merged.containsKey("pushFlags")) {
+                JSONObject pushFlags = new JSONObject(true);
+                pushFlags.put("hasGifts", hasUnreceived(mails) ? 1 : 0);
+                merged.put("pushFlags", pushFlags);
+            } else {
+                merged.getJSONObject("pushFlags").put("hasGifts", hasUnreceived(mails) ? 1 : 0);
             }
-            mergeInto(merged, applied.getJSONObject("modified"));
-            mailInstanceDao.setState(uid, mailId, 1);
-            received++;
+            LOGGER.info("[mail] receiveAllMail 领取 {} 封，共 {} 件附件", received, granted.size());
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", merged);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject out = new JSONObject(true);
+            out.put("result", 0);
+            out.put("items", granted);
+            out.put("playerDataDelta", playerDataDelta);
+            return out;
         }
-        userDao.setUserData(account.getUid(), UserSyncData);
-
-        if (!merged.containsKey("pushFlags")) {
-            JSONObject pushFlags = new JSONObject(true);
-            pushFlags.put("hasGifts", hasUnreceived(mails) ? 1 : 0);
-            merged.put("pushFlags", pushFlags);
-        } else {
-            merged.getJSONObject("pushFlags").put("hasGifts", hasUnreceived(mails) ? 1 : 0);
-        }
-        LOGGER.info("[mail] receiveAllMail 领取 {} 封，共 {} 件附件", received, granted.size());
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", merged);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject out = new JSONObject(true);
-        out.put("result", 0);
-        out.put("items", granted);
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
     }
 
     private static void mergeInto(JSONObject target, JSONObject source) {

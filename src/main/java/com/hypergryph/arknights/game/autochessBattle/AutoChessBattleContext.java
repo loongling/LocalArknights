@@ -19,6 +19,26 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 public final class AutoChessBattleContext {
 
+    /**
+     * 把房间表里的 modeId 归一成客户端认识的 {@code mode_*}。
+     *
+     * <p>房间表里存的是活动 id（{@code act3autochess}），客户端拿它去查
+     * {@code activity.AUTOCHESS.act3autochess.battleDataDict[<modeId>]} 会报
+     * 「Invalid battleDataDict for mode :act3autochess」（客户端日志实测），
+     * 所以下发前必须转成真实的模式 id。
+     */
+    public static String normMode(String modeId) {
+        if (modeId == null || modeId.trim().isEmpty()) {
+            return "mode_multi_funny";
+        }
+        String m = modeId.trim();
+        if (m.startsWith("mode_")) {
+            return m;
+        }
+        // 活动 id / 其它脏值：按人数兜底到多人普通（2 人房用 funny 更稳）
+        return "mode_multi_funny";
+    }
+
     /** 一名玩家的名片字段（全部是 802/300 里能直接用的原始字符串） */
     public static final class Player {
         public long uid;
@@ -34,6 +54,9 @@ public final class AutoChessBattleContext {
         public int hp = 25;
         public int shopLv = 1;
         public boolean dead = false;
+
+        /** 该玩家拥有的干员 id 集合（棋子池来源，register 时从存档填充） */
+        public java.util.Set<String> ownedCharIds = new java.util.HashSet<>();
     }
 
     /** 一局的对战上下文 */
@@ -66,7 +89,7 @@ public final class AutoChessBattleContext {
             if (room != null) {
                 Object m = room.get("modeId");
                 if (m != null && !String.valueOf(m).isEmpty()) {
-                    ctx.modeId = String.valueOf(m);
+                    ctx.modeId = normMode(String.valueOf(m));
                 }
                 Object s = room.get("stageId");
                 if (s != null && !String.valueOf(s).isEmpty()) {
@@ -109,6 +132,9 @@ public final class AutoChessBattleContext {
                     Object band = r.get("bandId");
                     p.bandId = band == null ? "" : String.valueOf(band);
                     fillCard(p);
+                    // 盟约决定初始血量
+                    p.hp = com.hypergryph.arknights.game.autochessBattle.Op300.bandHp(p.bandId);
+                    fillOwnedChars(p);
                     ctx.players.add(p);
                 }
             }
@@ -141,6 +167,37 @@ public final class AutoChessBattleContext {
         if (c[3] != null && !c[3].isEmpty() && !"0".equals(c[3])) { p.avatar = c[3]; }
         if (c[4] != null && !c[4].isEmpty()) { p.secretary = c[4]; }
         if (c[5] != null && !c[5].isEmpty()) { p.skin = c[5]; }
+    }
+
+    /** 从存档里取出该玩家拥有的干员 id（棋子池用） */
+    private static void fillOwnedChars(Player p) {
+        try {
+            String json = com.hypergryph.arknights.core.dao.userDao.queryUserJsonByUid(p.uid);
+            if (json == null || json.isEmpty()) {
+                return;
+            }
+            com.alibaba.fastjson.JSONObject user =
+                    com.alibaba.fastjson.JSON.parseObject(json);
+            com.alibaba.fastjson.JSONObject troop =
+                    user == null ? null : user.getJSONObject("troop");
+            com.alibaba.fastjson.JSONObject chars =
+                    troop == null ? null : troop.getJSONObject("chars");
+            if (chars == null) {
+                return;
+            }
+            for (String inst : chars.keySet()) {
+                com.alibaba.fastjson.JSONObject c = chars.getJSONObject(inst);
+                String cid = c == null ? null : c.getString("charId");
+                if (cid != null && !cid.isEmpty()) {
+                    p.ownedCharIds.add(cid);
+                }
+            }
+            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家 {} 拥有干员 {} 个",
+                    p.uidStr, p.ownedCharIds.size());
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] 读取玩家干员失败 uid="
+                    + p.uidStr + ": " + e);
+        }
     }
 
     /** 按 uid 找本局上下文；找不到说明房间数据没登记（比如服重启过） */

@@ -34,41 +34,47 @@ public class charRotation {
         if (account == null) {
             return (JSONObject) holder.remove("__error");
         }
-        JSONObject userData = holder.getJSONObject("user");
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
 
-        String instId = jsonBody.getString("instId");
-        int flag = jsonBody.getIntValue("flag");
-        JSONObject data = jsonBody.getJSONObject("data");
+            String instId = jsonBody.getString("instId");
+            int flag = jsonBody.getIntValue("flag");
+            JSONObject data = jsonBody.getJSONObject("data");
 
-        if (data == null) {
-            response.setStatus(400);
-            return createErrorResponse(400, "missing data");
+            if (data == null) {
+                response.setStatus(400);
+                return createErrorResponse(400, "missing data");
+            }
+
+            JSONObject charRotation = ensureCharRotation(userData);
+            JSONObject presets = charRotation.getJSONObject("preset");
+
+            // instId 缺省时落到当前预设
+            if (instId == null || instId.isEmpty()) {
+                instId = charRotation.getString("current");
+            }
+            JSONObject preset = instId == null ? null : presets.getJSONObject(instId);
+            if (preset == null) {
+                response.setStatus(400);
+                ArknightsApplication.LOGGER.warn("[charRotation] 预设 {} 不存在，现有预设: {}",
+                        instId, presets.keySet());
+                return createErrorResponse(404, "preset_not_found: " + instId);
+            }
+
+            // 官方 updatePreset 只回**被改动的那几个字段**，所以先拍快照再 diff
+            JSONObject snapshot = JSONObject.parseObject(preset.toJSONString());
+            applyPresetUpdate(preset, flag, data);
+            JSONObject updated = diffPreset(snapshot, preset);
+            userDao.setUserData(uid, userData);
+
+            ArknightsApplication.LOGGER.info("[charRotation] updatePreset instId={} flag={} 改动字段={}",
+                    instId, flag, updated.keySet());
+            return deltaPresetUpdate(instId, updated);
         }
-
-        JSONObject charRotation = ensureCharRotation(userData);
-        JSONObject presets = charRotation.getJSONObject("preset");
-
-        // instId 缺省时落到当前预设
-        if (instId == null || instId.isEmpty()) {
-            instId = charRotation.getString("current");
-        }
-        JSONObject preset = instId == null ? null : presets.getJSONObject(instId);
-        if (preset == null) {
-            response.setStatus(400);
-            ArknightsApplication.LOGGER.warn("[charRotation] 预设 {} 不存在，现有预设: {}",
-                    instId, presets.keySet());
-            return createErrorResponse(404, "preset_not_found: " + instId);
-        }
-
-        // 官方 updatePreset 只回**被改动的那几个字段**，所以先拍快照再 diff
-        JSONObject snapshot = JSONObject.parseObject(preset.toJSONString());
-        applyPresetUpdate(preset, flag, data);
-        JSONObject updated = diffPreset(snapshot, preset);
-        userDao.setUserData(account.getUid(), userData);
-
-        ArknightsApplication.LOGGER.info("[charRotation] updatePreset instId={} flag={} 改动字段={}",
-                instId, flag, updated.keySet());
-        return deltaPresetUpdate(instId, updated);
     }
 
     private static final int MAX_PRESETS = 10;
@@ -86,47 +92,53 @@ public class charRotation {
         if (account == null) {
             return (JSONObject) userData.remove("__error");
         }
-        userData = userData.getJSONObject("user");
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            userData = JSONObject.parseObject(latest.getUser());
 
-        JSONObject charRotation = ensureCharRotation(userData);
-        JSONObject presets = charRotation.getJSONObject("preset");
-        if (presets.size() >= MAX_PRESETS) {
-            response.setStatus(400);
-            ArknightsApplication.LOGGER.warn("[charRotation] 预设数量已达上限 {}/{}", presets.size(), MAX_PRESETS);
-            return createErrorResponse(400, "preset_limit_reached: " + MAX_PRESETS);
-        }
-
-        int maxId = 0;
-        for (String key : presets.keySet()) {
-            try {
-                maxId = Math.max(maxId, Integer.parseInt(key));
-            } catch (NumberFormatException ignored) {
+            JSONObject charRotation = ensureCharRotation(userData);
+            JSONObject presets = charRotation.getJSONObject("preset");
+            if (presets.size() >= MAX_PRESETS) {
+                response.setStatus(400);
+                ArknightsApplication.LOGGER.warn("[charRotation] 预设数量已达上限 {}/{}", presets.size(), MAX_PRESETS);
+                return createErrorResponse(400, "preset_limit_reached: " + MAX_PRESETS);
             }
+
+            int maxId = 0;
+            for (String key : presets.keySet()) {
+                try {
+                    maxId = Math.max(maxId, Integer.parseInt(key));
+                } catch (NumberFormatException ignored) {
+                }
+            }
+            String newId = String.valueOf(maxId + 1);
+
+            JSONObject preset = defaultPreset(presets, charRotation);
+            presets.put(newId, preset);
+
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[charRotation] createPreset -> instId={} 共 {} 个预设",
+                    newId, presets.size());
+
+            JSONObject presetMap = new JSONObject(true);
+            presetMap.put(newId, preset);
+            JSONObject charRotationDelta = new JSONObject(true);
+            charRotationDelta.put("preset", presetMap);
+            JSONObject modified = new JSONObject(true);
+            modified.put("charRotation", charRotationDelta);
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("instId", newId);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        String newId = String.valueOf(maxId + 1);
-
-        JSONObject preset = defaultPreset(presets, charRotation);
-        presets.put(newId, preset);
-
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[charRotation] createPreset -> instId={} 共 {} 个预设",
-                newId, presets.size());
-
-        JSONObject presetMap = new JSONObject(true);
-        presetMap.put(newId, preset);
-        JSONObject charRotationDelta = new JSONObject(true);
-        charRotationDelta.put("preset", presetMap);
-        JSONObject modified = new JSONObject(true);
-        modified.put("charRotation", charRotationDelta);
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("instId", newId);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     @PostMapping({"/setCurrent", "/setCurrentPreset"})
@@ -142,84 +154,90 @@ public class charRotation {
         if (account == null) {
             return (JSONObject) holder.remove("__error");
         }
-        JSONObject userData = holder.getJSONObject("user");
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
 
-        String instId = jsonBody.getString("instId");
-        JSONObject charRotation = ensureCharRotation(userData);
-        JSONObject presets = charRotation.getJSONObject("preset");
-        JSONObject preset = instId == null ? null : presets.getJSONObject(instId);
-        if (preset == null) {
-            response.setStatus(400);
-            ArknightsApplication.LOGGER.warn("[charRotation] setCurrent 预设 {} 不存在，现有: {}",
-                    instId, presets.keySet());
-            return createErrorResponse(404, "preset_not_found: " + instId);
-        }
-
-        charRotation.put("current", instId);
-
-        // 连带同步主页展示字段
-        String profile = preset.getString("profile");
-        String secretary = profile;
-        if (profile != null && profile.contains("#")) {
-            secretary = profile.substring(0, profile.indexOf('#'));
-        }
-        boolean profileSp = preset.getBooleanValue("profileSp");
-        String background = preset.getString("background");
-        String homeTheme = preset.getString("homeTheme");
-
-        JSONObject status = userData.getJSONObject("status");
-        if (status != null) {
-            if (secretary != null) {
-                status.put("secretary", secretary);
+            String instId = jsonBody.getString("instId");
+            JSONObject charRotation = ensureCharRotation(userData);
+            JSONObject presets = charRotation.getJSONObject("preset");
+            JSONObject preset = instId == null ? null : presets.getJSONObject(instId);
+            if (preset == null) {
+                response.setStatus(400);
+                ArknightsApplication.LOGGER.warn("[charRotation] setCurrent 预设 {} 不存在，现有: {}",
+                        instId, presets.keySet());
+                return createErrorResponse(404, "preset_not_found: " + instId);
             }
-            if (profile != null) {
-                status.put("secretarySkinId", profile);
+
+            charRotation.put("current", instId);
+
+            // 连带同步主页展示字段
+            String profile = preset.getString("profile");
+            String secretary = profile;
+            if (profile != null && profile.contains("#")) {
+                secretary = profile.substring(0, profile.indexOf('#'));
             }
-            status.put("secretarySkinSp", profileSp);
-        }
-        JSONObject backgroundNode = userData.getJSONObject("background");
-        if (backgroundNode != null && background != null) {
-            backgroundNode.put("selected", background);
-        }
-        JSONObject homeThemeNode = userData.getJSONObject("homeTheme");
-        if (homeThemeNode != null && homeTheme != null) {
-            homeThemeNode.put("selected", homeTheme);
-        }
+            boolean profileSp = preset.getBooleanValue("profileSp");
+            String background = preset.getString("background");
+            String homeTheme = preset.getString("homeTheme");
 
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[charRotation] 当前预设 -> {}（秘书={} 背景={} 主题={}）",
-                instId, secretary, background, homeTheme);
+            JSONObject status = userData.getJSONObject("status");
+            if (status != null) {
+                if (secretary != null) {
+                    status.put("secretary", secretary);
+                }
+                if (profile != null) {
+                    status.put("secretarySkinId", profile);
+                }
+                status.put("secretarySkinSp", profileSp);
+            }
+            JSONObject backgroundNode = userData.getJSONObject("background");
+            if (backgroundNode != null && background != null) {
+                backgroundNode.put("selected", background);
+            }
+            JSONObject homeThemeNode = userData.getJSONObject("homeTheme");
+            if (homeThemeNode != null && homeTheme != null) {
+                homeThemeNode.put("selected", homeTheme);
+            }
 
-        JSONObject crDelta = new JSONObject(true);
-        crDelta.put("current", instId);
-        JSONObject modified = new JSONObject(true);
-        modified.put("charRotation", crDelta);
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[charRotation] 当前预设 -> {}（秘书={} 背景={} 主题={}）",
+                    instId, secretary, background, homeTheme);
 
-        if (status != null) {
-            JSONObject statusDelta = new JSONObject(true);
-            statusDelta.put("secretary", secretary);
-            statusDelta.put("secretarySkinId", profile);
-            statusDelta.put("secretarySkinSp", profileSp);
-            modified.put("status", statusDelta);
+            JSONObject crDelta = new JSONObject(true);
+            crDelta.put("current", instId);
+            JSONObject modified = new JSONObject(true);
+            modified.put("charRotation", crDelta);
+
+            if (status != null) {
+                JSONObject statusDelta = new JSONObject(true);
+                statusDelta.put("secretary", secretary);
+                statusDelta.put("secretarySkinId", profile);
+                statusDelta.put("secretarySkinSp", profileSp);
+                modified.put("status", statusDelta);
+            }
+            if (background != null) {
+                JSONObject bgDelta = new JSONObject(true);
+                bgDelta.put("selected", background);
+                modified.put("background", bgDelta);
+            }
+            if (homeTheme != null) {
+                JSONObject themeDelta = new JSONObject(true);
+                themeDelta.put("selected", homeTheme);
+                modified.put("homeTheme", themeDelta);
+            }
+
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject result = new JSONObject(true);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
         }
-        if (background != null) {
-            JSONObject bgDelta = new JSONObject(true);
-            bgDelta.put("selected", background);
-            modified.put("background", bgDelta);
-        }
-        if (homeTheme != null) {
-            JSONObject themeDelta = new JSONObject(true);
-            themeDelta.put("selected", homeTheme);
-            modified.put("homeTheme", themeDelta);
-        }
-
-        JSONObject playerDataDelta = new JSONObject(true);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject result = new JSONObject(true);
-        result.put("playerDataDelta", playerDataDelta);
-        return result;
     }
 
     @PostMapping("/deletePreset")
@@ -235,34 +253,40 @@ public class charRotation {
         if (account == null) {
             return (JSONObject) userData.remove("__error");
         }
-        userData = userData.getJSONObject("user");
+        Long uid = account.getUid();
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            userData = JSONObject.parseObject(latest.getUser());
 
-        String instId = jsonBody.getString("instId");
-        JSONObject charRotation = ensureCharRotation(userData);
-        JSONObject presets = charRotation.getJSONObject("preset");
-        if (instId == null || !presets.containsKey(instId)) {
-            response.setStatus(400);
-            ArknightsApplication.LOGGER.warn("[charRotation] deletePreset 预设 {} 不存在，现有: {}",
-                    instId, presets.keySet());
-            return createErrorResponse(404, "preset_not_found: " + instId);
+            String instId = jsonBody.getString("instId");
+            JSONObject charRotation = ensureCharRotation(userData);
+            JSONObject presets = charRotation.getJSONObject("preset");
+            if (instId == null || !presets.containsKey(instId)) {
+                response.setStatus(400);
+                ArknightsApplication.LOGGER.warn("[charRotation] deletePreset 预设 {} 不存在，现有: {}",
+                        instId, presets.keySet());
+                return createErrorResponse(404, "preset_not_found: " + instId);
+            }
+            if (presets.size() <= 1) {
+                response.setStatus(400);
+                return createErrorResponse(400, "cannot_delete_last_preset");
+            }
+
+            if (instId.equals(charRotation.getString("current"))) {
+                response.setStatus(400);
+                ArknightsApplication.LOGGER.warn("[charRotation] 拒绝删除当前预设 {}", instId);
+                return createErrorResponse(5847, "charRotation deletePreset can not delete current");
+            }
+
+            presets.remove(instId);
+
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[charRotation] deletePreset {} 完成，剩 {} 个，deleted 已下发",
+                    instId, presets.size());
+            return deltaWithDeletedPreset(charRotation, instId, false);
         }
-        if (presets.size() <= 1) {
-            response.setStatus(400);
-            return createErrorResponse(400, "cannot_delete_last_preset");
-        }
-
-        if (instId.equals(charRotation.getString("current"))) {
-            response.setStatus(400);
-            ArknightsApplication.LOGGER.warn("[charRotation] 拒绝删除当前预设 {}", instId);
-            return createErrorResponse(5847, "charRotation deletePreset can not delete current");
-        }
-
-        presets.remove(instId);
-
-        userDao.setUserData(account.getUid(), userData);
-        ArknightsApplication.LOGGER.info("[charRotation] deletePreset {} 完成，剩 {} 个，deleted 已下发",
-                instId, presets.size());
-        return deltaWithDeletedPreset(charRotation, instId, false);
     }
 
     private Account auth(String secret, HttpServletResponse response, JSONObject holder) {
@@ -595,5 +619,98 @@ public class charRotation {
         result.put("msg", message);
         result.put("message", "server error");
         return result;
+    }
+
+    /**
+     * 预设随机化（old6/01 新增，客户端路由 {@code /charRotation/setPresetRandom}）。
+     *
+     * <p>请求：{@code {"presetId":"1","random":true}}（兼容 {@code preset} / {@code randomEnable} 写法）。
+     * 写入 {@code charRotation.preset[presetId].random}，回传该字段增量。
+     *
+     * <p><b>UNVERIFIED</b>：官服抓包/存档里没有 setPresetRandom 的请求体与响应样本
+     * （存档 {@code charRotation.preset[*]} 实测只有 name/background/homeTheme/profile/
+     * profileInst/slots/profileSp/skinSp），这里按「随机开关落库 + 幂等」的最小语义实现，
+     * 待后续抓包核对字段名后可只改本方法。
+     */
+    @PostMapping("/setPresetRandom")
+    public JSONObject setPresetRandom(@RequestHeader(value = "secret", required = false) String secret,
+                                      @RequestBody(required = false) JSONObject jsonBody,
+                                      HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /charRotation/setPresetRandom " + jsonBody);
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return createErrorResponse(2, "无法查询到此账户");
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(500);
+            JSONObject banned = new JSONObject(true);
+            banned.put("statusCode", 403);
+            banned.put("error", "Bad Request");
+            banned.put("message", "error");
+            return banned;
+        }
+        String presetId = jsonBody == null ? null : jsonBody.getString("presetId");
+        if (presetId == null) {
+            presetId = jsonBody == null ? null : jsonBody.getString("preset");
+        }
+        if (presetId == null) {
+            presetId = jsonBody == null ? null : jsonBody.getString("id");
+        }
+        if (presetId == null) {
+            presetId = "1";
+        }
+        boolean random = true;
+        if (jsonBody != null) {
+            if (jsonBody.containsKey("random")) {
+                random = jsonBody.getBooleanValue("random");
+            } else if (jsonBody.containsKey("randomEnable")) {
+                random = jsonBody.getBooleanValue("randomEnable");
+            }
+        }
+        final String presetIdFinal = presetId;
+        final boolean randomFinal = random;
+        final Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                return createErrorResponse(2, "无法查询到此账户");
+            }
+            JSONObject userData = JSONObject.parseObject(fresh.get(0).getUser());
+            JSONObject charRotation = userData.getJSONObject("charRotation");
+            if (charRotation == null) {
+                charRotation = new JSONObject(true);
+                userData.put("charRotation", charRotation);
+            }
+            JSONObject preset = charRotation.getJSONObject("preset");
+            if (preset == null) {
+                preset = new JSONObject(true);
+                charRotation.put("preset", preset);
+            }
+            JSONObject one = preset.getJSONObject(presetIdFinal);
+            if (one == null) {
+                one = new JSONObject(true);
+                preset.put(presetIdFinal, one);
+            }
+            one.put("random", randomFinal);
+            userDao.setUserData(uid, userData);
+
+            JSONObject presetDelta = new JSONObject(true);
+            presetDelta.put("random", randomFinal);
+            JSONObject presetsDelta = new JSONObject(true);
+            presetsDelta.put(presetIdFinal, presetDelta);
+            JSONObject charRotationDelta = new JSONObject(true);
+            charRotationDelta.put("preset", presetsDelta);
+            JSONObject modified = new JSONObject(true);
+            modified.put("charRotation", charRotationDelta);
+            JSONObject playerDataDelta = new JSONObject(true);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+            JSONObject result = new JSONObject(true);
+            result.put("result", 0);
+            result.put("playerDataDelta", playerDataDelta);
+            return result;
+        }
     }
 }

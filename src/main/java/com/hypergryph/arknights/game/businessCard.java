@@ -36,110 +36,115 @@ public class businessCard {
             return (JSONObject) holder.remove("__error");
         }
         long uid = account.getUid();
-        JSONObject userData = holder.getJSONObject("user");
+        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latest.getUser());
 
-        // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
-        String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        int flag = jsonBody.getIntValue("flag");
-        JSONObject content = jsonBody.getJSONObject("content");
+            // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
+            String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
+            int flag = jsonBody.getIntValue("flag");
+            JSONObject content = jsonBody.getJSONObject("content");
 
-        if (content == null) {
-            response.setStatus(400);
-            return errorResponse(222, "validation", "\"content\" is required");
-        }
-        if (!content.containsKey("skinId")) {
-            response.setStatus(400);
-            return errorResponse(222, "validation", "\"content.skinId\" is required");
-        }
-        if (!content.containsKey("skinTmpl")) {
-            response.setStatus(400);
-            return errorResponse(222, "validation", "\"content.skinTmpl\" is required");
-        }
-        if (!content.containsKey("component")) {
-            response.setStatus(400);
-            return errorResponse(222, "validation", "\"content.component\" is required");
-        }
-        if (!content.containsKey("misc")) {
-            response.setStatus(400);
-            return errorResponse(222, "validation", "\"content.misc\" is required");
-        }
-
-        String skinId = content.getString("skinId");
-        JSONArray component = content.getJSONArray("component");
-        JSONObject misc = content.getJSONObject("misc");
-        // misc 非 null 时才校验 0/1（官方不接受 true/false）
-        if (misc != null) {
-            Object showDetail = misc.get("showDetail");
-            Object showBirthday = misc.get("showBirthday");
-            if (!isZeroOrOne(showDetail)) {
+            if (content == null) {
                 response.setStatus(400);
-                return errorResponse(222, "validation", "\"content.misc.showDetail\" must be one of [0, 1]");
+                return errorResponse(222, "validation", "\"content\" is required");
             }
-            if (!isZeroOrOne(showBirthday)) {
+            if (!content.containsKey("skinId")) {
                 response.setStatus(400);
-                return errorResponse(222, "validation", "\"content.misc.showBirthday\" must be one of [0, 1]");
+                return errorResponse(222, "validation", "\"content.skinId\" is required");
             }
-        }
-
-        if (flag == 0 || (flag & ~FLAG_ALL) != 0) {
-            response.setStatus(400);
-            return errorResponse(5525, "unknown server error", "invalid flag to edit name card");
-        }
-        if ((flag & FLAG_SKIN_TMPL) != 0 && (skinId == null || content.get("skinTmpl") == null)) {
-            response.setStatus(400);
-            return errorResponse(5847, "invalid parameter", "no skin tmpl change info");
-        }
-
-        JSONObject nameCardStyle = userData.getJSONObject("nameCardStyle");
-        if (nameCardStyle == null) {
-            nameCardStyle = defaultNameCardStyle();
-            userData.put("nameCardStyle", nameCardStyle);
-        }
-        JSONObject cardSkin = nameCardStyle.getJSONObject("skin");
-        if (cardSkin == null) {
-            cardSkin = new JSONObject(true);
-            cardSkin.put("selected", "nc_rhodes_default");
-            cardSkin.put("state", new JSONObject(true));
-            cardSkin.put("tmpl", new JSONObject(true));
-            nameCardStyle.put("skin", cardSkin);
-        }
-
-        if ((flag & FLAG_COMPONENT_ORDER) != 0 && component != null) {
-            nameCardStyle.put("componentOrder", component);
-        }
-        if ((flag & FLAG_SKIN_ID) != 0 && skinId != null) {
-            cardSkin.put("selected", skinId);
-        }
-        if ((flag & FLAG_MISC) != 0 && misc != null) {
-            JSONObject storedMisc = new JSONObject(true);
-            storedMisc.put("showDetail", intToBool(misc.get("showDetail")));
-            storedMisc.put("showBirthday", intToBool(misc.get("showBirthday")));
-            nameCardStyle.put("misc", storedMisc);
-        }
-        if ((flag & FLAG_SKIN_TMPL) != 0) {
-            JSONObject tmpl = cardSkin.getJSONObject("tmpl");
-            if (tmpl == null) {
-                tmpl = new JSONObject(true);
-                cardSkin.put("tmpl", tmpl);
+            if (!content.containsKey("skinTmpl")) {
+                response.setStatus(400);
+                return errorResponse(222, "validation", "\"content.skinTmpl\" is required");
             }
-            tmpl.put(skinId, content.getIntValue("skinTmpl"));
+            if (!content.containsKey("component")) {
+                response.setStatus(400);
+                return errorResponse(222, "validation", "\"content.component\" is required");
+            }
+            if (!content.containsKey("misc")) {
+                response.setStatus(400);
+                return errorResponse(222, "validation", "\"content.misc\" is required");
+            }
+
+            String skinId = content.getString("skinId");
+            JSONArray component = content.getJSONArray("component");
+            JSONObject misc = content.getJSONObject("misc");
+            // misc 非 null 时才校验 0/1（官方不接受 true/false）
+            if (misc != null) {
+                Object showDetail = misc.get("showDetail");
+                Object showBirthday = misc.get("showBirthday");
+                if (!isZeroOrOne(showDetail)) {
+                    response.setStatus(400);
+                    return errorResponse(222, "validation", "\"content.misc.showDetail\" must be one of [0, 1]");
+                }
+                if (!isZeroOrOne(showBirthday)) {
+                    response.setStatus(400);
+                    return errorResponse(222, "validation", "\"content.misc.showBirthday\" must be one of [0, 1]");
+                }
+            }
+
+            if (flag == 0 || (flag & ~FLAG_ALL) != 0) {
+                response.setStatus(400);
+                return errorResponse(5525, "unknown server error", "invalid flag to edit name card");
+            }
+            if ((flag & FLAG_SKIN_TMPL) != 0 && (skinId == null || content.get("skinTmpl") == null)) {
+                response.setStatus(400);
+                return errorResponse(5847, "invalid parameter", "no skin tmpl change info");
+            }
+
+            JSONObject nameCardStyle = userData.getJSONObject("nameCardStyle");
+            if (nameCardStyle == null) {
+                nameCardStyle = defaultNameCardStyle();
+                userData.put("nameCardStyle", nameCardStyle);
+            }
+            JSONObject cardSkin = nameCardStyle.getJSONObject("skin");
+            if (cardSkin == null) {
+                cardSkin = new JSONObject(true);
+                cardSkin.put("selected", "nc_rhodes_default");
+                cardSkin.put("state", new JSONObject(true));
+                cardSkin.put("tmpl", new JSONObject(true));
+                nameCardStyle.put("skin", cardSkin);
+            }
+
+            if ((flag & FLAG_COMPONENT_ORDER) != 0 && component != null) {
+                nameCardStyle.put("componentOrder", component);
+            }
+            if ((flag & FLAG_SKIN_ID) != 0 && skinId != null) {
+                cardSkin.put("selected", skinId);
+            }
+            if ((flag & FLAG_MISC) != 0 && misc != null) {
+                JSONObject storedMisc = new JSONObject(true);
+                storedMisc.put("showDetail", intToBool(misc.get("showDetail")));
+                storedMisc.put("showBirthday", intToBool(misc.get("showBirthday")));
+                nameCardStyle.put("misc", storedMisc);
+            }
+            if ((flag & FLAG_SKIN_TMPL) != 0) {
+                JSONObject tmpl = cardSkin.getJSONObject("tmpl");
+                if (tmpl == null) {
+                    tmpl = new JSONObject(true);
+                    cardSkin.put("tmpl", tmpl);
+                }
+                tmpl.put(skinId, content.getIntValue("skinTmpl"));
+            }
+
+            com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "EditBusinessCard", 1);
+            userDao.setUserData(uid, userData);
+            ArknightsApplication.LOGGER.info("[businessCard] uid={} flag={} 名片已更新（皮肤 {}）", uid, flag, skinId);
+
+            JSONObject modified = new JSONObject(true);
+            modified.put("nameCardStyle", nameCardStyle);
+            JSONObject playerDataDelta = new JSONObject(true);
+            // 实时重算任务并把 mission/openServerV3 增量带给客户端
+            com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            playerDataDelta.put("modified", modified);
+            playerDataDelta.put("deleted", new JSONObject(true));
+
+            JSONObject out = new JSONObject(true);
+            out.put("playerDataDelta", playerDataDelta);
+            return out;
         }
-
-        com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "EditBusinessCard", 1);
-        userDao.setUserData(uid, userData);
-        ArknightsApplication.LOGGER.info("[businessCard] uid={} flag={} 名片已更新（皮肤 {}）", uid, flag, skinId);
-
-        JSONObject modified = new JSONObject(true);
-        modified.put("nameCardStyle", nameCardStyle);
-        JSONObject playerDataDelta = new JSONObject(true);
-        // 实时重算任务并把 mission/openServerV3 增量带给客户端
-        com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
-        playerDataDelta.put("modified", modified);
-        playerDataDelta.put("deleted", new JSONObject(true));
-
-        JSONObject out = new JSONObject(true);
-        out.put("playerDataDelta", playerDataDelta);
-        return out;
     }
 
     @PostMapping("/getOtherPlayerNameCard")

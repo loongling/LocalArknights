@@ -773,6 +773,10 @@ public final class MissionHelper {
         int idx = itemId.indexOf("_token");
         String actId = idx > 0 ? itemId.substring(0, idx) : null;
         if (actId == null || !actId.startsWith("act")) {
+            // 前缀规则覆盖不到的非前缀代币（44 个）：用 activity_table.activityItems 反查
+            actId = activityActIdOfItem(itemId);
+        }
+        if (actId == null || actId.isEmpty()) {
             return false;
         }
         JSONObject activity = user.getJSONObject("activity");
@@ -961,7 +965,55 @@ public final class MissionHelper {
      * 这些任务的条件在表里只有文字描述（没有 template/param），私服按「可直接完成」处理，
      * 领奖后会通过 OPEN_SERVER_CREDIT 累加里程碑积分。
      */
-    public static boolean ensureGuideV3(JSONObject user) {
+    
+    /** activity_table.activityItems 的反转索引：itemId → actId（169 组） */
+    private static JSONObject ACTIVITY_ITEM_TO_ACT;
+
+    private static synchronized void loadActivityItemIndex() {
+        if (ACTIVITY_ITEM_TO_ACT != null) {
+            return;
+        }
+        ACTIVITY_ITEM_TO_ACT = new JSONObject(true);
+        String path = System.getProperty("user.dir") + "/data/excel/activity_table.json";
+        try {
+            JSONObject table = JSONObject.parseObject(
+                    new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                            java.nio.charset.StandardCharsets.UTF_8));
+            // 结构：activityItems = { actId: [itemId, ...] }
+            JSONObject items = table == null ? null : table.getJSONObject("activityItems");
+            if (items != null) {
+                for (String actId : items.keySet()) {
+                    JSONArray list = items.getJSONArray(actId);
+                    if (list == null) {
+                        continue;
+                    }
+                    for (int i = 0; i < list.size(); i++) {
+                        String itemId = list.getString(i);
+                        if (itemId != null && !itemId.isEmpty()) {
+                            ACTIVITY_ITEM_TO_ACT.put(itemId, actId);
+                        }
+                    }
+                }
+            }
+            ArknightsApplication.LOGGER.info("[MissionHelper] 活动代币反查索引 {} 条", ACTIVITY_ITEM_TO_ACT.size());
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[MissionHelper] 读取 activityItems 失败: {}", e.toString());
+        }
+    }
+
+    /**
+     * ACTIVITY_ITEM 代币 id → actId 反查（前缀规则覆盖不到的非前缀代币）。
+     * 数据源：activity_table.activityItems（{actId: [itemId...]}，已反转）。
+     */
+    private static String activityActIdOfItem(String itemId) {
+        if (itemId == null) {
+            return null;
+        }
+        loadActivityItemIndex();
+        return ACTIVITY_ITEM_TO_ACT.getString(itemId);
+    }
+
+public static boolean ensureGuideV3(JSONObject user) {
         if (user == null) {
             return false;
         }

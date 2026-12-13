@@ -92,17 +92,40 @@ public class prod {
         return ArknightsApplication.serverConfig.getJSONObject("version").getJSONObject("android");
     }
 
+    /**
+     * 公告元数据。config.json 缺 {@code announce} 节点时返回空结构而不是抛 NPE（原来会 500）。
+     */
+    private static JSONObject announceMeta(String key) {
+        com.alibaba.fastjson.JSONObject cfg = ArknightsApplication.serverConfig;
+        com.alibaba.fastjson.JSONObject announce = cfg == null ? null : cfg.getJSONObject("announce");
+        com.alibaba.fastjson.JSONObject node = announce == null ? null : announce.getJSONObject(key);
+        if (node != null) {
+            return node;
+        }
+        com.alibaba.fastjson.JSONObject empty = new com.alibaba.fastjson.JSONObject(true);
+        if ("preannouncement".equals(key)) {
+            empty.put("preAnnounceId", "");
+            empty.put("announceList", new com.alibaba.fastjson.JSONArray());
+        } else {
+            empty.put("focusAnnounceId", "");
+            empty.put("announceList", new com.alibaba.fastjson.JSONArray());
+        }
+        return empty;
+    }
+
     @RequestMapping({"/announce_meta/Android/preannouncement.meta.json"})
     public JSONObject PreAnnouncement(HttpServletRequest request) {
-        return ArknightsApplication.serverConfig.getJSONObject("announce").getJSONObject("preannouncement");
+        return announceMeta("preannouncement");
     }
 
     @RequestMapping({"/announce_meta/Android/announcement.meta.json"})
     public JSONObject announcement(HttpServletRequest request) {
-        return ArknightsApplication.serverConfig.getJSONObject("announce").getJSONObject("announcement");
+        return announceMeta("announcement");
     }
 
-    @GetMapping("/announce_meta/Android/preannouncement.meta.json")
+    // 注意：这里原来和上面 PreAnnouncement 抢同一个路径（@RequestMapping 全方法 + @GetMapping），
+    // Spring 会报 Ambiguous mapping；按本方法自己的日志语义改到网关路径。
+    @GetMapping("/gate/meta/Android")
     public Map<String, Object> prodGateMeta() {
         ArknightsApplication.LOGGER.info("请求网关信息: /api/gate/meta/Android");
 
