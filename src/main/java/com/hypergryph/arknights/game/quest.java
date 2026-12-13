@@ -277,15 +277,8 @@ public class quest {
         String battleId = BattleData.getString("battleId");
         String stageId = /*resolveBattleStage(battleId);*/ battleId;
 
-        // 模组解锁任务：按这场战斗的真实数据推进（解析不出的模板一律不推进）
-        // 变化项收集到 equipMissionDelta，末尾作为 playerDataDelta.modified.equipment 下发（与官服一致）
+        // 模组任务变化项（末尾作为 playerDataDelta.modified.equipment 下发，与官服一致）
         JSONObject equipMissionDelta = new JSONObject(true);
-        try {
-            com.hypergryph.arknights.core.function.checkBattleEquipUlk
-                    .record(UserSyncData, BattleData, equipMissionDelta);
-        } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[battleFinish] 推进模组任务失败 uid={}: {}", uid, e.toString());
-        }
 
         JSONObject stage_table = stageId == null ? null : stageTable.getJSONObject(stageId);
         if (stage_table == null) {
@@ -322,7 +315,19 @@ public class quest {
             ArknightsApplication.LOGGER.info("[battleFinish] 补建关卡记录 " + stageId);
         }
         if (dungeonStages.getJSONObject(stageId).getIntValue("practiceTimes") == 1) {
+            // 练习/演习不推进模组解锁任务
             return handlePracticeMode(UserSyncData, uid, stageId);
+        }
+
+        // 模组解锁任务：只在这一局是「正常作战且通关」时推进
+        // - 练习/演习：上面已 return
+        // - 失败(completeState==1)：record() 内部会直接返回 0
+        // - 代理作战(isReplay)：每场只结算一次，资源翻倍不影响进度
+        try {
+            com.hypergryph.arknights.core.function.checkBattleEquipUlk
+                    .record(UserSyncData, BattleData, equipMissionDelta);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[battleFinish] 推进模组任务失败 uid={}: {}", uid, e.toString());
         }
 
         // 6. 处理正常战斗

@@ -667,6 +667,10 @@ public final class checkBattleEquipUlk {
         if (missionsDef.isEmpty() || equipDict == null || equipDict.isEmpty()) {
             return 0;
         }
+        // 失败结算不推进模组任务（completeState: 1=失败，2/3=通关）
+        if (battleData.getIntValue("completeState") == 1) {
+            return 0;
+        }
         String battleStage = battleData.getString("stageId");
         Metrics metrics = collect(userData, battleData);
         if (metrics.damage.isEmpty() && metrics.kills.isEmpty() && metrics.spawn.isEmpty()
