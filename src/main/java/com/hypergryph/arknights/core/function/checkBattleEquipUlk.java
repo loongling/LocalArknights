@@ -6,26 +6,28 @@ import com.hypergryph.arknights.ArknightsApplication;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 /**
- * 按**真实战斗数据**推进模组解锁任务（{@code user.equipment.missions}）。
+ * 按真实战斗数据推进模组解锁任务（{@code user.equipment.missions}），完整覆盖 uniequip_table 全部 32 种模板。
  *
  * <p>数据来源（/quest/battleFinish 解密后的 BattleData）：
  * <ul>
  *   <li>{@code battleData.stats.charList[instId][6]} —— 6 槽伤害：0=NONE 1=物理 2=魔法 3=真实 4=治疗 5=元素</li>
- *   <li>{@code charList[instId][5]} —— 元素破条次数</li>
+ *   <li>{@code charList[instId][5]} —— 元素破条次数（长 5，索引 = elemType - 1）</li>
  *   <li>{@code charStats} —— 按干员的 {@code SPAWN}/{@code DEAD}/{@code WITHDRAW}</li>
  *   <li>{@code skillTrigStats} —— 按「技能×干员」的释放次数</li>
  *   <li>{@code extraBattleInfo} —— 键形如 {@code KILL_COUNT,<charId>}、{@code OUTPUT_DAMAGE_TOTAL,<charId>}、
- *       {@code DEATHDETAIL,<charId>,<enemyTag|enemyId>}、{@code SIMPLE,<enemyId>,fall_down}</li>
+ *       {@code OUTOUT_ELEMENT_DAMAGE_TOTAL,<charId>}、{@code DEATHDETAIL,<charId>,<enemyTag|enemyId>}、
+ *       {@code SIMPLE,<enemyId>,fall_down}</li>
+ *   <li>{@code journal.logs} —— 部署顺序线索（用于 EquipmentDeployCharOrder / EquipmentDeployOneNoEvac）</li>
  * </ul>
- *
- * <p>只推进「参数能可靠解析」的模板；解析不出来的一律跳过（绝不瞎加），
- * 这样不会把任务推到错误方向。
  */
 public final class checkBattleEquipUlk {
 
@@ -35,7 +37,7 @@ public final class checkBattleEquipUlk {
     /** uniequip_table.missionList 懒加载 */
     private static volatile JSONObject MISSION_TABLE = null;
 
-    static JSONObject missionTable() {
+    public static JSONObject missionTable() {
         JSONObject cached = MISSION_TABLE;
         if (cached != null) {
             return cached;
@@ -56,10 +58,83 @@ public final class checkBattleEquipUlk {
         return out;
     }
 
+    /**
+     * 按 uniequip_table 全部 32 种模板精确计算存档目标值（target）。
+     * 供 charBuild.missionTargetOf、repairEquipMissions 及战斗结算自愈共用。
+     */
+    public static int targetOf(JSONObject missionDef) {
+        if (missionDef == null) {
+            return 1;
+        }
+        String template = missionDef.getString("template");
+        JSONArray params = missionDef.getJSONArray("paramList");
+        if (template == null || params == null || params.isEmpty()) {
+            return 1;
+        }
+        switch (template) {
+            // 单局指定关卡达标型（进度条均为 0/1）
+            case "EquipmentCharKilledStage":
+            case "EquipmentDamageStage":
+            case "EquipmentDamageTypeStage":
+            case "EquipmentDeployOneNoEvac":
+            case "EquipmentElementBurstStage":
+            case "EquipmentEventStageKill":
+            case "EquipmentEventStageMore":
+            case "EquipmentSkillCastStage":
+            case "EquipmentSquadNoAnyDead":
+            case "EquipmentSquadNum":
+            case "EquipmentSquadPos":
+            case "EquipmentSquadPro":
+            case "EquipmentSquadProEx":
+            case "EquipmentSquadStar":
+            case "EquipmentStageDeployCntAndSpec":
+                return 1;
+            // 多局达标计数型（param[0] 为要求局数）
+            case "EquipmentBattleCharDamage":
+            case "EquipmentBattleCharKilled":
+            case "EquipmentDeployCharAndKillCnt":
+            case "EquipmentDeployCharOrder":
+            case "EquipmentDeployStage":
+            case "EquipmentEventBattleMore":
+            case "EquipmentSkillCastBattle":
+            case "EquipmentSquadProStage":
+            case "EquipmentSquadStarStage":
+            // 累计召唤型（param[0] 为累计次数）
+            case "EquipmentDeployTotal": {
+                int v = parseNum(params.getString(0));
+                return v > 0 ? v : 1;
+            }
+            // 累计数值型（param[1] 为目标值）
+            case "EquipmentCharKilled":
+            case "EquipmentDamageTotal":
+            case "EquipmentDamageTotalWithToken":
+            case "EquipmentDamageTypeTotal":
+            case "EquipmentElementBurst": {
+                int v = params.size() > 1 ? parseNum(params.getString(1)) : 0;
+                return v > 0 ? v : 1;
+            }
+            // 累计事件/技能释放型（param[2] 为目标值）
+            case "EquipmentEventTotal":
+            case "EquipmentSkillCast": {
+                int v = params.size() > 2 ? parseNum(params.getString(2)) : 0;
+                return v > 0 ? v : 1;
+            }
+            default: {
+                int best = maxNum(params);
+                return best > 0 ? best : 1;
+            }
+        }
+    }
+
+    enum SquadMode {
+        PRO, POS, STAR
+    }
+
     /** 一场战斗里与模组任务相关的度量 */
     static final class Metrics {
         final Map<String, double[]> damage = new HashMap<>();      // charId -> [物理, 魔法, 真实]
         final Map<String, Double> heal = new HashMap<>();          // charId -> 治疗
+        final Map<String, Double> elementDmg = new HashMap<>();    // charId -> charList[6][5] 元素伤害
         final Map<String, Double> element = new HashMap<>();       // charId -> 元素破条（全部元素合计）
         final Map<String, double[]> elementSlot = new HashMap<>(); // charId -> [SANITY..ANGER]（elemType-1）
         final Map<String, Double> outputDamage = new HashMap<>();  // OUTPUT_DAMAGE_TOTAL,<charId>
@@ -67,10 +142,14 @@ public final class checkBattleEquipUlk {
         final Map<String, Double> elementDamage = new HashMap<>(); // OUTOUT_ELEMENT_DAMAGE_TOTAL,<charId>
         final Map<String, Double> kills = new HashMap<>();         // charId -> 击杀数
         final Map<String, Double> spawn = new HashMap<>();         // charId -> 部署次数
+        final Map<String, Double> withdraw = new HashMap<>();      // charId -> 撤退次数
+        final Map<String, Double> charDead = new HashMap<>();      // charId -> 被击倒次数
         final Map<String, Double> skillCast = new HashMap<>();     // charId -> 技能释放总次数
         final Map<String, Double> skillCastBySkill = new HashMap<>(); // "charId|skillId" -> 次数
         final Map<String, Double> deathDetail = new HashMap<>();   // "DEATHDETAIL,<charId>,<suffix>" -> 次数
-        final Set<String> squadCharIds = new HashSet<>();           // 编队 charId（不含 token_）
+        final Set<String> squadCharIds = new HashSet<>();          // 编队 charId（不含 token_，可含助战）
+        final List<String> deployOrder = new ArrayList<>();        // 局内非 token_ 我方干员部署顺序
+        String assistCharId = null;                                // 本场助战干员 charId（非助战任务排除）
         double fallDown = 0;                                       // SIMPLE,*,fall_down 合计
         double deaths = 0;                                         // 全队被击倒次数
         int completeState = 0;                                     // 本场星级
@@ -79,14 +158,70 @@ public final class checkBattleEquipUlk {
             double[] d = damage.get(charId);
             return d == null ? 0 : d[0] + d[1] + d[2];
         }
+
+        double damageByType(String charId, int dmgType) {
+            if (dmgType == 5) {
+                double v = elementDmg.getOrDefault(charId, 0.0);
+                return v > 0 ? v : elementDamage.getOrDefault(charId, 0.0);
+            }
+            if (dmgType == 4) {
+                // 部分凋亡/元素伤害关卡 param[4]=4，优先读元素伤害，再回退治疗/总伤害
+                double el = elementDmg.getOrDefault(charId, 0.0);
+                if (el <= 0) {
+                    el = elementDamage.getOrDefault(charId, 0.0);
+                }
+                if (el > 0) {
+                    return el;
+                }
+                return heal.getOrDefault(charId, 0.0);
+            }
+            if (dmgType >= 1 && dmgType <= 3) {
+                double[] d = damage.get(charId);
+                return d == null ? 0 : d[dmgType - 1];
+            }
+            return outputDamage.containsKey(charId) ? outputDamage.get(charId) : damageOf(charId);
+        }
+
+        boolean isAssist(String charId) {
+            return assistCharId != null && !assistCharId.isEmpty() && assistCharId.equals(charId);
+        }
+
+        String deployedAtOrder(int oneBasedOrder) {
+            if (oneBasedOrder <= 0) {
+                return null;
+            }
+            if (oneBasedOrder <= deployOrder.size()) {
+                return deployOrder.get(oneBasedOrder - 1);
+            }
+            // 兜底：若战报未携带 journal，且整场仅部署了 1 名非 token_ 干员，则该干员必为第 1 位部署
+            if (oneBasedOrder == 1 && deployOrder.isEmpty()) {
+                String sole = null;
+                int nonTokenCnt = 0;
+                for (Map.Entry<String, Double> e : spawn.entrySet()) {
+                    String cid = e.getKey();
+                    if (cid != null && !cid.startsWith("token_") && e.getValue() != null && e.getValue() >= 1.0) {
+                        sole = cid;
+                        nonTokenCnt++;
+                    }
+                }
+                if (nonTokenCnt == 1) {
+                    return sole;
+                }
+            }
+            return null;
+        }
     }
 
     /** 从一场战斗里抽取度量；charList 的 instId 用存档映射成 charId */
     static Metrics collect(JSONObject userData, JSONObject battleData) {
+        return collect(userData, battleData, null);
+    }
+
+    static Metrics collect(JSONObject userData, JSONObject battleData, String assistCharId) {
         Metrics m = new Metrics();
-        JSONObject stats = battleData == null ? null
-                : (battleData.getJSONObject("battleData") == null ? null
-                   : battleData.getJSONObject("battleData").getJSONObject("stats"));
+        m.assistCharId = assistCharId;
+        JSONObject inner = battleData == null ? null : battleData.getJSONObject("battleData");
+        JSONObject stats = inner == null ? null : inner.getJSONObject("stats");
         if (stats == null) {
             return m;
         }
@@ -120,8 +255,11 @@ public final class checkBattleEquipUlk {
                     d[1] += six.getDoubleValue(2);
                     d[2] += six.getDoubleValue(3);
                     m.heal.merge(charId, six.getDoubleValue(4), Double::sum);
-                    // 元素伤害单独统计，不能混进「元素破条次数」（old5/03）
-                    m.elementDamage.merge(charId, six.getDoubleValue(5), Double::sum);
+                    // six[5] 为元素伤害（ELEMENT），独立存入 elementDmg，不混入破条次数 m.element
+                    double elemDmg = six.getDoubleValue(5);
+                    if (elemDmg > 0) {
+                        m.elementDmg.merge(charId, elemDmg, Double::sum);
+                    }
                 }
                 JSONArray five = arr.getJSONArray(5);
                 if (five != null) {
@@ -151,8 +289,10 @@ public final class checkBattleEquipUlk {
             }
         }
         if (m.squadCharIds.isEmpty()) {
-            // idList 缺失时退化：用 charList 映射出的 charId 当编队
             m.squadCharIds.addAll(m.damage.keySet());
+        }
+        if (assistCharId != null && !assistCharId.isEmpty() && !assistCharId.startsWith("token_")) {
+            m.squadCharIds.add(assistCharId);
         }
 
         JSONArray charStats = stats.getJSONArray("charStats");
@@ -168,10 +308,16 @@ public final class checkBattleEquipUlk {
                 }
                 String charId = key.getString("charId");
                 String counter = key.getString("counterType");
+                int val = one.getIntValue("Value");
                 if ("SPAWN".equals(counter) && charId != null) {
-                    m.spawn.merge(charId, (double) one.getIntValue("Value"), Double::sum);
+                    m.spawn.merge(charId, (double) val, Double::sum);
                 } else if ("DEAD".equals(counter)) {
-                    m.deaths += one.getIntValue("Value");
+                    m.deaths += val;
+                    if (charId != null) {
+                        m.charDead.merge(charId, (double) val, Double::sum);
+                    }
+                } else if ("WITHDRAW".equals(counter) && charId != null) {
+                    m.withdraw.merge(charId, (double) val, Double::sum);
                 }
             }
         }
@@ -220,10 +366,60 @@ public final class checkBattleEquipUlk {
                 }
             }
         }
+
+        // 解析 battleData.journal.logs 中的手动部署顺序（仅取非 token_ 的 char_）
+        parseDeployOrder(inner, m);
         return m;
     }
 
-    /** 参数里的关卡 id（形如 main_03-08 / sub_05-1-1 / act37side_01 / tr_12 / wk_kc_3） */
+    private static void parseDeployOrder(JSONObject innerBattleData, Metrics m) {
+        if (innerBattleData == null) {
+            return;
+        }
+        JSONObject journal = innerBattleData.getJSONObject("journal");
+        if (journal == null) {
+            return;
+        }
+        JSONArray logs = journal.getJSONArray("logs");
+        if (logs == null || logs.isEmpty()) {
+            return;
+        }
+        for (int i = 0; i < logs.size(); i++) {
+            JSONObject entry = logs.getJSONObject(i);
+            if (entry == null) {
+                continue;
+            }
+            String opType = entry.getString("opType");
+            String type = entry.getString("type");
+            boolean isDeployLog = "UNIT_BORN".equals(opType) || "PLAYER_OPERATION".equals(opType)
+                    || "DEPLOY".equals(opType) || "SPAWN".equals(opType)
+                    || "UNIT_BORN".equals(type) || "DEPLOY".equals(type);
+            if (!isDeployLog) {
+                continue;
+            }
+            if (entry.getBooleanValue("notManuallySpawn") || entry.getBooleanValue("isAuto")) {
+                continue;
+            }
+            String cid = entry.getString("charId");
+            if (cid == null) {
+                cid = entry.getString("unitId");
+            }
+            if (cid == null) {
+                JSONObject data = entry.getJSONObject("data");
+                if (data != null) {
+                    cid = data.getString("charId");
+                    if (cid == null) {
+                        cid = data.getString("unitId");
+                    }
+                }
+            }
+            if (cid != null && cid.startsWith("char_")) {
+                m.deployOrder.add(cid);
+            }
+        }
+    }
+
+    /** 参数里的关卡 id（形如 main_03-08 / sub_05-1-1 / act37side_01 / a001_06 / a003_07 / tr_12 / wk_kc_3） */
     private static String stageIdIn(JSONArray params) {
         if (params == null) {
             return null;
@@ -231,7 +427,8 @@ public final class checkBattleEquipUlk {
         for (int i = 0; i < params.size(); i++) {
             String s = params.getString(i);
             if (s != null && (s.startsWith("main_") || s.startsWith("sub_") || s.startsWith("act")
-                    || s.startsWith("tr_") || s.startsWith("wk_") || s.startsWith("guide_"))) {
+                    || s.startsWith("tr_") || s.startsWith("wk_") || s.startsWith("guide_")
+                    || s.matches("^a\\d+_.*"))) {
                 return s;
             }
         }
@@ -252,7 +449,7 @@ public final class checkBattleEquipUlk {
         return null;
     }
 
-    /** 条件键的实际值 */
+    /** 条件键的实际值（支持 DEATHDETAIL 多条件 ';' 求和，以及 SIMPLE fall_down） */
     private static double condValue(Metrics m, String key) {
         if (key == null) {
             return 0;
@@ -261,11 +458,28 @@ public final class checkBattleEquipUlk {
             if (key.endsWith(",fall_down")) {
                 return m.fallDown;
             }
-            Double v = m.deathDetail.get(key);
-            if (v != null) {
-                return v;
+            Double exact = m.deathDetail.get(key);
+            if (exact != null) {
+                return exact;
             }
-            // 通配：DEATHDETAIL,<charId>,<suffix> 里 suffix 用 ';' 分隔多选
+            // 按 DEATHDETAIL,<charId>,<suffix> 拆分，支持 suffix 用 ';' 分隔多选
+            int firstComma = key.indexOf(',');
+            int secondComma = firstComma >= 0 ? key.indexOf(',', firstComma + 1) : -1;
+            if (secondComma > firstComma) {
+                String prefix = key.substring(0, secondComma + 1);
+                String suffix = key.substring(secondComma + 1);
+                if (suffix.contains(";")) {
+                    double sum = 0;
+                    for (String part : suffix.split(";")) {
+                        String p = part.trim();
+                        if (p.isEmpty()) {
+                            continue;
+                        }
+                        sum += m.deathDetail.getOrDefault(prefix + p, 0.0);
+                    }
+                    return sum;
+                }
+            }
             return 0;
         }
         if (key.startsWith("SIMPLE,") || key.contains("fall_down")) {
@@ -286,7 +500,7 @@ public final class checkBattleEquipUlk {
         }
     }
 
-    /** 参数里最大的数字（给缺失 target 的任务兜底用） */
+    /** 参数里最大的数字（兜底用） */
     private static int maxNum(JSONArray params) {
         int best = 0;
         if (params == null) {
@@ -300,31 +514,9 @@ public final class checkBattleEquipUlk {
             try {
                 best = Math.max(best, Integer.parseInt(s.trim()));
             } catch (NumberFormatException ignored) {
-                // 非数字跳过
             }
         }
         return best;
-    }
-
-    /** 取参数里第 n 个数字（跳过非数字项） */
-    private static int numAt(JSONArray params, int nth) {
-        int seen = 0;
-        for (int i = 0; i < params.size(); i++) {
-            String s = params.getString(i);
-            if (s == null) {
-                continue;
-            }
-            try {
-                int v = Integer.parseInt(s.trim());
-                if (seen == nth) {
-                    return v;
-                }
-                seen++;
-            } catch (NumberFormatException ignored) {
-                // 非数字跳过
-            }
-        }
-        return 0;
     }
 
     /** 干员的职业（character_table.profession） */
@@ -345,47 +537,126 @@ public final class checkBattleEquipUlk {
         return pos == null ? null : pos.toUpperCase();
     }
 
+    /** 干员星级字符串（character_table.rarity: "TIER_1"~"TIER_6" -> "1"~"6"，兼容 0~5 整数） */
+    private static String rarityStarOf(String charId) {
+        JSONObject def = ArknightsApplication.characterJson == null ? null
+                : ArknightsApplication.characterJson.getJSONObject(charId);
+        if (def == null) {
+            return null;
+        }
+        Object raw = def.get("rarity");
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number) {
+            int n = ((Number) raw).intValue();
+            return String.valueOf(n + 1);
+        }
+        String s = raw.toString().trim().toUpperCase();
+        if (s.startsWith("TIER_")) {
+            return s.substring("TIER_".length());
+        }
+        try {
+            int n = Integer.parseInt(s);
+            return String.valueOf(n <= 5 ? n + 1 : n);
+        } catch (NumberFormatException e) {
+            return s;
+        }
+    }
+
+    private static double sumSkillCasts(Metrics m, String charId, String skillSpec) {
+        if (skillSpec == null || skillSpec.isEmpty()) {
+            return m.skillCast.getOrDefault(charId, 0.0);
+        }
+        double sum = 0;
+        for (String sk : skillSpec.split(";")) {
+            String s = sk.trim();
+            if (!s.isEmpty()) {
+                sum += m.skillCastBySkill.getOrDefault(charId + "|" + s, 0.0);
+            }
+        }
+        return sum;
+    }
+
+    private static double sumSpawn(Metrics m, String idSpec) {
+        if (idSpec == null || idSpec.isEmpty()) {
+            return 0;
+        }
+        double sum = 0;
+        for (String id : idSpec.split(";")) {
+            String s = id.trim();
+            if (!s.isEmpty()) {
+                sum += m.spawn.getOrDefault(s, 0.0);
+            }
+        }
+        return sum;
+    }
+
     /**
-     * 解析 {@code "13,TANK"} / {@code "13,PIONEER;13,SNIPER"} 这类「其他成员中该组人数上限」约束。
-     * 13 视为不限。返回 true 表示满足。
+     * 解析 {@code "1,PIONEER"} / {@code "13,3"} / {@code "999,WARRIOR"} / {@code "13,PIONEER;13,SNIPER"}：
+     * 语义为「其他成员只能属于列出的白名单组，且各组人数不超过 limit（13/999 表示不限人数，但仍受白名单约束）」。
+     * 若某项仅写组名（无逗号）或 limit &lt;= 0，视为禁止编入该组。
      */
-    static boolean squadLimitOk(Metrics m, String targetCharId, String spec, boolean byPosition) {
+    static boolean squadLimitOk(Metrics m, String targetCharId, String spec, SquadMode mode) {
         if (spec == null || spec.isEmpty()) {
             return true;
         }
+        Map<String, Integer> whitelistCaps = new LinkedHashMap<>();
+        Set<String> forbidden = new HashSet<>();
         for (String part : spec.split(";")) {
             if (part.isEmpty()) {
                 continue;
             }
             String[] kv = part.split(",");
-            int limit;
-            String group;
             if (kv.length >= 2) {
-                try {
-                    limit = Integer.parseInt(kv[0].trim());
-                } catch (NumberFormatException e) {
-                    limit = 13;
-                }
-                group = kv[1].trim().toUpperCase();
-            } else {
-                // 只有组名：视为「不得编入」
-                limit = 0;
-                group = kv[0].trim().toUpperCase();
-            }
-            if (limit >= 13) {
-                continue;      // 不限
-            }
-            int count = 0;
-            for (String other : m.squadCharIds) {
-                if (other.equals(targetCharId)) {
+                int limit = parseNum(kv[0]);
+                String group = kv[1].trim().toUpperCase();
+                if (group.isEmpty()) {
                     continue;
                 }
-                String v = byPosition ? positionOf(other) : professionOf(other);
-                if (group.equals(v)) {
-                    count++;
+                if (limit <= 0) {
+                    forbidden.add(group);
+                } else {
+                    whitelistCaps.put(group, limit);
+                }
+            } else {
+                String group = kv[0].trim().toUpperCase();
+                if (!group.isEmpty()) {
+                    forbidden.add(group);
                 }
             }
-            if (count > limit) {
+        }
+
+        Map<String, Integer> counts = new HashMap<>();
+        for (String other : m.squadCharIds) {
+            if (other.equals(targetCharId)) {
+                continue;
+            }
+            String val;
+            if (mode == SquadMode.POS) {
+                val = positionOf(other);
+            } else if (mode == SquadMode.STAR) {
+                val = rarityStarOf(other);
+            } else {
+                val = professionOf(other);
+            }
+            if (val != null) {
+                val = val.toUpperCase();
+            }
+            if (val != null && forbidden.contains(val)) {
+                return false;
+            }
+            if (!whitelistCaps.isEmpty()) {
+                if (val == null || !whitelistCaps.containsKey(val)) {
+                    return false;
+                }
+                counts.merge(val, 1, Integer::sum);
+            }
+        }
+
+        for (Map.Entry<String, Integer> e : whitelistCaps.entrySet()) {
+            int limit = e.getValue();
+            if (limit < 13 && counts.getOrDefault(e.getKey(), 0) > limit) {
                 return false;
             }
         }
@@ -418,7 +689,7 @@ public final class checkBattleEquipUlk {
 
     /**
      * 单个任务在本次战斗里应推进多少（0 表示不推进）。
-     * 只处理参数能可靠解析的模板。
+     * 完整支持 uniequip_table 全部 32 种模板。
      */
     static int deltaOf(String template, JSONArray params, String battleStage, Metrics m) {
         if (template == null || params == null) {
@@ -430,137 +701,276 @@ public final class checkBattleEquipUlk {
 
         switch (template) {
             case "EquipmentDamageTotal": {
-                // [charId, N, ...]
+                // [charId, dmgNeed, dmgType(0)]
                 String charId = params.getString(0);
-                int need = numAt(params, 0);
-                if (charId == null || need <= 0) {
+                int dmgType = params.size() > 2 ? parseNum(params.getString(2)) : 0;
+                if (charId == null || m.isAssist(charId)) {
                     return 0;
                 }
-                // 「由 X 造成 N 伤害」以 extraBattleInfo 的输出伤害为准；没有该键才用 charList[6] 求和
-                double dealt = m.outputDamage.containsKey(charId)
-                        ? m.outputDamage.get(charId) : m.damageOf(charId);
-                int got = (int) Math.floor(Math.abs(dealt));
-                return got >= need ? need : got;
+                double dealt = m.damageByType(charId, dmgType);
+                return (int) Math.floor(Math.abs(dealt));
+            }
+            case "EquipmentDamageTotalWithToken": {
+                // [charId;tokenIds, dmgNeed, ownerCharId]
+                String ids = params.getString(0);
+                String owner = params.size() > 2 ? params.getString(2) : null;
+                if (ids == null || (owner != null && m.isAssist(owner))) {
+                    return 0;
+                }
+                double sum = 0;
+                for (String id : ids.split(";")) {
+                    String s = id.trim();
+                    if (s.isEmpty()) {
+                        continue;
+                    }
+                    if (m.isAssist(s)) {
+                        return 0;
+                    }
+                    if (m.outputDamage.containsKey(s)) {
+                        sum += Math.abs(m.outputDamage.get(s));
+                    } else {
+                        sum += Math.abs(m.damageOf(s));
+                    }
+                }
+                return (int) Math.floor(sum);
+            }
+            case "EquipmentDamageTypeTotal": {
+                // [charId, dmgNeed, dmgType(5=元素)]
+                String charId = params.getString(0);
+                int dmgType = params.size() > 2 ? parseNum(params.getString(2)) : 5;
+                if (charId == null || m.isAssist(charId)) {
+                    return 0;
+                }
+                return (int) Math.floor(Math.abs(m.damageByType(charId, dmgType)));
+            }
+            case "EquipmentDamageStage":
+            case "EquipmentDamageTypeStage": {
+                // [starNeed, stageId, charId, dmgNeed, dmgTypeFlag]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int dmgNeed = params.size() > 3 ? parseNum(params.getString(3)) : 0;
+                int dmgType = params.size() > 4 ? parseNum(params.getString(4)) : 0;
+                if (!stageOk || charId == null || m.isAssist(charId) || dmgNeed <= 0) {
+                    return 0;
+                }
+                if (starNeed > 0 && m.completeState < starNeed) {
+                    return 0;
+                }
+                if (m.spawn.getOrDefault(charId, 0.0) < 1) {
+                    return 0;
+                }
+                return Math.abs(m.damageByType(charId, dmgType)) >= dmgNeed ? 1 : 0;
             }
             case "EquipmentBattleCharDamage": {
-                // [次数, charId, N]
-                String charId = params.getString(1);
-                int need = numAt(params, 1);
-                return charId != null && need > 0 && m.damageOf(charId) >= need ? 1 : 0;
-            }
-            case "EquipmentCharKilled":
-            case "EquipmentBattleCharKilled": {
-                String charId = params.size() > 0 && params.getString(0) != null
-                        && params.getString(0).startsWith("char_") ? params.getString(0) : params.getString(1);
-                int need = numAt(params, params.size() > 1 ? 1 : 0);
-                if (charId == null || need <= 0) {
+                // [timesNeed, charId, dmgNeed]
+                String charId = params.size() > 1 ? params.getString(1) : null;
+                int need = params.size() > 2 ? parseNum(params.getString(2)) : 0;
+                if (charId == null || m.isAssist(charId) || need <= 0) {
                     return 0;
                 }
-                double got = m.kills.getOrDefault(charId, 0.0);
-                return got >= need ? 1 : 0;
+                double dealt = m.outputDamage.containsKey(charId)
+                        ? m.outputDamage.get(charId) : m.damageOf(charId);
+                return Math.abs(dealt) >= need ? 1 : 0;
+            }
+            case "EquipmentCharKilled": {
+                // 累计歼灭型: [charId, totalNeed, charId]
+                String charId = params.getString(0);
+                if (charId == null || m.isAssist(charId)) {
+                    return 0;
+                }
+                return (int) Math.floor(m.kills.getOrDefault(charId, 0.0));
+            }
+            case "EquipmentBattleCharKilled": {
+                // 单局达标型: [timesNeed, charId, killNeed]
+                String charId = params.size() > 1 ? params.getString(1) : null;
+                int need = params.size() > 2 ? parseNum(params.getString(2)) : 0;
+                if (charId == null || m.isAssist(charId) || need <= 0) {
+                    return 0;
+                }
+                return m.kills.getOrDefault(charId, 0.0) >= need ? 1 : 0;
             }
             case "EquipmentCharKilledStage": {
-                // [星级, stageId, charId, N, ...]
-                String charId = params.getString(2);
-                int need = numAt(params, 0);      // 第一个数字是星级，第二个才是击杀数
-                int killsNeed = numAt(params, 1);
-                if (charId == null || killsNeed <= 0) {
+                // [starNeed, stageId, charId, killsNeed, ...]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int killsNeed = params.size() > 3 ? parseNum(params.getString(3)) : 0;
+                if (!stageOk || charId == null || m.isAssist(charId) || killsNeed <= 0) {
                     return 0;
                 }
-                return stageOk && m.kills.getOrDefault(charId, 0.0) >= killsNeed ? 1 : 0;
+                if (starNeed > 0 && m.completeState < starNeed) {
+                    return 0;
+                }
+                return m.kills.getOrDefault(charId, 0.0) >= killsNeed ? 1 : 0;
             }
             case "EquipmentDeployTotal": {
-                // [N, charId, ...]
-                String charId = params.getString(1);
-                int need = numAt(params, 0);
-                if (charId == null || need <= 0) {
+                // 累计部署/召唤型: [totalNeed, charIdOrTokenIds, ownerCharId]
+                String idSpec = params.size() > 1 ? params.getString(1) : null;
+                String owner = params.size() > 2 ? params.getString(2) : null;
+                if (idSpec == null || (owner != null && m.isAssist(owner)) || m.isAssist(idSpec)) {
                     return 0;
                 }
-                double deployed = m.spawn.getOrDefault(charId, 0.0);
-                return deployed >= need ? (int) deployed : 0;
+                return (int) Math.floor(sumSpawn(m, idSpec));
             }
             case "EquipmentDeployStage": {
-                // [星级, stageId, charId, N?]
-                if (!stageOk) {
+                // 单局至少召唤 N 回: [timesNeed, deployNeed, tokenIds, ownerCharId]
+                int deployNeed = params.size() > 1 ? parseNum(params.getString(1)) : 1;
+                String idSpec = params.size() > 2 ? params.getString(2) : null;
+                String owner = params.size() > 3 ? params.getString(3) : null;
+                if (!stageOk || idSpec == null || deployNeed <= 0) {
                     return 0;
                 }
-                String charId = params.getString(2);
-                return charId != null && m.spawn.getOrDefault(charId, 0.0) >= 1 ? 1 : 0;
+                if ((owner != null && m.isAssist(owner)) || m.isAssist(idSpec)) {
+                    return 0;
+                }
+                return sumSpawn(m, idSpec) >= deployNeed ? 1 : 0;
+            }
+            case "EquipmentDeployCharAndKillCnt": {
+                // [timesNeed, deployNeed, charId, charId, killNeed]
+                int deployNeed = params.size() > 1 ? parseNum(params.getString(1)) : 1;
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int killNeed = params.size() > 4 ? parseNum(params.getString(4)) : 0;
+                if (charId == null || m.isAssist(charId) || deployNeed <= 0) {
+                    return 0;
+                }
+                return m.spawn.getOrDefault(charId, 0.0) >= deployNeed
+                        && m.kills.getOrDefault(charId, 0.0) >= killNeed ? 1 : 0;
+            }
+            case "EquipmentDeployCharOrder": {
+                // [timesNeed, orderIdx(1), charId]
+                int orderIdx = params.size() > 1 ? parseNum(params.getString(1)) : 1;
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                if (charId == null || m.isAssist(charId) || m.spawn.getOrDefault(charId, 0.0) < 1) {
+                    return 0;
+                }
+                String deployed = m.deployedAtOrder(orderIdx);
+                return charId.equals(deployed) ? 1 : 0;
+            }
+            case "EquipmentDeployOneNoEvac": {
+                // [starNeed, stageId, charId, orderIdx(1)]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int orderIdx = params.size() > 3 ? parseNum(params.getString(3)) : 1;
+                if (!stageOk || charId == null || m.isAssist(charId)) {
+                    return 0;
+                }
+                if (starNeed > 0 && m.completeState < starNeed) {
+                    return 0;
+                }
+                if (m.spawn.getOrDefault(charId, 0.0) < 1) {
+                    return 0;
+                }
+                if (m.withdraw.getOrDefault(charId, 0.0) > 0 || m.charDead.getOrDefault(charId, 0.0) > 0) {
+                    return 0;
+                }
+                String deployed = m.deployedAtOrder(orderIdx);
+                return charId.equals(deployed) ? 1 : 0;
+            }
+            case "EquipmentStageDeployCntAndSpec": {
+                // [starNeed, stageId, charId, maxOtherDeployed]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int maxOther = params.size() > 3 ? parseNum(params.getString(3)) : -1;
+                if (!stageOk || charId == null || m.isAssist(charId) || maxOther < 0) {
+                    return 0;
+                }
+                if (starNeed > 0 && m.completeState < starNeed) {
+                    return 0;
+                }
+                if (m.spawn.getOrDefault(charId, 0.0) < 1) {
+                    return 0;
+                }
+                int otherDeployed = 0;
+                for (Map.Entry<String, Double> e : m.spawn.entrySet()) {
+                    String cid = e.getKey();
+                    if (cid == null || cid.startsWith("token_") || cid.equals(charId)) {
+                        continue;
+                    }
+                    if (e.getValue() != null && e.getValue() >= 1.0) {
+                        otherDeployed++;
+                    }
+                }
+                return otherDeployed <= maxOther ? 1 : 0;
             }
             case "EquipmentSkillCastStage": {
-                // 实测参数: [星级, stageId, skillId, 次数, charId]
+                // [starNeed, stageId, skillId(支持;), need, charId]
                 int starNeed = parseNum(params.getString(0));
-                String wantStage = params.getString(1);
-                String skillId = params.getString(2);
+                String wantStage = params.size() > 1 ? params.getString(1) : null;
+                String skillId = params.size() > 2 ? params.getString(2) : null;
                 int need = params.size() > 3 ? parseNum(params.getString(3)) : 0;
                 String charId = params.size() > 4 ? params.getString(4) : null;
-                if (charId == null || !charId.startsWith("char_") || need <= 0) {
+                if (charId == null || !charId.startsWith("char_") || m.isAssist(charId) || need <= 0) {
                     return 0;
                 }
                 if (wantStage != null && !wantStage.equals(battleStage)) {
                     return 0;
                 }
                 if (starNeed > 0 && m.completeState < starNeed) {
-                    return 0;      // 星级不够（通关星级由 completeState 反映）
-                }
-                double casts = skillId == null
-                        ? m.skillCast.getOrDefault(charId, 0.0)
-                        : m.skillCastBySkill.getOrDefault(charId + "|" + skillId, 0.0);
-                return casts >= need ? 1 : 0;
-            }
-            case "EquipmentSkillCast":
-            case "EquipmentSkillCastBattle": {
-                // 这两种是「任意关卡/单场内释放 N 次」：参数里有 charId 与次数，
-                // 若还给了 skillId 则只算该技能
-                String charId = null;
-                String skillId = null;
-                for (int i = 0; i < params.size(); i++) {
-                    String p = params.getString(i);
-                    if (p == null) {
-                        continue;
-                    }
-                    if (p.startsWith("char_")) {
-                        charId = p;
-                    } else if (p.startsWith("sk")) {
-                        skillId = p;
-                    }
-                }
-                int need = numAt(params, "EquipmentSkillCastStage".equals(template) ? 3 : 0);
-                if (charId == null || need <= 0 || !stageOk) {
                     return 0;
                 }
-                double casts = skillId == null
-                        ? m.skillCast.getOrDefault(charId, 0.0)
-                        : m.skillCastBySkill.getOrDefault(charId + "|" + skillId, 0.0);
-                return casts >= need ? 1 : 0;
+                return sumSkillCasts(m, charId, skillId) >= need ? 1 : 0;
+            }
+            case "EquipmentSkillCast": {
+                // 累计释放技能型: [charId, skillId(支持;), totalNeed, charId]
+                String charId = params.getString(0);
+                String skillId = params.size() > 1 ? params.getString(1) : null;
+                if (charId == null || m.isAssist(charId)) {
+                    return 0;
+                }
+                return (int) Math.floor(sumSkillCasts(m, charId, skillId));
+            }
+            case "EquipmentSkillCastBattle": {
+                // 多局单场释放型: [timesNeed, skillId(支持;), perBattleNeed, charId]
+                String skillId = params.size() > 1 ? params.getString(1) : null;
+                int perNeed = params.size() > 2 ? parseNum(params.getString(2)) : 1;
+                String charId = params.size() > 3 ? params.getString(3) : null;
+                if (charId == null || m.isAssist(charId) || perNeed <= 0) {
+                    return 0;
+                }
+                return sumSkillCasts(m, charId, skillId) >= perNeed ? 1 : 0;
             }
             case "EquipmentEventTotal": {
-                // [charId, 条件键, N]
-                int need = numAt(params, 0);
-                double got = condValue(m, condKey);
+                // 累计事件型: [charId, condKey, totalNeed]
+                String charId = params.getString(0);
+                if (charId != null && m.isAssist(charId)) {
+                    return 0;
+                }
+                return (int) Math.floor(condValue(m, condKey));
+            }
+            case "EquipmentEventBattleMore": {
+                // [timesNeed, charId, condKey, perBattleNeed]
+                String charId = params.size() > 1 ? params.getString(1) : null;
+                int need = params.size() > 3 ? parseNum(params.getString(3)) : 0;
+                if (charId != null && m.isAssist(charId)) {
+                    return 0;
+                }
                 if (need <= 0) {
                     return 0;
                 }
-                return got >= need ? 1 : 0;
+                return condValue(m, condKey) >= need ? 1 : 0;
             }
-            case "EquipmentEventBattleMore":
             case "EquipmentEventStageMore": {
-                // [次数, (stageId), charId, 条件键, N]
-                int need = numAt(params, numAt(params, 0) > 0 ? 1 : 0);
-                if (need <= 0) {
-                    need = numAt(params, 1);
+                // [starNeed, stageId, charId, condKey, need]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int need = params.size() > 4 ? parseNum(params.getString(4)) : 0;
+                if (!stageOk || need <= 0 || (charId != null && m.isAssist(charId))) {
+                    return 0;
                 }
-                if (!stageOk || need <= 0) {
+                if (starNeed > 0 && m.completeState < starNeed) {
                     return 0;
                 }
                 return condValue(m, condKey) >= need ? 1 : 0;
             }
             case "EquipmentEventStageKill": {
-                // [星级, stageId, charId, N, 条件键, M]
-                int killsNeed = numAt(params, 1);
-                int condNeed = numAt(params, 2);
-                String charId = params.getString(2);
-                if (!stageOk || charId == null) {
+                // [starNeed, stageId, charId, killsNeed, condKey, condNeed]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int killsNeed = params.size() > 3 ? parseNum(params.getString(3)) : 0;
+                int condNeed = params.size() > 5 ? parseNum(params.getString(5)) : 0;
+                if (!stageOk || charId == null || m.isAssist(charId)) {
+                    return 0;
+                }
+                if (starNeed > 0 && m.completeState < starNeed) {
                     return 0;
                 }
                 boolean killOk = killsNeed <= 0 || m.kills.getOrDefault(charId, 0.0) >= killsNeed;
@@ -568,69 +978,104 @@ public final class checkBattleEquipUlk {
                 return killOk && condOk ? 1 : 0;
             }
             case "EquipmentElementBurst": {
-                // 实测参数: ['char_id', N, elemType]，elemType 1=神经 2=侵蚀 3=灼燃 4=凋亡
+                // 累计元素爆发型: ['char_id', totalNeed, elemType]
                 String charId = params.getString(0);
-                int need = params.size() > 1 ? parseNum(params.getString(1)) : 0;
                 int elemType = params.size() > 2 ? parseNum(params.getString(2)) : 0;
-                if (charId == null || !charId.startsWith("char_") || need <= 0) {
+                if (charId == null || !charId.startsWith("char_") || m.isAssist(charId)) {
                     return 0;
                 }
-                // charList[5] = CharAdvancedStats.outputEpBreakCnt（长 5，按元素分槽，索引 = elemType-1）
                 double[] slots = m.elementSlot.get(charId);
                 double got = 0;
                 if (elemType >= 1 && elemType <= 5 && slots != null) {
                     got = slots[elemType - 1];
                 } else if (elemType < 1) {
-                    got = m.element.getOrDefault(charId, 0.0);   // 没给元素类型才用合计
+                    got = m.element.getOrDefault(charId, 0.0);
                 }
                 if (got <= 0) {
-                    // 回退到 extraBattleInfo 的上报版（只有合计，分不出元素，但聊胜于无）
                     got = m.epBreak.getOrDefault(charId, 0.0);
                 }
-                // 「累计造成 N 次」是计数型：按实际次数推进（record 会按 target 截断）
-                return got >= need ? (int) got : 0;
+                return (int) Math.floor(got);
+            }
+            case "EquipmentElementBurstStage": {
+                // [starNeed, stageId, charId, burstNeed, elemType]
+                int starNeed = parseNum(params.getString(0));
+                String charId = params.size() > 2 ? params.getString(2) : null;
+                int burstNeed = params.size() > 3 ? parseNum(params.getString(3)) : 1;
+                int elemType = params.size() > 4 ? parseNum(params.getString(4)) : 0;
+                if (!stageOk || charId == null || m.isAssist(charId) || burstNeed <= 0) {
+                    return 0;
+                }
+                if (starNeed > 0 && m.completeState < starNeed) {
+                    return 0;
+                }
+                if (m.spawn.getOrDefault(charId, 0.0) < 1) {
+                    return 0;
+                }
+                double[] slots = m.elementSlot.get(charId);
+                double got = 0;
+                if (elemType >= 1 && elemType <= 5 && slots != null) {
+                    got = slots[elemType - 1];
+                } else if (elemType < 1) {
+                    got = m.element.getOrDefault(charId, 0.0);
+                }
+                if (got <= 0) {
+                    got = m.epBreak.getOrDefault(charId, 0.0);
+                }
+                return got >= burstNeed ? 1 : 0;
+            }
+            case "EquipmentSquadProStage":
+            case "EquipmentSquadStarStage": {
+                // 多局编队限制型: [timesNeed, charId, "999,WARRIOR" | "999,3"]
+                String targetCharId = params.size() > 1 ? params.getString(1) : null;
+                String spec = params.size() > 2 ? params.getString(2) : null;
+                if (targetCharId == null || targetCharId.isEmpty() || m.isAssist(targetCharId)) {
+                    return 0;
+                }
+                if (!m.squadCharIds.contains(targetCharId) || m.spawn.getOrDefault(targetCharId, 0.0) < 1) {
+                    return 0;
+                }
+                SquadMode mode = "EquipmentSquadStarStage".equals(template) ? SquadMode.STAR : SquadMode.PRO;
+                return squadLimitOk(m, targetCharId, spec, mode) ? 1 : 0;
             }
             case "EquipmentSquadNoAnyDead":
             case "EquipmentSquadNum":
             case "EquipmentSquadPro":
             case "EquipmentSquadProEx":
-            case "EquipmentSquadPos": {
-                // 公共前置：3 星（param[0]）+ 指定关卡（param[1]）+ 编入并上场（param[2]）
+            case "EquipmentSquadPos":
+            case "EquipmentSquadStar": {
+                // 公共前置：3 星（param[0]）+ 指定关卡（param[1]）+ 编入非助战干员并上场（param[2]）
                 if (!stageOk) {
                     return 0;
                 }
-                int needStar = numAt(params, 0);
+                int needStar = parseNum(params.getString(0));
                 if (needStar > 0 && m.completeState < needStar) {
                     return 0;
                 }
-                String targetCharId = params.getString(2);
-                if (targetCharId == null || targetCharId.isEmpty()) {
+                String targetCharId = params.size() > 2 ? params.getString(2) : null;
+                if (targetCharId == null || targetCharId.isEmpty() || m.isAssist(targetCharId)) {
                     return 0;
                 }
-                if (!m.squadCharIds.contains(targetCharId)) {
-                    return 0;      // 没编入
-                }
-                if (m.spawn.getOrDefault(targetCharId, 0.0) < 1) {
-                    return 0;      // 编入但没上场
+                if (!m.squadCharIds.contains(targetCharId) || m.spawn.getOrDefault(targetCharId, 0.0) < 1) {
+                    return 0;
                 }
                 String spec = params.size() > 3 ? params.getString(3) : null;
                 switch (template) {
                     case "EquipmentSquadNoAnyDead":
                         return m.deaths == 0 ? 1 : 0;
                     case "EquipmentSquadNum": {
-                        int limit = spec == null ? 0 : 0;
-                        try {
-                            limit = Integer.parseInt(spec == null ? "0" : spec.trim());
-                        } catch (NumberFormatException e) {
+                        int limit = parseNum(spec);
+                        if (spec == null || spec.trim().isEmpty()) {
                             return 0;
                         }
                         int others = Math.max(0, m.squadCharIds.size() - 1);
                         return others <= limit ? 1 : 0;
                     }
                     case "EquipmentSquadPos":
-                        return squadLimitOk(m, targetCharId, spec, true) ? 1 : 0;
+                        return squadLimitOk(m, targetCharId, spec, SquadMode.POS) ? 1 : 0;
                     case "EquipmentSquadPro":
-                        return squadLimitOk(m, targetCharId, spec, false) ? 1 : 0;
+                        return squadLimitOk(m, targetCharId, spec, SquadMode.PRO) ? 1 : 0;
+                    case "EquipmentSquadStar":
+                        return squadLimitOk(m, targetCharId, spec, SquadMode.STAR) ? 1 : 0;
                     case "EquipmentSquadProEx":
                         return squadExcludeOk(m, targetCharId, spec) ? 1 : 0;
                     default:
@@ -638,28 +1083,24 @@ public final class checkBattleEquipUlk {
                 }
             }
             default:
-                return 0;      // 未覆盖的模板：不推进
+                return 0;
         }
     }
 
-    /**
-     * 按一场战斗推进所有可算的模组任务。
-     *
-     * @return 本次实际推进的任务条数
-     */
     /** 只关心条数的入口 */
     public static int record(JSONObject userData, JSONObject battleData) {
-        return record(userData, battleData, null);
+        return record(userData, battleData, null, null);
+    }
+
+    public static int record(JSONObject userData, JSONObject battleData, JSONObject changedOut) {
+        return record(userData, battleData, changedOut, null);
     }
 
     /**
      * 推进模组任务，并把「变化的任务」写进 {@code changedOut.missions.<missionId> = {value, target}}，
-     * 供 playerDataDelta.modified.equipment 下发（与官服一致：只发变化项）。
-     *
-     * @param changedOut 可为 null
-     * @return 变化的任务条数
+     * 供 playerDataDelta.modified.equipment 下发（只发变化项）。
      */
-    public static int record(JSONObject userData, JSONObject battleData, JSONObject changedOut) {
+    public static int record(JSONObject userData, JSONObject battleData, JSONObject changedOut, String assistCharId) {
         if (userData == null || battleData == null) {
             return 0;
         }
@@ -673,10 +1114,12 @@ public final class checkBattleEquipUlk {
             return 0;
         }
         String battleStage = battleData.getString("stageId");
-        Metrics metrics = collect(userData, battleData);
+        Metrics metrics = collect(userData, battleData, assistCharId);
         if (metrics.damage.isEmpty() && metrics.kills.isEmpty() && metrics.spawn.isEmpty()
-                && metrics.skillCast.isEmpty() && metrics.fallDown == 0 && metrics.deathDetail.isEmpty()) {
-            return 0;      // 没有任何可用度量
+                && metrics.skillCast.isEmpty() && metrics.fallDown == 0 && metrics.deathDetail.isEmpty()
+                && metrics.outputDamage.isEmpty()
+                && metrics.elementDmg.isEmpty() && metrics.elementDamage.isEmpty()) {
+            return 0;
         }
 
         JSONObject equipment = userData.getJSONObject("equipment");
@@ -714,19 +1157,23 @@ public final class checkBattleEquipUlk {
                 if (delta <= 0) {
                     continue;
                 }
+                int expectedTarget = targetOf(mdef);
                 JSONObject record = tracked.getJSONObject(missionId);
                 if (record == null) {
                     record = new JSONObject(true);
                     record.put("value", 0);
-                    record.put("target", 0);
+                    record.put("target", expectedTarget);
                     tracked.put(missionId, record);
                 }
                 int target = record.getIntValue("target");
                 int value = record.getIntValue("value");
-                if (target <= 0) {
-                    // target 缺失时用参数里的最大数字兜底（通常是门槛值）
-                    target = Math.max(1, maxNum(mdef.getJSONArray("paramList")));
+                // 自愈老存档中错置的 target（如 EquipmentSkillCast/EventTotal 被置 1，或单局关卡型被置 3）
+                if (target != expectedTarget && expectedTarget > 0) {
+                    target = expectedTarget;
                     record.put("target", target);
+                    if (value > target) {
+                        value = target;
+                    }
                 }
                 if (value >= target) {
                     continue;

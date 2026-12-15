@@ -56,7 +56,7 @@ public class account {
         boolean isGlobal = host != null && host.toLowerCase().contains("global");
 
         String secret = JsonBody.getString("token");
-        // old6/01 B2：getInteger 返回包装类型 Integer，请求体缺 platform 字段时拆箱直接 NPE（500 无响应体）。
+        // getInteger 返回包装类型 Integer，请求体缺 platform 字段时拆箱直接 NPE（500 无响应体）。
         // 用 getIntValue 兜底 0；版本号比较同样补 null 判断（见下方 sameVersion）。
         int platform = JsonBody.getIntValue("platform");
         String assetsVersion = JsonBody.getString("assetsVersion");
@@ -68,7 +68,7 @@ public class account {
         JSONObject result = new JSONObject(true);
         if (checkAccount(secret)) {
             Long uid = ((Account) Accounts.get(0)).getUid();
-            // old6/01 B2：clientVersion / assetsVersion 缺字段时原实现直接 .equals() NPE，
+            // clientVersion / assetsVersion 缺字段时原实现直接 .equals() NPE，
             // 统一走 sameVersion（null 视为不匹配 → 返回 2/4 提示更新，而不是 500）
             JSONObject versionCfg = ArknightsApplication.serverConfig.getJSONObject("version");
             if (!isGlobal) {
@@ -139,13 +139,13 @@ public class account {
     }
 
 
-    /** old6/01 B2：版本号比较（null 安全，避免登录请求缺字段时 NPE） */
+    /** 版本号比较（null 安全，避免登录请求缺字段时 NPE） */
     private static boolean sameVersion(String actual, String expected) {
         return actual != null && actual.equals(expected);
     }
 
     /**
-     * old6/01 B2：每日「04:00 业务日」重置（原先全部挂在 {@code status.lastOnlineTs} 上）。
+     * 每日「04:00 业务日」重置（原先全部挂在 {@code status.lastOnlineTs} 上）。
      *
      * <p>问题：{@code lastOnlineTs} 是「上次在线时间」，与「上次每日重置」语义不同——
      * 短时间内重登、或长时间挂机后重登，都会让演习券 / 碎石回体次数 / 开服链式登录 / 活动签到
@@ -199,7 +199,7 @@ public class account {
         JSONObject openServerNode = userData.getJSONObject("openServer");
         JSONObject chainLoginNode = openServerNode == null ? null : openServerNode.getJSONObject("chainLogin");
         if (chainLoginNode != null && chainLoginNode.getBooleanValue("isAvailable")) {
-            // old6/01 B2：原 getInteger 返回 Integer，缺失 nowIndex 时拆箱 NPE
+            // 原 getInteger 返回 Integer，缺失 nowIndex 时拆箱 NPE
             int index = chainLoginNode.getIntValue("nowIndex");
             JSONArray history = chainLoginNode.getJSONArray("history");
             if (history == null) {
@@ -320,7 +320,7 @@ public class account {
                 return createErrorResponse(2, "无法查询到此账户");
             }
             synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-                // old6/01 B12：账号锁 + 锁内重读（syncData/syncStatus 并发会把自愈结果互相覆盖）
+                // 账号锁 + 锁内重读（syncData/syncStatus 并发会把自愈结果互相覆盖）
                 accounts = userDao.queryAccountBySecret(secret);
                 if (accounts.size() != 1) {
                     return createErrorResponse(2, "无法查询到此账户");
@@ -351,6 +351,16 @@ public class account {
                     }
                 } catch (Exception e) {
                     LOGGER.warn("[syncData] 票券归位失败: " + e.toString());
+                }
+                try {
+                    int rlFixed = com.hypergryph.arknights.game.reslock
+                            .normalizeInventoryLock(UserSyncData);
+                    if (rlFixed > 0) {
+                        userDao.setUserData(uid, UserSyncData);
+                        LOGGER.info("[syncData] reslock.inventory 归一为整数 " + rlFixed + " 条");
+                    }
+                } catch (Exception e) {
+                    LOGGER.warn("[syncData] reslock.inventory 归一失败: " + e.toString());
                 }
                 try {
                     int stageFixed = com.hypergryph.arknights.core.work.processArray
@@ -395,11 +405,11 @@ public class account {
                     LOGGER.warn("[syncData] 修复默认基础模组失败: " + e.toString());
                 }
                 try {
-                    // 模组解锁任务：本服没有战斗内指标累积器，按已完成补齐（不覆盖已有记录）
+                    // 模组解锁任务：补齐占位并校准目标值（不覆盖已有真实进度）
                     int missionFixed = com.hypergryph.arknights.game.charBuild.repairEquipMissions(UserSyncData);
                     if (missionFixed > 0) {
                         userDao.setUserData(uid, UserSyncData);
-                        LOGGER.info("[syncData] 补齐了 " + missionFixed + " 条模组任务记录");
+                        LOGGER.info("[syncData] 补齐/校准了 " + missionFixed + " 条模组任务记录");
                     }
                 } catch (Exception e) {
                     LOGGER.warn("[syncData] 补齐模组任务记录失败: " + e.toString());
@@ -520,7 +530,7 @@ public class account {
                     lastCKTs = 0L;
                     UserSyncData.getJSONObject("status").put("lastCheckInTs", 0L);
                 }
-                // ── old6/02 一.3：跨月签到组 / 每日信用结算 / ACT9D0+tshop 补齐 / 过期消耗品清理 ──
+                // ── 跨月签到组 / 每日信用结算 / ACT9D0+tshop 补齐 / 过期消耗品清理 ──
                 try {
                     boolean ckChanged = syncMonthlyCheckInGroup(UserSyncData, ts);
                     boolean creditChanged = applyDailySocialCreditReset(UserSyncData, ts);
@@ -528,9 +538,9 @@ public class account {
                     boolean consumableChanged = cleanupExpiredConsumables(UserSyncData, ts);
                     boolean towerChanged = com.hypergryph.arknights.game.tower
                             .syncSeason(UserSyncData, ts);
-                    // old6/01 B11：记录修复区块/足迹节点自愈（按 retro_table 补 block{locked:1,open:1} 与 trail）
+                    // 记录修复区块/足迹节点自愈（按 retro_table 补 block{locked:1,open:1} 与 trail）
                     int retroBlockFixed = com.hypergryph.arknights.game.retro.syncRetroBlocks(UserSyncData);
-                    // old6/01 B5：异格任务状态自愈（0 UNCOMPLETE → 1 FULLFILLED，条件达成后客户端才出现「领取」）
+                    // 异格任务状态自愈（0 UNCOMPLETE → 1 FULLFILLED，条件达成后客户端才出现「领取」）
                     int spCharMissionFixed = com.hypergryph.arknights.game.charBuild
                             .syncSpCharMissionStates(UserSyncData);
                     if (ckChanged || creditChanged || actChanged || consumableChanged || towerChanged
@@ -554,7 +564,7 @@ public class account {
                         LOGGER.warn("[syncData] 卫戍协议版本更新失败: " + e.toString());
                     }
                 }
-                // ── old6/01 B2：每日重置与「每日签到」彻底解耦 ──
+                // ── 每日重置与「每日签到」彻底解耦 ──
                 // 演习券 / 碎石回体 / 开服链式登录 / 活动签到 / V3 签到任务：
                 //   统一由 applyDailyReset 用官服 status.lastRefreshTs（Asia/Shanghai 04:00 业务日）驱动；
                 // 每日签到 canCheckIn：只认 status.lastCheckInTs（原先误用 lastOnlineTs，重登即重复重置）。
@@ -568,7 +578,7 @@ public class account {
                 if (canCheckIn(lastCKTs, ts)) {
                     UserSyncData.getJSONObject("checkIn").put("canCheckIn", 1);
                 }
-                // old6/02 一：签到组已由 syncMonthlyCheckInGroup 按 checkin_table 真实时间窗
+                // 签到组已由 syncMonthlyCheckInGroup 按 checkin_table 真实时间窗
                 // （signStartTime/signEndTime）切换过，这里只做幂等兜底，不再按组 ID 尾部数字硬推。
                 String activeGroup = com.hypergryph.arknights.core.work.checkNeedChangeGroup
                         .resolveActiveGroup(ts);
@@ -606,20 +616,6 @@ public class account {
                     LOGGER.warn("[syncData] 周/月礼包商店重置失败: {}", e.toString());
                 }
 
-                try {
-                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
-                    boolean retroChanged = false;
-                    try {
-                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
-                    } catch (Exception e) {
-                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
-                    }
-                    userDao.setUserData(uid, UserSyncData);
-                } catch (Exception e) {
-                    LOGGER.error("写入用户数据失败, UID: " + uid, e);
-                    return createErrorResponse(2, "数据存储失败");
-                }
-
                 // 登录自愈：双 UP 选调节点（老存档只有 gacha.normal.cnt，没有 gacha.double）
                 try {
                     int doubleRepaired = com.hypergryph.arknights.game.gacha.repairDoubleGachaState(UserSyncData);
@@ -641,6 +637,63 @@ public class account {
                     LOGGER.warn("[syncData] 关卡自愈失败: " + e.toString());
                 }
 
+                try {
+                    if (com.hypergryph.arknights.game.crisisV2.ensureUserCrisisV2(UserSyncData)) {
+                        LOGGER.info("[crisisV2] syncData uid={} 已自愈危机合约 V2 赛季结构", uid);
+                    }
+                    if (migrateLegacyCrisisV2Snapshots(UserSyncData)) {
+                        LOGGER.info("[crisisV2] syncData uid={} 已迁移历史常驻图快照至内部节点", uid);
+                    }
+                } catch (Exception e) {
+                    LOGGER.warn("[crisisV2] syncData 自愈失败: {}", e.toString());
+                }
+
+                try {
+                    if (com.hypergryph.arknights.game.recalRune.ensureUserRecalRune(UserSyncData)) {
+                        LOGGER.info("[recalRune] syncData uid={} 已自愈全息作战矩阵结构", uid);
+                    }
+                } catch (Exception e) {
+                    LOGGER.warn("[recalRune] syncData 自愈失败: {}", e.toString());
+                }
+
+                try {
+                    if (com.hypergryph.arknights.core.function.MedalHelper.syncOnLogin(UserSyncData)) {
+                        LOGGER.info("[MedalHelper] syncData uid={} 已回溯同步蚀刻章进度", uid);
+                    }
+                } catch (Exception e) {
+                    LOGGER.warn("[MedalHelper] syncData 回溯同步失败: {}", e.toString());
+                }
+
+                // 自愈 status.uid 为字符串，避免早期绑定昵称写入数值类型
+                JSONObject stNodeForUid = UserSyncData.getJSONObject("status");
+                if (stNodeForUid != null) {
+                    Object curUidObj = stNodeForUid.get("uid");
+                    String uidStr = String.valueOf(uid);
+                    if (!(curUidObj instanceof String) || ((String) curUidObj).isEmpty()) {
+                        stNodeForUid.put("uid", uidStr);
+                    }
+                }
+
+                try {
+                    boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);
+                    boolean retroChanged = false;
+                    try {
+                        retroChanged = com.hypergryph.arknights.game.retro.syncRetroWeekly(UserSyncData);
+                    } catch (Exception e) {
+                        ArknightsApplication.LOGGER.warn("[account] retro 周补给同步失败: {}", e.toString());
+                    }
+                    userDao.setUserData(uid, UserSyncData);
+                } catch (Exception e) {
+                    LOGGER.error("写入用户数据失败, UID: " + uid, e);
+                    return createErrorResponse(2, "数据存储失败");
+                }
+
+                // 出站副本剥离内部持久化键，确保落库保留而客户端不接收未知顶层键
+                JSONObject outboundUser = new JSONObject(true);
+                outboundUser.putAll(UserSyncData);
+                outboundUser.remove("_medalMeta");
+                outboundUser.remove("_crisisV2Snapshots");
+
                 JSONObject result = new JSONObject(true);
                 JSONObject playerDataDelta = new JSONObject(true);
                 playerDataDelta.put("deleted", new JSONObject(true));  // 空对象而非null
@@ -648,7 +701,7 @@ public class account {
                 result.put("playerDataDelta", playerDataDelta);
                 result.put("result", 0);
                 result.put("ts", ts);
-                result.put("user", UserSyncData);
+                result.put("user", outboundUser);
                 LOGGER.info("用户数据同步成功, UID: " + uid);
                 return result;
             }
@@ -656,7 +709,7 @@ public class account {
         return new JSONObject();
     }
 
-    // ───────────────────── old6/02 一.3：登录/轮询自愈方法组 ─────────────────────
+    // ───────────────────── 登录/轮询自愈方法组 ─────────────────────
 
     /** 官服 gamedata_const.creditLimit（信用点自然上限 300） */
     private static volatile Integer CREDIT_LIMIT_CACHE = null;
@@ -714,7 +767,7 @@ public class account {
     }
 
     /**
-     * old6/02 一.3-1：每月签到组按 {@code checkin_table.json} 的真实时间窗
+     * 每月签到组按 {@code checkin_table.json} 的真实时间窗
      * （{@code signStartTime}/{@code signEndTime}）切换。
      * <ul>
      *   <li>跨入新的签到组：写回新 groupId、{@code checkInRewardIndex=0}、
@@ -814,7 +867,7 @@ public class account {
     }
 
     /**
-     * old6/02 一.3-2：每 04:00 业务日跨日时结算 {@code social.yesterdayReward}：
+     * 每 04:00 业务日跨日时结算 {@code social.yesterdayReward}：
      * <ol>
      *   <li>{@code status.socialPoint} 超过 {@code creditLimit}（官服 300）时衰减回上限；</li>
      *   <li>{@code comfortAmount} = 已建宿舍氛围累加（4 间满氛围 5000 = 200，官服存档实测
@@ -884,7 +937,7 @@ public class account {
     }
 
     /**
-     * old6/02 一.3-3：给老存档补齐未结束的 TYPE_ACT9D0 活动与对应 {@code tshop.shop_<actId>} 节点。
+     * 给老存档补齐未结束的 TYPE_ACT9D0 活动与对应 {@code tshop.shop_<actId>} 节点。
      * 活动节点形状照官服存档：{@code activity.TYPE_ACT9D0.<actId> = {coin, favorList, news}}；
      * 模板商店节点形状：{@code tshop.shop_<actId> = {coin, info, progressInfo}}。
      * 覆盖 2026-12 的 {@code act56side} 与 2026-12-16 开启的复刻 {@code act47sre}。
@@ -948,7 +1001,7 @@ public class account {
     }
 
     /**
-     * old6/02 一.3-4：清理 {@code userData.consumable} 里
+     * 清理 {@code userData.consumable} 里
      * {@code ts > 0 && now >= ts}（到期限时消耗品）或 {@code count <= 0}（耗尽实例）的槽位。
      * consumable 形状是 {@code {itemId: {slotId: {ts, count}}}}（官方是槽位对象，不是整数计数）。
      *
@@ -990,6 +1043,41 @@ public class account {
         return removed > 0;
     }
 
+    /**
+     * 将历史存档中挂载在 crisisV2.seasons.<sid>.permanent.snapshot 的快照迁入顶层 _crisisV2Snapshots，
+     * 避免未知字段污染常驻图节点导致客户端反序列化异常。
+     */
+    private static boolean migrateLegacyCrisisV2Snapshots(JSONObject userData) {
+        if (userData == null) {
+            return false;
+        }
+        JSONObject crisisV2 = userData.getJSONObject("crisisV2");
+        JSONObject seasons = crisisV2 == null ? null : crisisV2.getJSONObject("seasons");
+        if (seasons == null || seasons.isEmpty()) {
+            return false;
+        }
+        boolean migrated = false;
+        for (String sid : new ArrayList<>(seasons.keySet())) {
+            JSONObject sn = seasons.getJSONObject(sid);
+            JSONObject pMap = sn == null ? null : sn.getJSONObject("permanent");
+            if (pMap != null && pMap.containsKey("snapshot")) {
+                Object legacySnap = pMap.remove("snapshot");
+                if (legacySnap instanceof JSONObject) {
+                    JSONObject snaps = userData.getJSONObject("_crisisV2Snapshots");
+                    if (snaps == null) {
+                        snaps = new JSONObject(true);
+                        userData.put("_crisisV2Snapshots", snaps);
+                    }
+                    if (!snaps.containsKey(sid)) {
+                        snaps.put(sid, legacySnap);
+                    }
+                }
+                migrated = true;
+            }
+        }
+        return migrated;
+    }
+
     private JSONObject createErrorResponse(int code, String message) {
         JSONObject result = new JSONObject(true);
         result.put("result", code);
@@ -1019,7 +1107,7 @@ public class account {
                 return createErrorResponse(2, "无法查询到此账户");
             }
             synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-                // old6/01 B12：账号锁 + 锁内重读（syncData/syncStatus 并发会把自愈结果互相覆盖）
+                // 账号锁 + 锁内重读（syncData/syncStatus 并发会把自愈结果互相覆盖）
                 Accounts = userDao.queryAccountBySecret(secret);
                 if (Accounts.size() != 1) {
                     return createErrorResponse(2, "无法查询到此账户");
@@ -1041,7 +1129,7 @@ public class account {
                         return UserSyncData;
                     } else {
                         UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
-                        // old6/02 一.3：每 60s 轮询也会跨 04:00 / 跨月，签到组与信用点结算放这里一起自愈
+                        // 每 60s 轮询也会跨 04:00 / 跨月，签到组与信用点结算放这里一起自愈
                         boolean ckGroupChanged = false;
                         try {
                             long syncNow = ArknightsApplication.getTimestamp();
@@ -1051,9 +1139,9 @@ public class account {
                             boolean consumableChanged = cleanupExpiredConsumables(UserSyncData, syncNow);
                             boolean towerChanged = com.hypergryph.arknights.game.tower
                                     .syncSeason(UserSyncData, syncNow);
-                            // old6/01 B2：每日重置（04:00 业务日 / 官服 lastRefreshTs 口径）在 60s 轮询里也生效
+                            // 每日重置（04:00 业务日 / 官服 lastRefreshTs 口径）在 60s 轮询里也生效
                             boolean dailyReset = applyDailyReset(UserSyncData, syncNow);
-                            // old6/01 B11：记录修复区块/足迹节点自愈（幂等）
+                            // 记录修复区块/足迹节点自愈（幂等）
                             int retroBlockFixed = com.hypergryph.arknights.game.retro.syncRetroBlocks(UserSyncData);
                             if (ckGroupChanged || creditChanged || actChanged || consumableChanged
                                     || towerChanged || dailyReset || retroBlockFixed > 0) {
@@ -1076,7 +1164,7 @@ public class account {
                         }
 
                         // 只认「收到的申请」（direction==1）；原来按 request.size()!=0 会把自己发出的申请也算成红点
-                        // （old5/07「发送方幽灵红点」未闭环，audit-d F6）
+                        // （「发送方幽灵红点」修复）
                         if (com.hypergryph.arknights.game.social.hasIncomingFriendRequestOf(uid)) {
                             UserSyncData.getJSONObject("pushFlags").put("hasFriendRequest", 1);
                         }
@@ -1145,7 +1233,7 @@ public class account {
                 return createErrorResponse(2, "无法查询到此账户");
             }
             synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-                // old6/01 B12：账号锁 + 锁内重读（syncData/syncStatus 并发会把自愈结果互相覆盖）
+                // 账号锁 + 锁内重读（syncData/syncStatus 并发会把自愈结果互相覆盖）
                 accounts = userDao.queryAccountBySecret(secret);
                 if (accounts.size() != 1) {
                     return createErrorResponse(2, "无法查询到此账户");

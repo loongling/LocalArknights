@@ -64,7 +64,7 @@ public class mission {
             return err;
         }
 
-        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -164,7 +164,7 @@ public class mission {
             return err;
         }
         Long uid = account.getUid();
-        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -238,7 +238,7 @@ public class mission {
             return err;
         }
         Long uid = account.getUid();
-        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -348,7 +348,7 @@ public class mission {
             err.put("message", "error");
             return err;
         }
-        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -414,7 +414,7 @@ public class mission {
                     }
                 }
                 // 官服 2.8.01：dailyPoint/weeklyPoint 是**消耗型积分**，左侧里程碑必须玩家自己点
-                // /mission/exchangeMissionRewards 兑换。这里只累加点数，不能替玩家把点数花掉（old5/09 第 1 项）
+                // /mission/exchangeMissionRewards 兑换。这里只累加点数，不能替玩家把点数花掉
                 if (touchedDailyOrWeekly) {
                     ArknightsApplication.LOGGER.info("[mission] 累计每日/周常点数（不再自动兑换里程碑）");
                 }
@@ -463,7 +463,7 @@ public class mission {
         }
 
         Long uid = ((Account) Accounts.get(0)).getUid();
-        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -536,7 +536,7 @@ public class mission {
             }
 
             // 点数里程碑奖励**不在这里发**：官服是玩家点左侧阶梯才走 /mission/exchangeMissionRewards，
-            // 原来这里替玩家把 dailyPoint/weeklyPoint 花掉，导致「全部领取」越权兑换（old5/09 第 1 项）
+            // 原来这里替玩家把 dailyPoint/weeklyPoint 花掉，导致「全部领取」越权兑换
 
             // 一键领取后全量刷新：把已解锁的 state=1 任务推进为进行中，
             // 并按已完成进度标记可领取；不再用 firstUnlockedUnclaimed 制造幽灵任务
@@ -595,7 +595,7 @@ public class mission {
             return result;
         }
         Long uid = ((Account) Accounts.get(0)).getUid();
-        // old5/09 第 1 项：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);

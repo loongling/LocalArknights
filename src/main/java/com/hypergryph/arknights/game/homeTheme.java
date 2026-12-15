@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 主页 UI 主题（old6/01 新建）。
+ * 主页 UI 主题。
  *
  * <p>客户端路由 {@code /homeTheme/change}（IL2CPP dump：
  * {@code Torappu.Network.ServiceCode::SET_THEME = "/homeTheme/change"}），请求字段 {@code themeId}。

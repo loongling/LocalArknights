@@ -41,7 +41,7 @@ public class charBuild {
         return doUpgradeChar(secret, JsonBody, response);
     }
 
-    // ─────────────────────── old6/02 三.2：升级干员（喂作战记录） ───────────────────────
+    // ─────────────────────── 升级干员（喂作战记录） ───────────────────────
 
     private static JSONObject upgradeError(String msg) {
         JSONObject result = new JSONObject(true);
@@ -160,7 +160,7 @@ public class charBuild {
     }
 
     /**
-     * old6/02 三.2：干员喂卡升级。
+     * 干员喂卡升级。
      *
      * <p>相对旧实现的修正：
      * <ol>
@@ -187,7 +187,7 @@ public class charBuild {
             return upgradeError("无法查询到此账户");
         }
         Long uid = ((Account) Accounts.get(0)).getUid();
-        // old6/02：写接口统一账号级锁 + 锁内重读存档
+        // 写接口统一账号级锁 + 锁内重读存档
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : Accounts.get(0);
@@ -306,7 +306,6 @@ public class charBuild {
 
             com.hypergryph.arknights.core.function.MissionHelper.addProgress(UserSyncData, "UpgradeChar", 1);
             com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-            userDao.setUserData(uid, UserSyncData);
 
             JSONObject result = new JSONObject(true);
             JSONObject modified = new JSONObject(true);
@@ -327,9 +326,13 @@ public class charBuild {
             playerDataDelta.put("deleted", new JSONObject(true));
             com.hypergryph.arknights.core.function.MissionHelper
                     .syncAndPutDelta(UserSyncData, modified, missionSnap);
+            JSONArray pmUpgrade = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
+            userDao.setUserData(uid, UserSyncData);
             playerDataDelta.put("modified", modified);
             result.put("playerDataDelta", playerDataDelta);
             result.put("result", 0);
+            mergePushMessages(result, pmUpgrade);
             ArknightsApplication.LOGGER.info("[charBuild] uid={} {} 喂卡 Lv.{}({}) -> Lv.{}({})，"
                             + "吸收经验 {}，龙门币 -{}",
                     uid, charid, level, exp, lv, ep, absorbed, upgradeCost);
@@ -379,7 +382,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -438,8 +441,7 @@ public class charBuild {
                     }
 
                     UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(String.valueOf(charInstId)).put("mainSkillLvl", targetLevel);
-            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-                    userDao.setUserData(uid, UserSyncData);
+                    com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
                     JSONObject result = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
@@ -451,9 +453,13 @@ public class charBuild {
                     troop.put("chars", charss);
                     modified.put("troop", troop);
                     modified.put("inventory", inventory);
+                    JSONArray pmSkill = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(UserSyncData, modified, null);
+                    userDao.setUserData(uid, UserSyncData);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
+                    mergePushMessages(result, pmSkill);
                     return result;
                 }
             }
@@ -468,7 +474,7 @@ public class charBuild {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] 设置技能 /charBuild/setDefaultSkill");
         int charInstId = JsonBody.getIntValue("charInstId");
-        // old6/01 B5：getInteger 返回 Integer，请求体缺 defaultSkillIndex 时拆箱 NPE（500）
+        // getInteger 返回 Integer，请求体缺 defaultSkillIndex 时拆箱 NPE（500）
         int defaultSkillIndex = JsonBody.getIntValue("defaultSkillIndex");
         List<Account> Accounts = userDao.queryAccountBySecret(secret);
         if (Accounts.size() != 1) {
@@ -478,7 +484,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -508,8 +514,7 @@ public class charBuild {
                     // 每个模板各自记 defaultSkillIndex（官方实测：术师 2 / 近卫 1 / 医疗 1）
                     com.hypergryph.arknights.core.work.processArray
                             .activeCharData(defSkillChar).put("defaultSkillIndex", defaultSkillIndex);
-            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-                    userDao.setUserData(uid, UserSyncData);
+                    com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
                     // 官方只回 {defaultSkillIndex}
                     JSONObject dsiDelta = new JSONObject(true);
                     if (defSkillChar.getJSONObject("tmpl") != null) {
@@ -525,9 +530,13 @@ public class charBuild {
                     chars.put(String.valueOf(charInstId), dsiDelta);
                     troop.put("chars", chars);
                     modified.put("troop", troop);
+                    JSONArray pmDefSkill = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(UserSyncData, modified, null);
+                    userDao.setUserData(uid, UserSyncData);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
+                    mergePushMessages(result, pmDefSkill);
                     return result;
                 }
             }
@@ -552,7 +561,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -599,7 +608,7 @@ public class charBuild {
                         bad.put("error", "潜能道具不足: " + itemId + " 需要 " + bpNeed + "，只有 " + bpHave);
                         return bad;
                     }
-                    // 潜力上限 1..5（满潜 5），越界直接拒绝（old5/03）
+                    // 潜力上限 1..5（满潜 5），越界直接拒绝
                     if (targetRank < 1 || targetRank > 5) {
                         JSONObject bad = new JSONObject(true);
                         bad.put("result", 1);
@@ -617,8 +626,7 @@ public class charBuild {
                     UserSyncData.getJSONObject("inventory").put(itemId, bpHave - bpNeed);
 
                     bpChar.put("potentialRank", targetRank);
-            com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-                    userDao.setUserData(uid, UserSyncData);
+                    com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
                     JSONObject result = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
@@ -632,10 +640,14 @@ public class charBuild {
                     inventory.put(itemId, UserSyncData.getJSONObject("inventory").getIntValue(itemId));
                     modified.put("inventory", inventory);
                     modified.put("troop", troop);
+                    JSONArray pmPot = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(UserSyncData, modified, null);
+                    userDao.setUserData(uid, UserSyncData);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
                     result.put("result", 1);
+                    mergePushMessages(result, pmPot);
                     return result;
                 }
             }
@@ -659,7 +671,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -712,7 +724,7 @@ public class charBuild {
                         return bad;
                     }
 
-                    // old6/01 B5：进化消耗（材料 + 龙门币）先整体校验，再扣，避免「扣一半就报错」把存档扣坏
+                    // 进化消耗（材料 + 龙门币）先整体校验，再扣，避免「扣一半就报错」把存档扣坏
                     JSONObject phaseDef = phases.getJSONObject(destEvolvePhase);
                     JSONArray evolveCost = phaseDef == null ? null : phaseDef.getJSONArray("evolveCost");
                     java.util.LinkedHashMap<String, Integer> evolveNeed = new java.util.LinkedHashMap<>();
@@ -788,7 +800,6 @@ public class charBuild {
                     UserSyncData.getJSONObject("status").put("gold", gold);
                     tchar.put("evolvePhase", destEvolvePhase);
                     tchar.put("level", 1);
-                    userDao.setUserData(uid, UserSyncData);
                     JSONObject result = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
@@ -804,9 +815,13 @@ public class charBuild {
                     modified.put("troop", troop);
                     modified.put("inventory", inventory);
                     modified.put("status", status);
+                    JSONArray pmEvolve = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(UserSyncData, modified, null);
+                    userDao.setUserData(uid, UserSyncData);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
+                    mergePushMessages(result, pmEvolve);
                     return result;
                 }
             }
@@ -837,7 +852,7 @@ public class charBuild {
     }
 
     /**
-     * old6/01 B5：精英化龙门币消耗（charBuild 表口径，沿用本仓库原硬编码值）。
+     * 精英化龙门币消耗（charBuild 表口径，沿用本仓库原硬编码值）。
      * 精一：3★ 10k / 4★ 15k / 5★ 20k / 6★ 30k；精二：4★ 60k / 5★ 120k / 6★ 180k。
      */
     static int evolveGoldCost(int rarity, int destPhase) {
@@ -927,7 +942,7 @@ public class charBuild {
             return result;
         }
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -991,7 +1006,6 @@ public class charBuild {
             }
             tchar.put("evolvePhase", destPhase);
             com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-            userDao.setUserData(account.getUid(), UserSyncData);
 
             JSONObject charss = new JSONObject(true);
             charss.put(String.valueOf(charInstId), tchar);
@@ -1001,6 +1015,9 @@ public class charBuild {
             JSONObject modified = new JSONObject(true);
             modified.put("consumable", consumableDelta);
             modified.put("troop", troop);
+            JSONArray pmEvolveItem = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
+            userDao.setUserData(account.getUid(), UserSyncData);
 
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
@@ -1008,6 +1025,7 @@ public class charBuild {
 
             result.put("playerDataDelta", playerDataDelta);
             result.put("result", 0);
+            mergePushMessages(result, pmEvolveItem);
             ArknightsApplication.LOGGER.info("[evolveCharUseItem] {} ({}) 精二，消耗 {}/{}", charId, charInstId, itemId, instId);
             return result;
         }
@@ -1033,7 +1051,7 @@ public class charBuild {
             return result;
         }
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1080,7 +1098,6 @@ public class charBuild {
             tchar.put("level", maxLevel);
             tchar.put("exp", 0);
             com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-            userDao.setUserData(account.getUid(), UserSyncData);
 
             JSONObject charDelta = new JSONObject(true);
             charDelta.put("level", maxLevel);
@@ -1093,6 +1110,9 @@ public class charBuild {
             JSONObject modified = new JSONObject(true);
             modified.put("consumable", consumableDelta);
             modified.put("troop", troop);
+            JSONArray pmLvMax = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
+            userDao.setUserData(account.getUid(), UserSyncData);
 
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
@@ -1100,6 +1120,7 @@ public class charBuild {
 
             result.put("playerDataDelta", playerDataDelta);
             result.put("result", 0);
+            mergePushMessages(result, pmLvMax);
             ArknightsApplication.LOGGER.info("[upgradeCharLevelMaxUseItem] {} ({}) -> 精{} 满级 {}", charId, charInstId, phase, maxLevel);
             return result;
         }
@@ -1168,7 +1189,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1189,6 +1210,12 @@ public class charBuild {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     JSONObject skinChar = UserSyncData.getJSONObject("troop").getJSONObject("chars")
                             .getJSONObject(String.valueOf(charInstId));
+                    if (skinChar == null) {
+                        JSONObject bad = new JSONObject(true);
+                        bad.put("result", 1);
+                        bad.put("error", "干员不存在: " + charInstId);
+                        return bad;
+                    }
                     // 基节点字段是 skin，模板 patch 里叫 skinId
                     com.hypergryph.arknights.core.work.processArray.setSkin(skinChar, skinId);
                     userDao.setUserData(uid, UserSyncData);
@@ -1234,7 +1261,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1253,9 +1280,19 @@ public class charBuild {
                     return UserSyncData;
                 } else {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
-
-                    for(int i = 0; i < charList.size(); ++i) {
-                        UserSyncData.getJSONObject("troop").getJSONObject("chars").getJSONObject(charList.getString(i)).put("voiceLan", voiceLan);
+                    JSONObject allChars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
+                    JSONObject charsDelta = new JSONObject(true);
+                    if (charList != null && allChars != null) {
+                        for (int i = 0; i < charList.size(); ++i) {
+                            String key = charList.getString(i);
+                            JSONObject ch = key == null ? null : allChars.getJSONObject(key);
+                            if (ch != null) {
+                                ch.put("voiceLan", voiceLan);
+                                JSONObject oneDelta = new JSONObject(true);
+                                oneDelta.put("voiceLan", voiceLan);
+                                charsDelta.put(key, oneDelta);
+                            }
+                        }
                     }
 
                     userDao.setUserData(uid, UserSyncData);
@@ -1263,7 +1300,7 @@ public class charBuild {
                     JSONObject modified = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
                     JSONObject troop = new JSONObject(true);
-                    troop.put("chars", UserSyncData.getJSONObject("troop").getJSONObject("chars"));
+                    troop.put("chars", charsDelta);
                     modified.put("troop", troop);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
@@ -1290,7 +1327,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1311,16 +1348,27 @@ public class charBuild {
                     UserSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
                     JSONObject voiceLangDict = ArknightsApplication.charwordTable.getJSONObject("voiceLangDict");
                     JSONObject chars = UserSyncData.getJSONObject("troop").getJSONObject("chars");
-                    Iterator var12 = chars.entrySet().iterator();
-
-                    JSONObject cvDictionary;
-                    while(var12.hasNext()) {
-                        Map.Entry entry = (Map.Entry)var12.next();
-                        String charId = chars.getJSONObject(entry.getKey().toString()).getString("charId");
-                        if (voiceLangDict.containsKey(charId)) {
-                            cvDictionary = voiceLangDict.getJSONObject(charId).getJSONObject("dict");
-                            if (cvDictionary.containsKey(voiceLan)) {
-                                chars.getJSONObject(entry.getKey().toString()).put("voiceLan", voiceLan);
+                    JSONObject charsDelta = new JSONObject(true);
+                    if (chars != null) {
+                        Iterator var12 = chars.entrySet().iterator();
+                        while (var12.hasNext()) {
+                            Map.Entry entry = (Map.Entry) var12.next();
+                            String instKey = entry.getKey().toString();
+                            JSONObject ch = chars.getJSONObject(instKey);
+                            if (ch == null) {
+                                continue;
+                            }
+                            String charId = ch.getString("charId");
+                            if (voiceLangDict != null && voiceLangDict.containsKey(charId)) {
+                                JSONObject cvDictionary = voiceLangDict.getJSONObject(charId).getJSONObject("dict");
+                                if (cvDictionary != null && cvDictionary.containsKey(voiceLan)) {
+                                    if (!voiceLan.equals(ch.getString("voiceLan"))) {
+                                        ch.put("voiceLan", voiceLan);
+                                        JSONObject oneDelta = new JSONObject(true);
+                                        oneDelta.put("voiceLan", voiceLan);
+                                        charsDelta.put(instKey, oneDelta);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1330,9 +1378,14 @@ public class charBuild {
                     JSONObject result = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
-                    cvDictionary = new JSONObject(true);
-                    cvDictionary.put("chars", chars);
-                    modified.put("troop", cvDictionary);
+                    if (!charsDelta.isEmpty()) {
+                        JSONObject troopDelta = new JSONObject(true);
+                        troopDelta.put("chars", charsDelta);
+                        modified.put("troop", troopDelta);
+                    }
+                    JSONObject stDelta = new JSONObject(true);
+                    stDelta.put("globalVoiceLan", voiceLan);
+                    modified.put("status", stDelta);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
@@ -1361,7 +1414,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1429,7 +1482,6 @@ public class charBuild {
 
                     eqSlot.put("locked", 0);
                     eqSlot.put("level", 1);
-                    userDao.setUserData(uid, UserSyncData);
 
                     JSONObject result = new JSONObject(true);
                     result.put("result", 0);
@@ -1446,9 +1498,13 @@ public class charBuild {
                     if (!statDelta.isEmpty()) {
                         modified.put("status", statDelta);
                     }
+                    JSONArray pmUnlockEq = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(UserSyncData, modified, null);
+                    userDao.setUserData(uid, UserSyncData);
                     playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     result.put("playerDataDelta", playerDataDelta);
+                    mergePushMessages(result, pmUnlockEq);
                     return result;
                 }
             }
@@ -1473,7 +1529,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1537,7 +1593,7 @@ public class charBuild {
             return result;
         }
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -1595,7 +1651,6 @@ public class charBuild {
             }
 
             upSlot.put("level", targetLevel);
-            userDao.setUserData(uid, UserSyncData);
 
             JSONObject result = new JSONObject(true);
             result.put("result", 0);
@@ -1614,9 +1669,13 @@ public class charBuild {
             if (!statDelta.isEmpty()) {
                 modified.put("status", statDelta);
             }
+            JSONArray pmUpEq = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
+            userDao.setUserData(uid, UserSyncData);
             playerDataDelta.put("deleted", new JSONObject(true));
             playerDataDelta.put("modified", modified);
             result.put("playerDataDelta", playerDataDelta);
+            mergePushMessages(result, pmUpEq);
             return result;
         }
     }
@@ -1744,38 +1803,16 @@ public class charBuild {
     }
 
     /**
-     * 一个模组任务的目标值（用于写入 {@code target}）。
-     * {@code paramList[0]} 是 charId 时取 {@code paramList[1]}，否则取 {@code paramList[0]}；都不是数字则 1。
+     * 模组任务的目标值，统一交由 checkBattleEquipUlk.targetOf 计算。
      */
     static int missionTargetOf(JSONObject missionDef) {
-        JSONArray params = missionDef == null ? null : missionDef.getJSONArray("paramList");
-        if (params == null || params.isEmpty()) {
-            return 1;
-        }
-        String first = params.getString(0);
-        String candidate = first;
-        if (first != null && first.startsWith("char_")) {
-            candidate = params.getString(1);
-        }
-        if (candidate != null) {
-            try {
-                int v = Integer.parseInt(candidate.trim());
-                if (v > 0) {
-                    return v;
-                }
-            } catch (NumberFormatException ignored) {
-                // 落到下面的默认值
-            }
-        }
-        return 1;
+        return com.hypergryph.arknights.core.function.checkBattleEquipUlk.targetOf(missionDef);
     }
 
     /**
-     * 把所有「带解锁任务的模组」的任务补进 {@code equipment.missions}，按已完成写入（value = target）。
+     * 为老存档补齐模组任务 0/target 占位，并按目标值定义校准老存档中错置的 target，不覆盖已有真实进度。
      *
-     * <p>不覆盖已有记录（保留真实进度），因此可反复调用。
-     *
-     * @return 本次新增的任务条数
+     * @return 本次新增或校准的任务条数
      */
     public static int repairEquipMissions(JSONObject userData) {
         if (userData == null) {
@@ -1800,6 +1837,7 @@ public class charBuild {
             equipment.put("missions", tracked);
         }
         int added = 0;
+        boolean skipUlk = disableEquipUlk();
         for (String equipId : new java.util.ArrayList<>(dict.keySet())) {
             JSONObject def = dict.getJSONObject(equipId);
             if (def == null || !def.getBooleanValue("hasUnlockMission")) {
@@ -1811,21 +1849,30 @@ public class charBuild {
             }
             for (int i = 0; i < list.size(); i++) {
                 String missionId = list.getString(i);
-                if (missionId == null || tracked.getJSONObject(missionId) != null) {
-                    continue;      // 已有记录：保留玩家真实进度
+                if (missionId == null) {
+                    continue;
                 }
-                int target = missionTargetOf(missionsDef.getJSONObject(missionId));
-                JSONObject record = new JSONObject(true);
-                // 只建「0/target」占位，真实进度由 checkBattleEquipUlk 按战斗推进；
-                // 绝不写 value=target，否则会把所有模组任务一上来就标满
-                record.put("value", 0);
-                record.put("target", target);
-                tracked.put(missionId, record);
-                added++;
+                int expectedTarget = missionTargetOf(missionsDef.getJSONObject(missionId));
+                JSONObject existing = tracked.getJSONObject(missionId);
+                if (existing == null) {
+                    JSONObject record = new JSONObject(true);
+                    record.put("value", 0);
+                    record.put("target", expectedTarget);
+                    tracked.put(missionId, record);
+                    added++;
+                } else if (!skipUlk && expectedTarget > 0) {
+                    int curTarget = existing.getIntValue("target");
+                    if (curTarget != expectedTarget) {
+                        int curVal = existing.getIntValue("value");
+                        existing.put("target", expectedTarget);
+                        if (curVal > expectedTarget) {
+                            existing.put("value", expectedTarget);
+                        }
+                        added++;
+                    }
+                }
             }
         }
-        // 配置 char.disableEquipUlk = true 时，关闭模组解锁任务门槛：
-        // 把 target 写成与 value 相同（不改 value），任务即视为达标，解锁不再被拦
         if (disableEquipUlk()) {
             int relaxed = 0;
             for (String mid : new java.util.ArrayList<>(tracked.keySet())) {
@@ -1846,22 +1893,16 @@ public class charBuild {
             added += relaxed;
         }
         if (added > 0) {
-            ArknightsApplication.LOGGER.info("[charBuild] 模组任务补齐 {} 条（共 {} 条）", added, tracked.size());
+            ArknightsApplication.LOGGER.info("[charBuild] 模组任务补齐/校准 {} 条（共 {} 条）", added, tracked.size());
         }
         return added;
     }
 
-    /**
-     * 模组解锁任务是否已完成。
-     *
-     * <p>进度在 {@code user.equipment.missions.<missionId> = {value, target}}（官服存档实测）。
-     * 若存档里一个相关任务记录都没有（本服尚未累积模组任务进度），返回 null 不拦截，
-     * 否则会把所有带任务的模组永久锁死。
-     *
-     * @return 未完成原因；通过或无法判定时返回 null
-     */
     static String checkEquipMissions(JSONObject userData, JSONObject equipDef) {
         if (equipDef == null || !equipDef.getBooleanValue("hasUnlockMission")) {
+            return null;
+        }
+        if (disableEquipUlk()) {
             return null;
         }
         com.alibaba.fastjson.JSONArray missions = equipDef.getJSONArray("missionList");
@@ -2010,7 +2051,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2055,15 +2096,19 @@ public class charBuild {
                         UserSyncData.getJSONObject("troop").put("addon", addon);
                     }
 
-                    userDao.setUserData(uid, UserSyncData);
                     story_1 = new JSONObject(true);
                     JSONObject playerDataDelta = new JSONObject(true);
                     JSONObject modified = new JSONObject(true);
                     JSONObject troop = new JSONObject(true);
                     troop.put("addon", addon);
                     modified.put("troop", troop);
+                    JSONArray pmStory = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(UserSyncData, modified, null);
+                    userDao.setUserData(uid, UserSyncData);
+                    playerDataDelta.put("deleted", new JSONObject(true));
                     playerDataDelta.put("modified", modified);
                     story_1.put("playerDataDelta", playerDataDelta);
+                    mergePushMessages(story_1, pmStory);
                     return story_1;
                 }
             }
@@ -2087,7 +2132,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2166,7 +2211,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2247,7 +2292,6 @@ public class charBuild {
                         stageData.put("state", completeState);
                         stageData.put("fts", (new Date()).getTime() / 1000L);
                         stageData.put("rts", (new Date()).getTime() / 1000L);
-                        userDao.setUserData(uid, UserSyncData);
                         result = new JSONObject(true);
                         playerDataDelta = new JSONObject(true);
                         modified = new JSONObject(true);
@@ -2261,11 +2305,15 @@ public class charBuild {
                         statusDelta.put("diamondShard",
                                 UserSyncData.getJSONObject("status").getIntValue("diamondShard"));
                         modified.put("status", statusDelta);
+                        JSONArray pmStage = com.hypergryph.arknights.core.function.MedalHelper
+                                .syncAndPutDelta(UserSyncData, modified, null);
+                        userDao.setUserData(uid, UserSyncData);
                         playerDataDelta.put("modified", modified);
                         playerDataDelta.put("deleted", new JSONObject(true));
                         result.put("playerDataDelta", playerDataDelta);
                         result.put("firstRewards", firstRewards);
                         result.put("result", 0);
+                        mergePushMessages(result, pmStage);
                         return result;
                     }
                 }
@@ -2290,7 +2338,7 @@ public class charBuild {
             return result;
         } else {
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2355,7 +2403,7 @@ public class charBuild {
         }
     }
 
-    // ═════════════════ old6/01 B5：异格任务 / 皮肤特效状态 / 技能特训装置 ═════════════════
+    // ═════════════════ 异格任务 / 皮肤特效状态 / 技能特训装置 ═════════════════
 
     /**
      * 异格任务条件校验：{@code char_meta_table.spCharMissions[charId][missionId].condType}。
@@ -2389,7 +2437,7 @@ public class charBuild {
     }
 
     /**
-     * old6/01 B5：登录自愈重算异格任务状态 0(UNCOMPLETE) → 1(FULLFILLED)。
+     * 登录自愈重算异格任务状态 0(UNCOMPLETE) → 1(FULLFILLED)。
      *
      * <p>客户端 {@code Torappu.PlayerTroop} 的 {@code charMission} 是
      * {@code Dictionary<charId, Dictionary<missionId, CharMissionState>>}，
@@ -2467,7 +2515,7 @@ public class charBuild {
             return result;
         }
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读
+            // 账号锁 + 锁内重读
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2542,7 +2590,6 @@ public class charBuild {
             JSONArray items = ArknightsApplication.grantRewardList(UserSyncData, account.getUid(),
                     def.getJSONArray("rewards"));
             done.put(missionId, 2);
-            userDao.setUserData(account.getUid(), UserSyncData);
             JSONObject modified = ArknightsApplication.diffNodes(UserSyncData, before,
                     "inventory", "consumable", "status", "troop", "skin", "dexNav");
             JSONObject troopDelta = modified.getJSONObject("troop");
@@ -2555,6 +2602,9 @@ public class charBuild {
             oneChar.put(missionId, 2);
             charMissionDelta.put(charId, oneChar);
             troopDelta.put("charMission", charMissionDelta);
+            JSONArray pmSp = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
+            userDao.setUserData(account.getUid(), UserSyncData);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
@@ -2562,6 +2612,7 @@ public class charBuild {
             result.put("result", 0);
             result.put("items", items);
             result.put("playerDataDelta", playerDataDelta);
+            mergePushMessages(result, pmSp);
             ArknightsApplication.LOGGER.info("[getSpCharMissionReward] uid={} {}/{} 领取异格任务奖励 {} 项",
                     account.getUid(), charId, missionId, items.size());
             return result;
@@ -2586,7 +2637,7 @@ public class charBuild {
             return result;
         }
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读
+            // 账号锁 + 锁内重读
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2670,7 +2721,7 @@ public class charBuild {
             return result;
         }
         synchronized (ArknightsApplication.userLock(Accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读
+            // 账号锁 + 锁内重读
             Accounts = userDao.queryAccountBySecret(secret);
             if (Accounts.size() != 1) {
                 JSONObject bad = new JSONObject(true);
@@ -2723,7 +2774,6 @@ public class charBuild {
             skill.put("specializeLevel", 3);
             skill.put("completeUpgradeTime", -1);
             com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(UserSyncData);
-            userDao.setUserData(account.getUid(), UserSyncData);
             JSONObject charDelta = new JSONObject(true);
             if (tchar.getJSONObject("tmpl") != null) {
                 charDelta.put("tmpl", tchar.getJSONObject("tmpl"));
@@ -2737,15 +2787,31 @@ public class charBuild {
             JSONObject modified = new JSONObject(true);
             modified.put("consumable", consumableDelta);
             modified.put("troop", troop);
+            JSONArray pmSpec = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
+            userDao.setUserData(account.getUid(), UserSyncData);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
             result.put("result", 0);
+            mergePushMessages(result, pmSpec);
             ArknightsApplication.LOGGER.info("[upgradeSpecializedSkillUseItem] {} ({}) 技能 {} 专三，消耗 {}/{}",
                     tchar.getString("charId"), charInsId, skill.getString("skillId"), itemId, itemInsId);
             return result;
+        }
+    }
+
+    private static void mergePushMessages(JSONObject result, JSONArray pm) {
+        if (result == null || pm == null || pm.isEmpty()) {
+            return;
+        }
+        JSONArray existing = result.getJSONArray("pushMessage");
+        if (existing == null) {
+            result.put("pushMessage", pm);
+        } else {
+            existing.addAll(pm);
         }
     }
 

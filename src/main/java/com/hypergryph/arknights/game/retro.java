@@ -214,7 +214,7 @@ public class retro {
             return result;
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（记录修复解锁/足迹领奖都是「先读后写」）
+            // 账号锁 + 锁内重读（记录修复解锁/足迹领奖都是「先读后写」）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 result.put("result", 2);
@@ -261,7 +261,6 @@ public class retro {
             }
             item.put("locked", 0);
             item.put("open", 1);
-            userDao.setUserData(account.getUid(), userData);
 
             // 响应与官服一致：只带 coin 与该 block
             JSONObject retroDelta = new JSONObject(true);
@@ -275,10 +274,17 @@ public class retro {
 
             JSONObject modified = new JSONObject(true);
             modified.put("retro", retroDelta);
+            JSONArray pmUnlock = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
+
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             result.put("playerDataDelta", playerDataDelta);
+            if (pmUnlock != null && !pmUnlock.isEmpty()) {
+                result.put("pushMessage", pmUnlock);
+            }
             ArknightsApplication.LOGGER.info("[retro] 解锁 {}，消耗 {} 情报凭证，剩余 {}",
                     retroId, cost, retroNode.getIntValue("coin"));
             return result;
@@ -469,7 +475,7 @@ public class retro {
             return result;
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B12：账号锁 + 锁内重读（记录修复解锁/足迹领奖都是「先读后写」）
+            // 账号锁 + 锁内重读（记录修复解锁/足迹领奖都是「先读后写」）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 result.put("result", 2);
@@ -525,7 +531,7 @@ public class retro {
             }
 
             // 发奖
-            // 领奖前快照：用于算完整增量（old5/08）
+            // 领奖前快照：用于算完整增量
             java.util.Map<String, String> retroBefore = new java.util.HashMap<>();
             for (String n : RETRO_DIFF_NODES) {
                 JSONObject v = userData.getJSONObject(n);
@@ -576,11 +582,10 @@ public class retro {
                     item.put("count", count);
                     items.add(item);
                 }
-                // CHAR 与普通奖励两条路都要刷新干员蚀刻章计数（old5/08）
+                // CHAR 与普通奖励两条路都要刷新干员蚀刻章计数
                 com.hypergryph.arknights.core.work.processArray.updateCharNumMedals(userData);
             }
             got.put(rewardId, 1);
-            userDao.setUserData(account.getUid(), userData);
 
             // 响应
             JSONObject oneTrail = new JSONObject(true);
@@ -632,13 +637,20 @@ public class retro {
                 }
             }
 
+            com.hypergryph.arknights.core.function.MissionHelper
+                    .syncAndPutDelta(userData, modified, retroMissionSnap);
+            JSONArray pmTrail = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
+
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             result.put("items", items);
             result.put("playerDataDelta", playerDataDelta);
-            com.hypergryph.arknights.core.function.MissionHelper
-                    .syncAndPutDelta(userData, modified, retroMissionSnap);
+            if (pmTrail != null && !pmTrail.isEmpty()) {
+                result.put("pushMessage", pmTrail);
+            }
             ArknightsApplication.LOGGER.info("[retro] 领取足迹奖励 {} / {} → {}", retroId, rewardId,
                     items.toJSONString());
             return result;
@@ -646,7 +658,7 @@ public class retro {
     }
 
     /**
-     * 记录修复区块 / 足迹节点自愈（old6/01）。
+     * 记录修复区块 / 足迹节点自愈。
      *
      * <p>官方存档 {@code retro.block} 含 {@code retro_table.retroActList} 的全部区块（46 条，
      * 含第 35/36 部插曲别传 {@code permanent_sidestory_35_Ratracing_Our_Steps} /
@@ -715,7 +727,7 @@ public class retro {
     }
 
     /**
-     * 领取记录修复「通行奖励」（old6/01 新增，客户端路由 {@code /retro/getRetroPassReward}，
+     * 领取记录修复「通行奖励」（客户端路由 {@code /retro/getRetroPassReward}，
      * IL2CPP dump：{@code Torappu.Network.ServiceCode::RETRO_PASS_REWARD}）。
      *
      * <p><b>UNVERIFIED</b>：官服抓包/存档中该端点的请求体与响应体均未采集到
@@ -789,18 +801,24 @@ public class retro {
                 perm.add(retroIdFinal);
             }
             retroNode.put("rewardPerm", perm);
-            userDao.setUserData(uid, userData);
 
             JSONObject retroDelta = new JSONObject(true);
             retroDelta.put("rewardPerm", perm);
             JSONObject modified = new JSONObject(true);
             modified.put("retro", retroDelta);
+            JSONArray pmPass = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(uid, userData);
+
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             result.put("result", 0);
             result.put("items", new JSONArray());
             result.put("playerDataDelta", playerDataDelta);
+            if (pmPass != null && !pmPass.isEmpty()) {
+                result.put("pushMessage", pmPass);
+            }
             ArknightsApplication.LOGGER.info("[retro] 通行奖励 {} 已记录（rewardPerm={}）",
                     retroIdFinal, perm);
             return result;

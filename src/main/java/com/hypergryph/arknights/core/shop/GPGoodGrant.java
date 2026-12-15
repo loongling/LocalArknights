@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * 礼包发放（GP 商店 / 支付确认共用）。
  *
- * <p><b>防双发（old5/06 第 3 条）</b>：
+ * <p><b>防双发</b>：
  * {@code processArray.handleModifiedBuild} 是「边算增量边写存档」的实现——
  * T=2 材料、T=3 限定券、T=5 消耗品、T=15 贴纸、T=17 特辑页都会直接修改 {@code userData}；
  * 再叠加一次真正入账的 {@code handleUserDataChange} 就等于发了两份
@@ -85,7 +85,7 @@ public final class GPGoodGrant {
 
     /**
      * 兜底建好 processArray 入账时无条件解引用的基础节点。
-     * 空消耗品桶 / null 节点会让 T=3、T=5 分支 NPE（old5/06 月卡 500 的同类根因）。
+     * 空消耗品桶 / null 节点会让 T=3、T=5 分支 NPE（与月卡 500 同类根因）。
      */
     private static void ensureBaseNodes(JSONObject userData) {
         if (userData == null) {

@@ -19,7 +19,7 @@ import java.util.List;
 @RequestMapping("/social")
 public class social {
 
-    /** 业务早退分支也要带 playerDataDelta（old6/03 举一反三）。 */
+    /** 业务早退分支也要带 playerDataDelta。 */
     private static JSONObject withEmptyDelta(JSONObject out) {
         if (out != null && !out.containsKey("playerDataDelta")) {
             JSONObject delta = new JSONObject(true);
@@ -46,7 +46,7 @@ public class social {
         }
         long myUid = account.getUid();
         synchronized (ArknightsApplication.userLock(account.getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            // 账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
             JSONObject freshHolder = new JSONObject();
             Account freshAccount = auth(secret, response, freshHolder);
             if (freshAccount == null) {
@@ -109,12 +109,24 @@ public class social {
 
             ArknightsApplication.LOGGER.info("[social] {} -> {} 好友申请已写入双方 request", myUid, targetUid);
 
+            JSONObject myUser = holder.getJSONObject("user");
+            JSONObject modified = new JSONObject(true);
+            JSONArray pmSendReq = myUser == null ? null
+                    : com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(myUser, modified, null);
+            if (myUser != null && modified.containsKey("medal")) {
+                userDao.setUserData(myUid, myUser);
+            }
+
             JSONObject out = new JSONObject(true);
             out.put("result", 0);
             JSONObject playerDataDelta = new JSONObject(true);
-            playerDataDelta.put("modified", new JSONObject(true));
+            playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             out.put("playerDataDelta", playerDataDelta);
+            if (pmSendReq != null && !pmSendReq.isEmpty()) {
+                out.put("pushMessage", pmSendReq);
+            }
             return out;
         }
     }
@@ -381,7 +393,7 @@ public class social {
             assist.add(null);
         }
 
-        // 名片皮肤：与官服一致（tmpl 至少含默认模板，old5/07 复核时按抓包对齐）
+        // 名片皮肤：与官服一致（tmpl 至少含默认模板，按抓包对齐）
         JSONObject skin = com.hypergryph.arknights.core.card.NameCardBuilder
                 .buildNameCardSkin(null);
 
@@ -464,7 +476,7 @@ public class social {
                     return createErrorResponse(222, "validation", "param.nickName is required");
                 }
                     // 支持数字 UID / 昵称#编号 / 单独编号 / 双输入框（原来只按昵称模糊匹配，
-                    // 输入 10000001 或 夢#0919 必然 0 命中）
+                    // 输入 10000001 或 Doctor#1234 必然 0 命中）
                     String nickNumber = param.getString("nickNumber");
                     List<SearchUidList> hits = userDao.searchPlayersSmart(nickName, nickNumber);
                 ArknightsApplication.LOGGER.info("[social] 搜索 {} 命中 {} 个账号", nickName, hits.size());
@@ -624,7 +636,7 @@ public class social {
         }
         JSONObject userData = holder.getJSONObject("user");
         synchronized (ArknightsApplication.userLock(account.getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            // 账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
             JSONObject freshHolder = new JSONObject();
             Account freshAccount = auth(secret, response, freshHolder);
             if (freshAccount == null) {
@@ -692,7 +704,6 @@ public class social {
             }
             social.put("assistCharList", stored);
             com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "SetAssistCharList", 1);
-            userDao.setUserData(account.getUid(), userData);
 
             // 同步到 account.assistCharList 列（按职业分组），quest/getAssistList
             // 给好友/路人展示助战时读的就是这一列；以前没人写，所以助战永远是空的。
@@ -739,14 +750,21 @@ public class social {
             JSONObject modified = new JSONObject(true);
             modified.put("social", socialDelta);
 
-            JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmAssist = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
+
+            JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
 
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmAssist != null && !pmAssist.isEmpty()) {
+                result.put("pushMessage", pmAssist);
+            }
             return result;
         }
     }
@@ -826,7 +844,7 @@ public class social {
         long myUid = account.getUid();
         JSONObject userData = holder.getJSONObject("user");
         synchronized (ArknightsApplication.userLock(account.getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            // 账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
             JSONObject freshHolder = new JSONObject();
             Account freshAccount = auth(secret, response, freshHolder);
             if (freshAccount == null) {
@@ -877,14 +895,17 @@ public class social {
             userData.put("pushFlags", pushFlags);
         }
         pushFlags.put("hasFriendRequest", hasFriendRequest);
-        if (savePushFlags) {
-            userDao.setUserData(uid, userData);
-        }
 
         JSONObject flagsDelta = new JSONObject(true);
         flagsDelta.put("hasFriendRequest", hasFriendRequest);
         JSONObject modified = new JSONObject(true);
         modified.put("pushFlags", flagsDelta);
+        JSONArray pmFriend = savePushFlags
+                ? com.hypergryph.arknights.core.function.MedalHelper.syncAndPutDelta(userData, modified, null)
+                : null;
+        if (savePushFlags) {
+            userDao.setUserData(uid, userData);
+        }
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
@@ -893,6 +914,9 @@ public class social {
         out.put("result", result);
         out.put("friendNum", friendNum);
         out.put("playerDataDelta", playerDataDelta);
+        if (pmFriend != null && !pmFriend.isEmpty()) {
+            out.put("pushMessage", pmFriend);
+        }
         return out;
     }
 
@@ -911,7 +935,7 @@ public class social {
         }
         long myUid = account.getUid();
         synchronized (ArknightsApplication.userLock(account.getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            // 账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
             JSONObject freshHolder = new JSONObject();
             Account freshAccount = auth(secret, response, freshHolder);
             if (freshAccount == null) {
@@ -1090,7 +1114,7 @@ public class social {
         long myUid = account.getUid();
         JSONObject userData = holder.getJSONObject("user");
         synchronized (ArknightsApplication.userLock(account.getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            // 账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
             JSONObject freshHolder = new JSONObject();
             Account freshAccount = auth(secret, response, freshHolder);
             if (freshAccount == null) {
@@ -1156,7 +1180,7 @@ public class social {
         }
         long myUid = account.getUid();
         synchronized (ArknightsApplication.userLock(account.getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
+            // 账号锁 + 锁内重读（auth 本身会重新查库并 parse 存档，即锁内重读）
             JSONObject freshHolder = new JSONObject();
             Account freshAccount = auth(secret, response, freshHolder);
             if (freshAccount == null) {
@@ -1340,7 +1364,7 @@ public class social {
             return holder;
         }
 
-        // old6/02 一.4：写接口统一账号级锁 + 锁内重读，防并发把 canReceive 领取两次
+        // 写接口统一账号级锁 + 锁内重读，防并发把 canReceive 领取两次
         synchronized (ArknightsApplication.userLock(account.getUid())) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             if (fresh != null && fresh.size() == 1) {
@@ -1376,7 +1400,7 @@ public class social {
             return out;
         }
 
-        // old6/02 一.4：官服口径 = 昨日宿舍氛围 + 助战被使用信用（yesterdayReward.assistAmount +
+        // 官服口径 = 昨日宿舍氛围 + 助战被使用信用（yesterdayReward.assistAmount +
         // comfortAmount），不是写死 16 份。抓包实证据（parsed/007_11、parsed_1723/012_04、
         // parsed_rlv2_1103/009_13）：reward.count 分别是 16 / 16 / 40，即真实累加值，不是常量。
         int assistAmount = Math.max(0, yesterday.getIntValue("assistAmount"));
@@ -1418,7 +1442,6 @@ public class social {
         com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "ReceiveSocialPoint", "1", null, 1);
         com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(userData, "ReceiveSocialPoint", "0", null, gain);
         String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
-        userDao.setUserData(account.getUid(), userData);
 
         JSONObject statusDelta = new JSONObject(true);
         statusDelta.put("socialPoint", socialPoint);
@@ -1436,14 +1459,21 @@ public class social {
         socialDelta.put("yesterdayReward", yesterdayDelta);
         modified.put("social", socialDelta);
 
-        JSONObject playerDataDelta = new JSONObject(true);
         // 实时重算任务并把 mission/openServerV3 增量带给客户端
         com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        JSONArray pmSocialPt = com.hypergryph.arknights.core.function.MedalHelper
+                .syncAndPutDelta(userData, modified, null);
+        userDao.setUserData(account.getUid(), userData);
+
+        JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
 
         out.put("reward", rewardList);
         out.put("playerDataDelta", playerDataDelta);
+        if (pmSocialPt != null && !pmSocialPt.isEmpty()) {
+            out.put("pushMessage", pmSocialPt);
+        }
         ArknightsApplication.LOGGER.info("[social] uid={} 领取信用 +{} → {}", account.getUid(), gain, socialPoint);
         return out;
     }
@@ -1525,7 +1555,7 @@ public class social {
             return withEmptyDelta(out);
         }
         synchronized (ArknightsApplication.userLock(mine.get(0).getUid())) {
-            // old6/01 B8/B12：账号锁 + 锁内重读
+            // 账号锁 + 锁内重读
             mine = userDao.queryAccountBySecret(secret);
             if (mine.isEmpty()) {
                 out.put("result", 2);
@@ -1558,16 +1588,21 @@ public class social {
                 board.put("custom", null);
                 board.put("template", null);
             }
-            userDao.setUserData(acc.getUid(), userData);
-            out.put("result", 0);
             JSONObject modified = new JSONObject(true);
             JSONObject socialDelta = new JSONObject(true);
             socialDelta.put("medalBoard", board);
             modified.put("social", socialDelta);
+            JSONArray pmBoard = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(acc.getUid(), userData);
+            out.put("result", 0);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             out.put("playerDataDelta", playerDataDelta);
+            if (pmBoard != null && !pmBoard.isEmpty()) {
+                out.put("pushMessage", pmBoard);
+            }
             return out;
         }
     }

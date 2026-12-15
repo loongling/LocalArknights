@@ -1,6 +1,4 @@
-# Update — v0.6.4.0Beta
-
-
+# Update — v0.6.5.0Beta
 
 ## 一、总体结果
 
@@ -150,3 +148,146 @@ _regress_all.py → 127 个测试类 / 1287 项断言，FAIL = 0，审计异常�
 | **测试更新** | `T13Test` 的 `capacity(Lv3)` 断言 5→10（附官方样本证据）；新增探针 `RecycleShapeCheck`（13 字段/两键 apCost/容量/display 全 PASS）、`NewUserTemplateCheck`（新号签到组=signin100、tGroup=group_tr_77、tAllOpen=null、instances=37、TYPE_ACT9D0=3 项，PASS） |
 
 回归：`127 类 / 1287 项 FAIL=0`，`mvnw -o compile` exit 0。
+
+
+---
+
+## 十一、卫戍协议（autochess）自研协议进展（2026-12-15）
+
+> 目标：**不依赖官方录制 replay bin**，服务端自行合成全部对局帧跑通一局卫戍协议。
+> 详细证据见 work/notes/autochess-802-progress.md §34.196 与 _S_ops.md / _S_op300.md / _S_push.md / _S_8_11.md。
+
+### 已攻克的帧（943/943 帧「严格解析 + 逐字节重建」100%）
+
+| op | 官方类 | 帧数 | 解析/重建 |
+|---|---|---|---|
+| 306 | ACBattlePreparationStatusDn | 56 | 56/56 |
+| 348 | ACBattleStepDn | 717 | 717/717 |
+| 354 | ACScenePreparationStatusResp | 32 | 32/32 |
+| 332 | ACBattleSpPreparationPickDn | 8 | 8/8 |
+| 366 | ACBattleBroadcastDn | 93 | 93/93 |
+| 364 | ACBattleChatDn | 37 | 37/37 |
+
+新增 AutoChessBattleFrames.java：uild306/348/354/332/366/364 + selfCheck（parse↔build 互逆）。
+
+### op300（对局初始化）：从「能解析」到「按官方初始态合成」
+
+- **sceneDetail（1111B / funny 499B）完全解出** = AutoChessBattleSceneStatus（与 op302 同一套线格式）：
+  11 + (2+4×14) + (2+15×6) + 2 + (2+4×233) + 14 = 1111
+- staticPlayers 修正为「官方固定名册 + 玩家 DIY」；(OWN/BACK_UP/ASSIST/DIY/PRESET)、(潜力)、c(skillIndex)；
+  annedBonds 与 RoomServer 同算法；annedUnits = band 全量 − squad 中该 band 棋子（normal 39/39 精确）
+- 新增**六参 synth(..., selfIndex)**，op300For 按接收者自视角下发
+- 逐段 diff：4str/seed+bans/enemyTypes 逐字节相同；sceneDetail 同长结构全等
+
+### 302 尾部 1164B 全字段生成
+
+字段 5 roundEnemies / 6 specialPreparation / 7 preparationStatus / 8 bossRoundDetail / 9-11 battleInfos /
+12 lastBattleResult / 13 settleBattleResult（**是列表**）/ 14 globalBattleEffects 全部按新语法生成；
+字段 8..11 的四套列表结构由 _S_8_11.md 定死。	ail302Hex 默认不再注入，
+ich302 缺省 true。
+
+### 战斗服接线（AutoChessBattleServer 731 → 1801 行）
+
+- **302 kind 状态驱动**：kindsFor(round, spRound, shopChanged, settleEvent, bossRound) 纯函数；
+  kind 2 触发 = isSpPrepare（normal {6,9} / funny {3,9}，**不是 shopLv 升级**）；SP 回合不吃 kind 5；
+  kind 5 事件驱动；**r14 = 3,6,7**（旧 34567 错）
+- 推送：306（自视角 prep）、348（r14 kind6→7 间 tick）、354（c2s 317 应答）、332（SP 队列）、364（c2s 363 广播）、366（3 种已定 code）
+- E2E（EmbeddedChannel 真实 Handler）导出帧全部严格消费完
+
+### 测试与回归
+
+- T54（kind 状态机）/ T66（302 头部+尾部）/ T63（sceneDetail 初始态）/ T55（每人字节）按新事实更新
+- **全量回归：127 类 / 1302 项 FAIL=0**；mvnw -o compile exit 0
+
+### 剩余 UNKNOWN（下一步）
+
+1. 302 字段 9/10/11 恒空（战斗期快照无数据源）
+2. op300 固定 squad 名册来源 + Ctx 未接 802 diyChessIdentifiers
+3. 商店购买 c2s 未实现 → store.goods 空
+4. 366 部分 code 语义未定
+5. **尚未实机跑一局**（无真实客户端/房间服；E2E 只到 Handler 层）
+
+
+---
+
+## 十二、真机报错修复：
+eslock.inventory 被写成对象导致 syncData 反序列化崩溃（2026-12-15）
+
+### 现象（客户端 Unity 日志）
+`
+JsonReaderException: Error reading integer. Unexpected token: StartObject.
+Path 'reslock.inventory.30024'.
+  at Torappu.PlayerDataRequestHandler.HandleResponse ... /account/syncData
+`
+
+### 根因
+官方 
+eslock 是 {inventory: {itemId: int}, consumable: {itemId: {instId:{count,ts}}}}：
+inventory 一侧客户端按 Dictionary<string,int> 读，**只有 consumable 才是槽位对象**。
+
+eslock.applyReslock 里 	argetIsIntForm = (toMap == srcRoot) && inventory.equals(srcKey) —— 
+这个条件只在**解锁**方向（toMap=user.inventory）为真；**上锁**方向（toMap=reslock.inventory）把
+
+eslock.inventory[itemId] 写成了 {0:{count:1,ts:-1}} 槽位对象 → 客户端整包 syncData 崩。
+
+### 修复
+1. 
+eslock.applyReslock：	argetIsIntForm = inventory.equals(srcKey)（上锁/解锁两个方向都写整数）；
+   origin（实例号还原表）只对 consumable 记录。
+2. 新增 
+eslock.normalizeInventoryLock(userData)：把历史残留对象按各实例 count 合计回整数（合计 0 删键），
+   挂进 ccount.syncData 自愈（老存档登录即修）。
+3. DB 修复：全库扫 
+eslock.inventory，uid=10000000 残留 30024: {0:{count:0}} → 删除。
+4. T80Test 更新：
+eslock.inventory 整数断言 + 归一用例（旧对象→整数）。
+
+### 真机路径复测（10029 端口，uid=10000000）
+`
+syncData                → reslock.inventory = {30024: 1}  （对象已自愈成整数）
+unlockInventory         → reslock.inventory[30024]=0(int), inventory[30024]=1(int)
+lockInventory           → reslock.inventory[30024]=1(int), inventory[30024]=0(int)
+unlockInventory         → 0/1 恢复；syncData 200，无对象
+`
+回归：**127 类 / 1307 项 FAIL=0**。
+
+
+---
+
+## 十三、真机联调：卫戍协议战斗帧（302 f9/f10/f11 + f7 部署）（2026-12-15 晚）
+
+### 客户端日志（Player.log）定位
+修掉 
+eslock.inventory 后客户端**进入卫戍战斗场景**，在 r1 state4 报错、StartBattle 失败：
+`
+Empty help battle data.   (AutoChessGameManager:_ResetPlayers / PrepareLevelForHelpBattle / HelpBattleRoundStatus:Reset)
+Empty battle players.     (AutoChessDataCenter:ProcessBattleData)
+|_GetPlayerAreaOffset| playerIndex not found : 1
+|_ResetBattleInfo| failed, empty level data.   ← 致命
+`
+官服 302 每 state 实测：**f9（selfBattleInfos）仅 state4 非空、f10（helpBattleInfo）仅 state5、f11（bossBattleInfo）仅 state6**；
+我们原来 f9/f10/f11 恒 0，且 f7 玩家块 charChess/positions 恒 0 → 客户端拿不到「battle players / level data」。
+
+### 官服发送顺序（回放）
+`
+300 → 310×4 → 302 r1 state3 → 354×2 → 328×2 → 310… → 302 r1 state4
+    → 310(nPl=4)+366 0x0012 ×2 → 302 r1 state5 → 310×5 → 302 r2 state3 → 306×2 → 310+366 0x0002 …
+`
+（state3 后跟 306；state4 后 310+366 0x0012；348 仅 r14 kind6→7 间；354 是 317 应答）
+
+### 修复（AutoChessBattleServer 1720 → 2081 行）
+- **f9**（kind4）：n×{playerIndex 1..n, enemyInfos}，enemyInfos 复用 
+oundEnemiesOf(round)（与 f5 同源），instId 从 
+ound*1000+100 递增
+- **f10**（kind5）：1 条，players=min(2,n)（4 人房取 [1,4]）+ deployment + charBattleStatusList
+- **f11**（kind6 且 r14+）：group=2, bossHp=3199980, enemyGroup（r14/r15 敌人展开）+ n×deployment
+- **f7 部署**：(round>=2)||(kind>=4) 时每玩家写 2 个 charChess + 2 positions（instId 2011/2012…、pos (5<<16)|6/7、chessIdentifier 取 owned→pool 或 198）；f7/f10/f11 共用同一部署
+- **f5 enemyType**：改用官方逐回合调度（r1=3,r2=3,r3=8,r4=8,r5=1,r6=9,r7=3,r8=1,r9=8,r10=9,r11=9,r12=1,r13=1,r14=1），旧 3+round/4 从 r3 起错
+
+### 验证
+alidate_pushbattle.py 73/73、PushBattleVerify 30/30、HandlerE2E 15/15、PushVerify 57/57、
+回归 **127 类 / 1307 项 FAIL=0**；每帧尾部 5..14 正好消费完。
+
+### 仍与官服不同（已记录）
+f5 每回合敌组数官方 2~14 而我们是 2 组、enemyKey 池不同；f7 store.goods 仍空（购买 c2s 未实现）；
+f10 escapedEnemies 恒空、help 配对固定 [1,n]；f11 enemyCount=12（官方 169）；部署固定 2 单位（官方 2→10）、cbs 全存活。

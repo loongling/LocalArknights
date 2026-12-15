@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 故事集 / 记录修复（storyreview）—— old6/01 补齐 3 个缺失接口。
+ * 故事集 / 记录修复（storyreview）—— 补齐 3 个缺失接口。
  *
  * <p>客户端路由（IL2CPP dump）：
  * <pre>
@@ -131,9 +131,87 @@ public class storyreview {
         return result;
     }
 
-    @RequestMapping({"/readStory"})
-    public JSONObject readStory() {
-        return JSONObject.parseObject("{\"result\":0,\"rewards\":[],\"unlockStages\":[],\"alert\":[],\"playerDataDelta\":{\"modified\":{},\"deleted\":{}}}");
+    @PostMapping(value = {"/readStory"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject readStory(@RequestHeader(value = "secret", required = false) String secret,
+                                @RequestBody(required = false) JSONObject jsonBody,
+                                HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        String storyId = jsonBody == null ? null : jsonBody.getString("storyId");
+        ArknightsApplication.LOGGER.info("[" + clientIp + "] /storyreview/readStory storyId=" + storyId);
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts == null || accounts.size() != 1) {
+            JSONObject err = new JSONObject(true);
+            err.put("result", 2);
+            err.put("error", "无法查询到此账户");
+            return err;
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(500);
+            JSONObject banResult = new JSONObject(true);
+            banResult.put("statusCode", 403);
+            banResult.put("error", "Bad Request");
+            banResult.put("message", "error");
+            return banResult;
+        }
+        final Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh == null || fresh.size() != 1) {
+                JSONObject err = new JSONObject(true);
+                err.put("result", 2);
+                err.put("error", "无法查询到此账户");
+                return err;
+            }
+            JSONObject userData = JSONObject.parseObject(fresh.get(0).getUser());
+            JSONObject modified = new JSONObject(true);
+            JSONArray pmRead = null;
+            int readCount = 1;
+            if (storyId != null && !storyId.isEmpty()) {
+                JSONObject wrap = findStoryDef(storyId);
+                String groupId = wrap == null ? null : wrap.getString("group");
+                if (groupId != null) {
+                    JSONObject grp = groupNode(userData, groupId);
+                    JSONArray stories = grp.getJSONArray("stories");
+                    JSONObject target = null;
+                    for (int i = 0; i < stories.size(); i++) {
+                        JSONObject s = stories.getJSONObject(i);
+                        if (s != null && storyId.equals(s.getString("id"))) {
+                            target = s;
+                            break;
+                        }
+                    }
+                    if (target == null) {
+                        target = new JSONObject(true);
+                        target.put("id", storyId);
+                        target.put("uts", ArknightsApplication.getTimestamp());
+                        target.put("rc", 0);
+                        stories.add(target);
+                    }
+                    readCount = target.getIntValue("rc") + 1;
+                    target.put("rc", readCount);
+
+                    JSONObject groupsDelta = new JSONObject(true);
+                    groupsDelta.put(groupId, grp);
+                    JSONObject srDelta = new JSONObject(true);
+                    srDelta.put("groups", groupsDelta);
+                    modified.put("storyreview", srDelta);
+                    pmRead = com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(userData, modified, null);
+                    userDao.setUserData(uid, userData);
+                }
+            }
+            JSONObject pdd = new JSONObject(true);
+            pdd.put("modified", modified);
+            pdd.put("deleted", new JSONObject(true));
+            JSONObject out = new JSONObject(true);
+            out.put("readCount", readCount);
+            if (pmRead != null && !pmRead.isEmpty()) {
+                out.put("pushMessage", pmRead);
+            }
+            out.put("playerDataDelta", pdd);
+            return out;
+        }
     }
 
     @PostMapping(
@@ -161,7 +239,7 @@ public class storyreview {
             return banResult;
         }
         final Long uid = account.getUid();
-        // old6/01：写接口统一账号锁 + 锁内重读
+        // 写接口统一账号锁 + 锁内重读
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             if (fresh.size() != 1) {
@@ -260,7 +338,6 @@ public class storyreview {
             story.put("uts", now);
             story.put("rc", 0);
             group.getJSONArray("stories").add(story);
-            userDao.setUserData(uid, userData);
 
             JSONObject groupDelta = new JSONObject(true);
             JSONArray storyDelta = new JSONArray();
@@ -275,9 +352,16 @@ public class storyreview {
             JSONObject modified = new JSONObject(true);
             modified.put("storyreview", srDelta);
             modified.put("inventory", inventoryDelta);
+            JSONArray pmUnlock = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(uid, userData);
             ArknightsApplication.LOGGER.info("[storyreview] 解锁剧情 {}（{}），消耗 {} x{}",
                     storyIdFinal, groupId, costId, costCount);
-            return deltaOf(modified, new JSONArray());
+            JSONObject out = deltaOf(modified, new JSONArray());
+            if (pmUnlock != null && !pmUnlock.isEmpty()) {
+                out.put("pushMessage", pmUnlock);
+            }
+            return out;
         }
     }
 
@@ -347,7 +431,6 @@ public class storyreview {
             com.hypergryph.arknights.core.work.processArray.updateCharNumMedals(userData);
             long now = ArknightsApplication.getTimestamp();
             group.put("rts", now);
-            userDao.setUserData(uid, userData);
 
             JSONObject groupDelta = new JSONObject(true);
             groupDelta.put("rts", now);
@@ -362,6 +445,9 @@ public class storyreview {
             } else {
                 modified.put("storyreview", srDelta);
             }
+            JSONArray pmReward = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(uid, userData);
             ArknightsApplication.LOGGER.info("[storyreview] 领取故事集奖励 {}：{} 项", groupIdFinal, items.size());
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
@@ -370,6 +456,9 @@ public class storyreview {
             result.put("result", 0);
             result.put("rewards", items);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmReward != null && !pmReward.isEmpty()) {
+                result.put("pushMessage", pmReward);
+            }
             return result;
         }
     }
@@ -482,7 +571,6 @@ public class storyreview {
             JSONArray items = ArknightsApplication.grantRewardList(userData, uid, rewards);
             com.hypergryph.arknights.core.work.processArray.updateCharNumMedals(userData);
             trail.put(rewardIdFinal, 1);
-            userDao.setUserData(uid, userData);
 
             JSONObject groupDelta = new JSONObject(true);
             JSONObject trailDelta = new JSONObject(true);
@@ -499,6 +587,9 @@ public class storyreview {
             } else {
                 modified.put("storyreview", srDelta);
             }
+            JSONArray pmTrail = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(uid, userData);
             ArknightsApplication.LOGGER.info("[storyreview] 领取轨迹奖励 {} / {}：{} 项",
                     actIdFinal, rewardIdFinal, items.size());
             JSONObject playerDataDelta = new JSONObject(true);
@@ -508,6 +599,9 @@ public class storyreview {
             result.put("result", 0);
             result.put("rewards", items);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmTrail != null && !pmTrail.isEmpty()) {
+                result.put("pushMessage", pmTrail);
+            }
             return result;
         }
     }

@@ -129,7 +129,7 @@ public class autoChessPerm {
         JSONObject userSyncData = JSONObject.parseObject(((Account)Accounts.get(0)).getUser());
         Long uid = ((Account)Accounts.get(0)).getUid();
         // 老存档可能整个缺 autochessPerm / seasons.<actId> / mode / mode_training_2 / trainingModeFin，
-        // 逐级 ensurePath 兜底，绝不链式解引用（否则教程关结算直接 500 空指针，old5/08）
+        // 逐级 ensurePath 兜底，绝不链式解引用（否则教程关结算直接 500 空指针）
         if (activityId == null || activityId.isEmpty()) {
             activityId = "act3autochess";
         }

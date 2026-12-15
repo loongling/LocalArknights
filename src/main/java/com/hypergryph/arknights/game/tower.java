@@ -90,7 +90,7 @@ public class tower {
             outer.put("squad", null);
             node.put("outer", outer);
         }
-        // old6/02 三.3：打开保全派驻时同步赛季/半赛季时间
+        // 打开保全派驻时同步赛季/半赛季时间
         try {
             syncSeason(userData, ArknightsApplication.getTimestamp());
         } catch (Exception e) {
@@ -99,7 +99,7 @@ public class tower {
         return node;
     }
 
-    // ───────────────────── old6/02 三.3：保全派驻赛季 / 半赛季时间推进 ─────────────────────
+    // ───────────────────── 保全派驻赛季 / 半赛季时间推进 ─────────────────────
 
     /**
      * 同步 {@code user.tower.season}。
@@ -200,7 +200,7 @@ public class tower {
         int len = period.getIntValue("len");
         if (len <= 0) {
             // 官方 seasonInfos 里没有 len 字段，官方存档实测是 4（上下半季各 2 期）；
-            // 缺失时按 old6/02 文档默认 2，留着可被存档值覆盖
+            // 缺失时默认 2，留着可被存档值覆盖
             len = 2;
             changed = true;
         }
@@ -394,7 +394,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -473,7 +473,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -518,7 +518,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -666,9 +666,11 @@ public class tower {
                     }
                 }
             }
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject result = okDelta(node);
+            JSONObject bfModified = result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            JSONArray pmBf = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, bfModified, null);
+            userDao.setUserData(account.getUid(), userData);
             result.put("isNewRecord", pass);
             JSONObject reward = new JSONObject(true);
             JSONObject low = new JSONObject(true);
@@ -682,6 +684,9 @@ public class tower {
             result.put("reward", reward);
             result.put("show", "0");
             result.put("trap", new JSONArray());
+            if (pmBf != null && !pmBf.isEmpty()) {
+                result.put("pushMessage", pmBf);
+            }
             return result;
         }
     }
@@ -702,7 +707,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -761,7 +766,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -816,7 +821,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -907,7 +912,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -988,7 +993,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -1058,17 +1063,22 @@ public class tower {
                 }
             }
             rec.put("best", best);
-            userDao.setUserData(account.getUid(), userData);
 
             JSONObject modified = new JSONObject(true);
             modified.put("tower", node);
             modified.put("inventory", inventory);
+            JSONArray pmLayer = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             JSONObject delta = new JSONObject(true);
             delta.put("modified", modified);
             delta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("items", items);
             result.put("playerDataDelta", delta);
+            if (pmLayer != null && !pmLayer.isEmpty()) {
+                result.put("pushMessage", pmLayer);
+            }
             return result;
         }
     }
@@ -1100,7 +1110,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -1171,17 +1181,21 @@ public class tower {
                     }
                 }
             }
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject modified = new JSONObject(true);
             modified.put("tower", node);
             modified.put("inventory", inventory);
+            JSONArray pmSweep = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             JSONObject delta = new JSONObject(true);
             delta.put("modified", modified);
             delta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("items", items);
             result.put("playerDataDelta", delta);
+            if (pmSweep != null && !pmSweep.isEmpty()) {
+                result.put("pushMessage", pmSweep);
+            }
             return result;
         }
     }
@@ -1201,7 +1215,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -1258,8 +1272,6 @@ public class tower {
                     m.put("hasRecv", true);
                 }
             }
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject modified = new JSONObject(true);
             modified.put("tower", node);
             if (inventory != null) {
@@ -1268,12 +1280,18 @@ public class tower {
             if (status != null) {
                 modified.put("status", status);
             }
+            JSONArray pmAward = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             JSONObject delta = new JSONObject(true);
             delta.put("modified", modified);
             delta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("items", items);
             result.put("playerDataDelta", delta);
+            if (pmAward != null && !pmAward.isEmpty()) {
+                result.put("pushMessage", pmAward);
+            }
             return result;
         }
     }
@@ -1293,7 +1311,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -1349,7 +1367,7 @@ public class tower {
             return bad("无法查询到此账户", 2);
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B1/B12：账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
+            // 账号锁 + 锁内重读（锁外读到的那份 Account 不能用，否则锁形同虚设）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts.size() != 1) {
                 return bad("无法查询到此账户", 2);
@@ -1398,7 +1416,6 @@ public class tower {
                 }
             }
             node.put("current", emptyCurrent());
-            userDao.setUserData(account.getUid(), userData);
 
             JSONObject modified = new JSONObject(true);
             modified.put("tower", node);
@@ -1448,7 +1465,11 @@ public class tower {
                         m.put("fts", ArknightsApplication.getTimestamp());
                         m.put("rts", -1);
                         medals.put(medalId, m);
-                        modified.put("medal", medalsNode);
+                        JSONObject singleMedals = new JSONObject(true);
+                        singleMedals.put(medalId, m);
+                        JSONObject medalDelta = new JSONObject(true);
+                        medalDelta.put("medals", singleMedals);
+                        modified.put("medal", medalDelta);
                         JSONObject p2 = new JSONObject(true);
                         p2.put("path", "medalFinish");
                         JSONObject payload2 = new JSONObject(true);
@@ -1469,8 +1490,10 @@ public class tower {
                     p3.put("payload", payload3);
                     push.add(p3);
                 }
-                userDao.setUserData(account.getUid(), userData);
             }
+            push = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, push);
+            userDao.setUserData(account.getUid(), userData);
 
             JSONObject delta = new JSONObject(true);
             delta.put("modified", modified);
@@ -1478,7 +1501,7 @@ public class tower {
             JSONObject result = new JSONObject(true);
             result.put("ts", ArknightsApplication.getTimestamp());
             result.put("playerDataDelta", delta);
-            if (!push.isEmpty()) {
+            if (push != null && !push.isEmpty()) {
                 result.put("pushMessage", push);
             }
             return result;

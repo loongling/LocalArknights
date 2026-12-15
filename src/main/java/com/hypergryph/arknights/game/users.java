@@ -61,16 +61,20 @@ public class users {
             } else {
                 UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
                 String nickNumber = String.format("%04d", userDao.queryNickName(nickName).size() + 1);
+                String uidStr = String.valueOf(uid);
                 UserSyncData.getJSONObject("status").put("nickNumber", nickNumber);
-                UserSyncData.getJSONObject("status").put("uid", uid);
+                UserSyncData.getJSONObject("status").put("uid", uidStr);
                 UserSyncData.getJSONObject("status").put("nickName", nickName);
                 userDao.setUserData(uid, UserSyncData);
                 JSONObject result = new JSONObject(true);
+                result.put("result", 0);
                 JSONObject playerDataDelta = new JSONObject(true);
                 playerDataDelta.put("deleted", new JSONObject(true));
                 JSONObject modified = new JSONObject(true);
                 JSONObject status = new JSONObject(true);
+                status.put("uid", uidStr);
                 status.put("nickName", nickName);
+                status.put("nickNumber", nickNumber);
                 modified.put("status", status);
                 playerDataDelta.put("modified", modified);
                 result.put("playerDataDelta", playerDataDelta);
@@ -145,7 +149,7 @@ public class users {
             int count = JsonBody.getIntValue("count");
             List<Account> seed = userDao.queryAccountBySecret(secret);
             Long uid = ((Account) seed.get(0)).getUid();
-            // 账号级锁 + 锁内重读：碎石换玉与抽卡并发时不会互相覆盖余额（old5/04）
+            // 账号级锁 + 锁内重读：碎石换玉与抽卡并发时不会互相覆盖余额
             synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> Accounts = userDao.queryAccountBySecret(secret);
             JSONObject UserSyncData = JSONObject.parseObject(((Account) Accounts.get(0)).getUser());
@@ -416,66 +420,28 @@ public class users {
             userData.getJSONObject("status").put("lastCheckInTs", ts);
             if (showCount < 2001) {
                 medalC = 1;
-                JSONArray inner_1 = new JSONArray();
-                JSONArray inner_2 = new JSONArray();
-                JSONArray inner_3 = new JSONArray();
-                inner_1.add(showCount);
-                inner_2.add(showCount);
-                inner_3.add(showCount);
-                inner_1.add(360);
-                inner_2.add(1000);
-                inner_3.add(2000);
-                JSONArray val1 = new JSONArray();
-                JSONArray val2 = new JSONArray();
-                JSONArray val3 = new JSONArray();
-                val1.add(inner_1);
-                val2.add(inner_2);
-                val3.add(inner_3);
-                JSONObject medal_player_login_01 = new JSONObject();
-                JSONObject medal_player_login_02 = new JSONObject();
-                JSONObject medal_player_login_03 = new JSONObject();
-                medal_player_login_01.put("id", "medal_player_login_01");
-                medal_player_login_01.put("val", val1);
-                medal_player_login_01.put("fts", -1);
-                medal_player_login_01.put("rts", -1);
-                medal_player_login_02.put("id", "medal_player_login_02");
-                medal_player_login_02.put("val", val2);
-                medal_player_login_02.put("fts", -1);
-                medal_player_login_02.put("rts", -1);
-                medal_player_login_03.put("id", "medal_player_login_03");
-                medal_player_login_03.put("val", val3);
-                medal_player_login_03.put("fts", -1);
-                medal_player_login_03.put("rts", -1);
-                if (showCount < 360) {
-                    medalCJ.put("medal_player_login_01", medal_player_login_01);
-                    medalCJ.put("medal_player_login_02", medal_player_login_02);
-                    medalCJ.put("medal_player_login_03", medal_player_login_03);
-                } else if (showCount == 360) {
-                    medal_player_login_01.put("id", "medal_player_login_01");
-                    medal_player_login_01.put("val", val1);
-                    medal_player_login_01.put("fts", ts);
-                    medal_player_login_01.put("rts", -1);
-                    medalCJ.put("medal_player_login_01", medal_player_login_01);
-                    medalCJ.put("medal_player_login_02", medal_player_login_02);
-                    medalCJ.put("medal_player_login_03", medal_player_login_03);
-                } else if (showCount <= 999) {
-                    medalCJ.put("medal_player_login_02", medal_player_login_02);
-                    medalCJ.put("medal_player_login_03", medal_player_login_03);
-                } else if (showCount == 1000) {
-                    medal_player_login_02.put("id", "medal_player_login_02");
-                    medal_player_login_02.put("val", val2);
-                    medal_player_login_02.put("fts", ts);
-                    medal_player_login_02.put("rts", -1);
-                    medalCJ.put("medal_player_login_02", medal_player_login_02);
-                    medalCJ.put("medal_player_login_03", medal_player_login_03);
-                } else if (showCount <= 1999) {
-                    medalCJ.put("medal_player_login_03", medal_player_login_03);
-                } else {
-                    medal_player_login_03.put("id", "medal_player_login_03");
-                    medal_player_login_03.put("val", val3);
-                    medal_player_login_03.put("fts", ts);
-                    medal_player_login_03.put("rts", -1);
-                    medalCJ.put("medal_player_login_03", medal_player_login_03);
+                JSONObject existingMedals = medal == null ? null : medal.getJSONObject("medals");
+                int[][] loginTargets = new int[][]{{360, 1}, {1000, 2}, {2000, 3}};
+                for (int[] tg : loginTargets) {
+                    int goal = tg[0];
+                    String mid = String.format("medal_player_login_%02d", tg[1]);
+                    if (showCount <= goal) {
+                        JSONObject prev = existingMedals == null ? null : existingMedals.getJSONObject(mid);
+                        long oldFts = prev == null ? -1L : prev.getLongValue("fts");
+                        long oldRts = prev == null ? -1L : prev.getLongValue("rts");
+                        JSONArray inner = new JSONArray();
+                        inner.add(showCount);
+                        inner.add(goal);
+                        JSONArray val = new JSONArray();
+                        val.add(inner);
+                        JSONObject mObj = new JSONObject(true);
+                        mObj.put("id", mid);
+                        mObj.put("val", val);
+                        // 保持原有 fts/rts，由随后的 MedalHelper.syncAndPutDelta 统一判定解锁并生成弹窗
+                        mObj.put("fts", oldFts);
+                        mObj.put("rts", oldRts);
+                        medalCJ.put(mid, mObj);
+                    }
                 }
             } else {
                 medalC = 0;
@@ -536,23 +502,7 @@ public class users {
                 userData.getJSONObject("status").put("gold", total);
                 changedStatus.put("gold", total);
                 modified.put("status", changedStatus);
-                if (medalC == 0) {
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                } else {
-                    // 只把本次变化的签到章合并进原有 medals，不能整体覆盖
-                    mergeCheckInMedals(userData, medalCJ);
-                    JSONObject medalDelta = new JSONObject();
-                    medalDelta.put("medals", medalCJ);      // 增量只带变化的章，单层结构
-                    modified.put("medal", medalDelta);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    // mergeCheckInMedals 已写回 userData，这里不再覆盖
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                }
+                return finishCheckIn(account, userData, modified, playerDataDelta, result, medalC, medalCJ);
             } else if (type == 2) {
                 JSONObject inventoryU = new JSONObject();
                 if (inventory.getInteger(itemId) != null) {
@@ -567,21 +517,7 @@ public class users {
                     inventoryU.put(itemId, counts);
                 }
                 modified.put("inventory", inventoryU);
-                if (medalC == 0) {
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                } else {
-                    mergeCheckInMedals(userData, medalCJ);
-                    JSONObject medalDelta = new JSONObject();
-                    medalDelta.put("medals", medalCJ);
-                    modified.put("medal", medalDelta);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                }
+                return finishCheckIn(account, userData, modified, playerDataDelta, result, medalC, medalCJ);
             } else if (type == 3) {
                 int solvedTKT = resolveTKT(typeI);
                 if (solvedTKT == 1) {
@@ -604,21 +540,7 @@ public class users {
                     userData.put("status", status);
                     changedStatus.put("gachaTicket", count);
                 }
-                if (medalC == 0) {
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                } else {
-                    mergeCheckInMedals(userData, medalCJ);
-                    JSONObject medalDelta = new JSONObject();
-                    medalDelta.put("medals", medalCJ);
-                    modified.put("medal", medalDelta);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                }
+                return finishCheckIn(account, userData, modified, playerDataDelta, result, medalC, medalCJ);
             } else if (type == 4) {
                 int solvedSHD = resolveSHD(typeI);
                 if (solvedSHD == 1) {
@@ -636,27 +558,33 @@ public class users {
                     changedStatus.put("hggShard", count);
                     modified.put("status", changedStatus);
                 }
-                if (medalC == 0) {
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                } else {
-                    mergeCheckInMedals(userData, medalCJ);
-                    JSONObject medalDelta = new JSONObject();
-                    medalDelta.put("medals", medalCJ);
-                    modified.put("medal", medalDelta);
-                    playerDataDelta.put("modified", modified);
-                    result.put("playerDataDelta", playerDataDelta);
-                    userDao.setUserData(account.getUid(), userData);
-                    return result;
-                }
+                return finishCheckIn(account, userData, modified, playerDataDelta, result, medalC, medalCJ);
             }
         }
         else {
             createError(secret, response);
         }
         return new JSONObject();
+    }
+
+    private JSONObject finishCheckIn(Account account, JSONObject userData, JSONObject modified,
+                                     JSONObject playerDataDelta, JSONObject result,
+                                     int medalC, JSONObject medalCJ) {
+        if (medalC != 0 && medalCJ != null && !medalCJ.isEmpty()) {
+            mergeCheckInMedals(userData, medalCJ);
+            JSONObject medalDelta = new JSONObject(true);
+            medalDelta.put("medals", medalCJ);
+            modified.put("medal", medalDelta);
+        }
+        JSONArray pmCheckIn = com.hypergryph.arknights.core.function.MedalHelper
+                .syncAndPutDelta(userData, modified, null);
+        userDao.setUserData(account.getUid(), userData);
+        playerDataDelta.put("modified", modified);
+        result.put("playerDataDelta", playerDataDelta);
+        if (pmCheckIn != null && !pmCheckIn.isEmpty()) {
+            result.put("pushMessage", pmCheckIn);
+        }
+        return result;
     }
 
     private int resolveTKT(String TKT){
@@ -956,7 +884,7 @@ public class users {
     }
 
     /**
-     * 势力收集奖励（old6/01 新增，客户端路由 {@code /user/receiveTeamCollectionReward}，
+     * 势力收集奖励（客户端路由 {@code /user/receiveTeamCollectionReward}，
      * IL2CPP dump：{@code Torappu.Network.ServiceCode::RECEIVE_TEAMCOLLECTION_REWARD}）。
      *
      * <p>数据来源：{@code handbook_info_table.teamMissionList}（13 条，形如
@@ -1096,6 +1024,8 @@ public class users {
             JSONObject collectionDelta = new JSONObject(true);
             collectionDelta.put("team", teamDelta);
             modified.put("collectionReward", collectionDelta);
+            JSONArray pmCol = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
             userDao.setUserData(uid, userData);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
@@ -1104,6 +1034,9 @@ public class users {
             result.put("result", 0);
             result.put("rewards", granted);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmCol != null && !pmCol.isEmpty()) {
+                result.put("pushMessage", pmCol);
+            }
             return result;
         }
     }

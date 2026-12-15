@@ -474,7 +474,7 @@ public class gallery {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -510,7 +510,7 @@ public class gallery {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -558,7 +558,7 @@ public class gallery {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -622,7 +622,7 @@ public class gallery {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;

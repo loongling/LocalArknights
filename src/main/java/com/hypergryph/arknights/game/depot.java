@@ -143,7 +143,7 @@ public class depot {
             return banned;
         }
 
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : (Account) Accounts.get(0);
@@ -156,10 +156,16 @@ public class depot {
                 bad.put("error", applied.getString("error"));
                 return bad;
             }
+            JSONObject modified = applied.getJSONObject("modified");
+            if (modified == null) {
+                modified = new JSONObject(true);
+            }
+            JSONArray pmVoucher = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
             userDao.setUserData(uid, UserSyncData);
 
             JSONObject playerDataDelta = new JSONObject(true);
-            playerDataDelta.put("modified", applied.getJSONObject("modified"));
+            playerDataDelta.put("modified", modified);
             JSONObject deleted = new JSONObject(true);
             JSONArray deletedInstIds = applied.getJSONArray("deleted");
             if (deletedInstIds != null && !deletedInstIds.isEmpty()) {
@@ -183,6 +189,9 @@ public class depot {
                 result.put("items", gotItems);
             }
             result.put("playerDataDelta", playerDataDelta);
+            if (pmVoucher != null && !pmVoucher.isEmpty()) {
+                result.put("pushMessage", pmVoucher);
+            }
             return result;
         }
     }
@@ -194,7 +203,7 @@ public class depot {
             count = 1;
         }
         // 必须先证明 itemId 真的是券：否则客户端拿任意 consumable 物品 id 进来，
-        // 再自选高价值物品 → 无限刷物品（old5/06 第 5 条）
+        // 再自选高价值物品 → 无限刷物品
         String realItemType = resolveRealItemType(itemId);
         if (!isVoucherItemType(realItemType)) {
             out.put("error", "不是券类物品: " + itemId + " (itemType=" + realItemType + ")");
@@ -481,7 +490,7 @@ public class depot {
             return banned;
         }
 
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : (Account) Accounts.get(0);
@@ -493,9 +502,14 @@ public class depot {
                 bad.put("error", applied.getString("error"));
                 return bad;
             }
+            JSONObject modified = applied.getJSONObject("modified");
+            if (modified == null) {
+                modified = new JSONObject(true);
+            }
+            JSONArray pmGacha = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
             userDao.setUserData(uid, UserSyncData);
 
-            JSONObject modified = applied.getJSONObject("modified");
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
@@ -504,6 +518,9 @@ public class depot {
             result.put("items", applied.getJSONArray("itemGet"));
             result.put("itemGet", applied.getJSONArray("itemGet"));
             result.put("playerDataDelta", playerDataDelta);
+            if (pmGacha != null && !pmGacha.isEmpty()) {
+                result.put("pushMessage", pmGacha);
+            }
             return result;
         }
     }
@@ -531,7 +548,7 @@ public class depot {
      *
      * <p>与 {@code /shop/getVoucherSkinGoodList} 共用同一份「券允许清单」实现
      * （{@code voucher_detail_table.json} 的券 {@code itemList}，经 {@link shop#voucherSkinTargets(String)}
-     * 抽取），不再用「时装商店在售」当放行范围——那是 old5/06-26 的越权口子。
+     * 抽取），不再用「时装商店在售」当放行范围——那是此前版本的越权口子。
      */
     @PostMapping(value = {"/getVoucherSkinGoodList"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject getVoucherSkinGoodList(@RequestHeader(value = "secret", required = false) String secret,
@@ -639,14 +656,23 @@ public class depot {
                 bad.put("error", applied.getString("error"));
                 return bad;
             }
+            JSONObject modified = applied.getJSONObject("modified");
+            if (modified == null) {
+                modified = new JSONObject(true);
+            }
+            JSONArray pmSkin = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(UserSyncData, modified, null);
             userDao.setUserData(latest.getUid(), UserSyncData);
             JSONObject playerDataDelta = new JSONObject(true);
-            playerDataDelta.put("modified", applied.getJSONObject("modified"));
+            playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("items", applied.getJSONArray("itemGet"));
             result.put("itemGet", applied.getJSONArray("itemGet"));
             result.put("playerDataDelta", playerDataDelta);
+            if (pmSkin != null && !pmSkin.isEmpty()) {
+                result.put("pushMessage", pmSkin);
+            }
             return result;
         }
     }
@@ -654,7 +680,7 @@ public class depot {
     /**
      * 时装自选凭证兑换（纯逻辑，便于离线测试）。
      *
-     * <p>校验链与 {@code /shop/useVoucherSkin}（严格版）逐条对齐（old5/06-26）：
+     * <p>校验链与 {@code /shop/useVoucherSkin}（严格版）逐条对齐：
      * <ol>
      *   <li>itemId 的真实类型必须是 {@code VOUCHER_SKIN*}（item_table 优先，缺表回退券池表）；</li>
      *   <li><b>目标 skinId 必须命中该券的允许清单</b>（券池表 {@code itemList}，
@@ -783,7 +809,7 @@ public class depot {
      * 时装自选券允许兑换目标 → 单次上限。
      *
      * <p>直接委托 {@code shop.voucherSkinTargets}：{@code /depot} 与 {@code /shop} 两个入口
-     * 共用同一份「允许清单」实现，不再各维护一套放行范围（old5/06-26）。
+     * 共用同一份「允许清单」实现，不再各维护一套放行范围。
      */
     public static java.util.Map<String, Integer> voucherSkinTargets(String itemId) {
         return shop.voucherSkinTargets(itemId);
@@ -805,7 +831,7 @@ public class depot {
      * 券的真实物品类型：优先 item_table.json 的 {@code itemType}，
      * 读不到再回退券池表里登记的 {@code itemType}（被裁剪的表也能判）。
      *
-     * <p>用于挡住「把任意 itemId 当券用」的伪造请求（old5/06 第 5 条）。
+     * <p>用于挡住「把任意 itemId 当券用」的伪造请求。
      *
      * @return 真实类型；两处都读不到返回 null
      */

@@ -96,7 +96,7 @@ public final class PeriodicShopReset {
                     week, secondsToNextWeeklyReset(now));
         }
 
-        // 月礼包 + 月度凭证店（old6/02 二.1）
+        // 月礼包 + 月度凭证店
         if (periodic.getLongValue("monthlyResetAt") != month) {
             JSONObject monthly = gp == null ? null : gp.getJSONObject("monthly");
             if (monthly != null) {

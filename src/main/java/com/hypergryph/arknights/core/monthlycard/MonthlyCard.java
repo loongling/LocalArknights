@@ -35,7 +35,7 @@ public final class MonthlyCard {
     public static final int DURATION_DAYS = 30;
 
     /**
-     * 官服日历时区：{@code Asia/Shanghai}（old5/06）。
+     * 官服日历时区：{@code Asia/Shanghai}。
      *
      * <p>月卡「每天一次」领取、到期展示一律按东八区切日，**不能**用 JVM 默认时区
      * （服务器跑 UTC 时会整体错 8 小时）。切日口径与签到模块
@@ -49,7 +49,7 @@ public final class MonthlyCard {
     private MonthlyCard() {
     }
 
-    /** 取 status 节点；缺失时补建，避免空存档买月卡/发奖 NPE（old5/06：月卡 500） */
+    /** 取 status 节点；缺失时补建，避免空存档买月卡/发奖 NPE（防月卡 500） */
     private static JSONObject ensureStatus(JSONObject userData) {
         if (userData == null) {
             return null;
@@ -67,7 +67,7 @@ public final class MonthlyCard {
      *
      * <p>月卡每日奖励里的 80 理智顶液走 {@code processArray} 的 T=5 分支，
      * 那里会无条件解引用 {@code user.consumable}；节点为 null 时直接 NPE，
-     * 表现为买月卡 / 领月卡奖励 500（old5/06）。
+     * 表现为买月卡 / 领月卡奖励 500。
      */
     public static JSONObject ensureConsumable(JSONObject userData) {
         if (userData == null) {
@@ -85,7 +85,7 @@ public final class MonthlyCard {
      * 清掉「空消耗品桶」外壳，例如 {@code "ap_supply_lt_80": {}} 或桶内 {@code "1": {}}。
      *
      * <p>这种空壳会被 {@code containsKey} 误判成「已持有」，接着取槽位对象得到 null → NPE。
-     * 发奖前删掉空壳，让 processArray 走「新建合法槽位」分支重建（old5/06）。
+     * 发奖前删掉空壳，让 processArray 走「新建合法槽位」分支重建。
      */
     public static void dropEmptyConsumableBucket(JSONObject userData, String itemId) {
         if (itemId == null) {
@@ -293,7 +293,7 @@ public final class MonthlyCard {
         if (!isActive(userData, nowTs)) {
             return sink;
         }
-        // 空消耗品桶兜底（old5/06）：status / consumable 缺失时先补建，
+        // 空消耗品桶兜底：status / consumable 缺失时先补建，
         // 否则下面 processArray 的 T=5（AP_SUPPLY）分支会直接 NPE → 月卡发奖 500
         ensureStatus(userData);
         ensureConsumable(userData);
@@ -419,7 +419,7 @@ public final class MonthlyCard {
     /**
      * 本地日期 yyyyMMdd，用于「每天一次」去重。
      * <p>
-     * 必须按官服口径：Asia/Shanghai + 每日 04:00 切日（old5/06 统一时区）。
+     * 必须按官服口径：Asia/Shanghai + 每日 04:00 切日（统一时区）。
      * 原来用 {@code Calendar.getInstance()}（JVM 默认时区、00:00 切日）：
      * 服务器跑在 UTC 时会在北京 08:00 才翻页，且 00:00~04:00 领奖会被算成「新的一天」。
      * 现在与签到模块 {@code checkCanCheckIn.checkInDayIndex} 同一口径，只在这里转成

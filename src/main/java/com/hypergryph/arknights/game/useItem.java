@@ -61,7 +61,7 @@ public class useItem {
             return banned;
         }
 
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : (Account) Accounts.get(0);
@@ -123,7 +123,7 @@ public class useItem {
             return result;
         }
         Long uid = ((Account) Accounts.get(0)).getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : (Account) Accounts.get(0);
@@ -139,7 +139,7 @@ public class useItem {
 
             // 先整体预校验（只读），任一项无效就整批拒绝，不做部分扣除。
             // 同一批次里相同 (itemId, instId) 的多条必须先汇总再比库存，
-            // 否则「库存 1 却传两条 cnt:1」能绕过校验并在扣减阶段越界（old5/03）。
+            // 否则「库存 1 却传两条 cnt:1」能绕过校验并在扣减阶段越界。
             long nowTs = ArknightsApplication.getTimestamp();
             java.util.Map<String, Integer> batched = new java.util.LinkedHashMap<>();
             for (int i = 0; i < list.size(); i++) {
@@ -394,7 +394,7 @@ public class useItem {
             case 15:  // STICKER
             case 17:  // MAGAZINE_LEAF
                 return new String[]{"gallery"};
-            // old6/01 第二批：T=18.. 由 ArknightsApplication.grantSpecialItem 落库，
+            // 第二批：T=18.. 由 ArknightsApplication.grantSpecialItem 落库，
             // 这里必须把可能变动的节点都列上，否则「节点没变 → 判定没落账 → 兜底再发一次」会双记
             case 18:  // 币类/中坚自选券/寻访券
                 return new String[]{"status", "consumable", "inventory"};
@@ -524,7 +524,7 @@ public class useItem {
     }
 
     /**
-     * 开启 {@code ITEM_PACK} 礼包（old5/06-7）。
+     * 开启 {@code ITEM_PACK} 礼包。
      *
      * <p>懒加载 {@code itemPackInfos.<packId>.content}，按 {@code cnt} 倍率逐项经
      * {@code processArray.handleUserDataChange} 发放；扣 1×cnt 个礼包本体；
@@ -681,7 +681,7 @@ public class useItem {
         JSONObject itemMeta = ArknightsApplication.itemTable == null ? null
                 : ArknightsApplication.itemTable.getJSONObject(itemId);
         String itemType = itemMeta == null ? null : itemMeta.getString("itemType");
-        // ITEM_PACK 礼包：开箱走礼包链路（old5/06-7），不属于「该去仓库用」的券类
+        // ITEM_PACK 礼包：开箱走礼包链路，不属于「该去仓库用」的券类
         if (isItemPack(itemId)) {
             return applyItemPack(UserSyncData, itemId, instId, cnt);
         }

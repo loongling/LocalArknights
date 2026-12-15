@@ -69,7 +69,7 @@ public class templateShop {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * old6/02 二.2：{@code templateShop.json} 未收录的活动商店（如 2026-12-16 开启的复刻
+     * {@code templateShop.json} 未收录的活动商店（如 2026-12-16 开启的复刻
      * {@code shop_act47sre}）按 {@code activity_table.basicInfo[actId].templateShopId} 动态合成
      * 合法空商店结构（{@code shopGroup:{}}），避免客户端点进复刻活动商店报错。
      *
@@ -175,7 +175,7 @@ public class templateShop {
         String shopId = requestBody == null ? null : requestBody.getString("shopId");
         String goodId = requestBody == null ? null : requestBody.getString("goodId");
         // rawCount <= 0 是非法数量：原先 Math.max(1, count) 把负数/0 悄悄改成 1，
-        // 客户端因此可以拿负数试探经济校验（old5/06 第 5 条要求显式拦截）
+        // 客户端因此可以拿负数试探经济校验（需显式拦截）
         int rawCount = requestBody == null ? 1 : requestBody.getIntValue("count");
         if (rawCount <= 0) {
             LOGGER.info("[templateShop] 拒绝非法购买数量 count=" + rawCount + " shopId=" + shopId
@@ -188,7 +188,7 @@ public class templateShop {
         if (!checkAccount(secret)) {
             return createError(secret, response);
         }
-        // old6/02 二.2：写接口统一账号级锁 + 锁内重读存档（accounts 查询在锁内）
+        // 写接口统一账号级锁 + 锁内重读存档（accounts 查询在锁内）
         long lockUid = userDao.queryUidBySecret(secret);
         synchronized (ArknightsApplication.userLock(lockUid > 0 ? Long.valueOf(lockUid) : null)) {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
@@ -300,8 +300,6 @@ public class templateShop {
             tshopNode.put("progressInfo", new JSONObject(true));
         }
 
-        userDao.setUserData(account.getUid(), user);
-
         // ── 组装 delta ──
         JSONObject modified = new JSONObject(true);
         modified.put("activity", activityDelta(user, actRef));
@@ -309,6 +307,9 @@ public class templateShop {
         tshopMod.put(shopId, tshopNode);
         modified.put("tshop", tshopMod);
         mergeGranted(modified, snap, user);
+        JSONArray pmShop = com.hypergryph.arknights.core.function.MedalHelper
+                .syncAndPutDelta(user, modified, null);
+        userDao.setUserData(account.getUid(), user);
 
         JSONObject delta = new JSONObject(true);
         delta.put("modified", modified);
@@ -316,10 +317,13 @@ public class templateShop {
         JSONObject result = new JSONObject(true);
         result.put("itemList", itemList);
         result.put("playerDataDelta", delta);
+        if (pmShop != null && !pmShop.isEmpty()) {
+            result.put("pushMessage", pmShop);
+        }
         LOGGER.info("[templateShop] 购买 " + goodId + " x" + wantCount + " 花费 " + totalCost
                 + " " + currencyId + "，余额 " + tshopNode.getIntValue("coin"));
         return result;
-        } // synchronized (ArknightsApplication.userLock(uid)) old6/02
+        } // synchronized (ArknightsApplication.userLock(uid))
     }
 
     // ───────────────────────── 辅助 ─────────────────────────

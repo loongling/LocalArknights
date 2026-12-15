@@ -45,7 +45,7 @@ public class story {
             result.put("message", "server is close");
             return result;
         }
-        // old6/01：请求体 / storyId 判空，避免 JsonBody.getString 直接 NPE 500
+        // 请求体 / storyId 判空，避免 JsonBody.getString 直接 NPE 500
         String storyId = JsonBody == null ? null : JsonBody.getString("storyId");
         if (storyId == null || storyId.isEmpty()) {
             ArknightsApplication.LOGGER.warn("[/" + clientIp + "] /story/finishStory 缺少 storyId，已忽略");
@@ -67,7 +67,7 @@ public class story {
             banResult.put("message", "error");
             return banResult;
         }
-        // old6/01：账号级并发锁 + 锁内重读（两个并发 finishStory 不再互相覆盖存档）
+        // 账号级并发锁 + 锁内重读（两个并发 finishStory 不再互相覆盖存档）
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             if (fresh.size() != 1) {
@@ -80,7 +80,7 @@ public class story {
             // 任务快照：末尾 syncAndPutDelta 用它与操作后状态比对
             String missionSnap = com.hypergryph.arknights.core.function.MissionHelper
                     .snapshotMission(UserSyncData);
-            // old6/01：status / flags 判空（老存档或缺节点时逐级补建，不再 NPE）
+            // status / flags 判空（老存档或缺节点时逐级补建，不再 NPE）
             JSONObject statusNode = UserSyncData.getJSONObject("status");
             if (statusNode == null) {
                 statusNode = new JSONObject(true);

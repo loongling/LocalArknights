@@ -61,13 +61,13 @@ public class character {
             banResult.put("message", "error");
             return banResult;
         }
-        // old6/01：set 判空（客户端缺字段时不再 NPE 500）
+        // set 判空（客户端缺字段时不再 NPE 500）
         JSONObject setData = JsonBody == null ? null : JsonBody.getJSONObject("set");
         if (setData == null || setData.isEmpty()) {
             ArknightsApplication.LOGGER.warn("[" + clientIp + "] /char/changeMarkStar 缺少 set，已忽略");
             return emptyDeltaResult();
         }
-        // old6/01：账号级并发锁 + 锁内重读，避免标星写回覆盖并发存档
+        // 账号级并发锁 + 锁内重读，避免标星写回覆盖并发存档
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             if (fresh.size() != 1) {

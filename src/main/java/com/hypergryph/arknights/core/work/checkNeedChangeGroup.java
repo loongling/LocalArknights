@@ -11,7 +11,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
 
 /**
- * 每月签到组判定（old6/02 一.2）。
+ * 每月签到组判定。
  *
  * <p>官服 {@code data/excel/checkin_table.json → groups} 里每组都带真实时间窗
  * {@code signStartTime} / {@code signEndTime}（北京时间每月 1 日 04:00 ~ 次月 1 日 03:59），
@@ -54,7 +54,7 @@ public final class checkNeedChangeGroup {
         return prefix + String.format("%0" + width + "d", next);
     }
 
-    // ───────────────────── old6/02 一.2：按真实时间窗取当月签到组 ─────────────────────
+    // ───────────────────── 按真实时间窗取当月签到组 ─────────────────────
 
     /** 业务日（东八区 04:00 切日）：北京时间减 4 小时后的日期 */
     public static LocalDate businessDate(long epochSecond) {

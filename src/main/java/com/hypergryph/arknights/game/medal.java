@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 蚀刻章（old6/01 新建）。
+ * 蚀刻章。
  *
  * <p>客户端路由（IL2CPP dump）：
  * <pre>
@@ -162,17 +162,28 @@ public class medal {
             JSONArray items = ArknightsApplication.grantRewardList(userData, uid, rewards);
             com.hypergryph.arknights.core.work.processArray.updateCharNumMedals(userData);
             own.put("rts", now);
-            userDao.setUserData(uid, userData);
-
-            JSONObject medalDelta = new JSONObject(true);
-            JSONObject medalsDelta = new JSONObject(true);
-            JSONObject one = new JSONObject(true);
-            one.put("rts", now);
-            medalsDelta.put(medalIdFinal, one);
-            medalDelta.put("medals", medalsDelta);
 
             JSONObject modified = ArknightsApplication.diffNodes(userData, before, DIFF_NODES);
-            modified.put("medal", medalDelta);
+            JSONObject medalDelta = modified.getJSONObject("medal");
+            if (medalDelta == null) {
+                medalDelta = new JSONObject(true);
+                modified.put("medal", medalDelta);
+            }
+            JSONObject medalsDelta = medalDelta.getJSONObject("medals");
+            if (medalsDelta == null) {
+                medalsDelta = new JSONObject(true);
+                medalDelta.put("medals", medalsDelta);
+            }
+            JSONObject one = medalsDelta.getJSONObject(medalIdFinal);
+            if (one == null) {
+                one = new JSONObject(true);
+                medalsDelta.put(medalIdFinal, one);
+            }
+            one.put("rts", now);
+            JSONArray pmMedal = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(uid, userData);
+
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
@@ -180,6 +191,9 @@ public class medal {
             result.put("result", 0);
             result.put("rewards", items);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmMedal != null && !pmMedal.isEmpty()) {
+                result.put("pushMessage", pmMedal);
+            }
             ArknightsApplication.LOGGER.info("[medal] 领取蚀刻章奖励 {}：{} 项", medalIdFinal, items.size());
             return result;
         }

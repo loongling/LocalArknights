@@ -33,7 +33,7 @@ public class building {
 
     /**
      * HTTP 200 的业务早退分支也要带 {@code playerDataDelta}，否则客户端增量同步器拿不到它
-     * 会反序列化异常 / 状态机卡滞（old6/03：settleManufacture、deliveryBatchOrder、
+     * 会反序列化异常 / 状态机卡滞（settleManufacture、deliveryBatchOrder、
      * changeManufactureSolution 的早退分支原来只回 supplement/change）。
      */
     private static JSONObject withEmptyDelta(JSONObject result) {
@@ -61,7 +61,7 @@ public class building {
             List<Account> accounts = userDao.queryAccountBySecret(secret);
             Account account = accounts.get(0);
             Long uid = account.getUid();
-            // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+            // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
             synchronized (ArknightsApplication.userLock(uid)) {
                 // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
                 List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -281,7 +281,7 @@ public class building {
 
     /**
      * 槽位排班自愈入口（保留老方法名给既有调用方）。
-     * old5/09 第 2 项起统一走 {@link #syncBuildingCharsPlacement}：清理非法干员时**保留稀疏下标**、
+     * 统一走 {@link #syncBuildingCharsPlacement}：清理非法干员时**保留稀疏下标**、
      * 按 maxStationedNum 补齐 -1 占位、并把 building.chars 的 roomSlotId/index/changeScale 对齐槽位。
      */
     private static boolean sanitizeRoomSlots(JSONObject building, JSONObject userData) {
@@ -301,7 +301,7 @@ public class building {
             dirty = true;
         }
 
-        // 槽位 charInstIds 占位自愈 + 干员排班对齐（old5/09 第 2 项：老存档空数组 [] 在这里补成 -1 占位，
+        // 槽位 charInstIds 占位自愈 + 干员排班对齐（老存档空数组 [] 在这里补成 -1 占位，
         // 顺便把 building.chars 的 roomSlotId/index/changeScale 纠正到真实槽位，避免床位错位）
         if (syncBuildingCharsPlacement(building, userData)) {
             dirty = true;
@@ -312,7 +312,7 @@ public class building {
             dirty = true;
         }
 
-        // old5/09 第 2 项：空闲干员身上残留的 bubble.normal 会变成右上角点不到的「幽灵气泡」，
+        // 空闲干员身上残留的 bubble.normal 会变成右上角点不到的「幽灵气泡」，
         // 每次时间推进顺手清掉（只清 normal，assist/private 保留）
         if (clearIdleCharBubbles(userData)) {
             dirty = true;
@@ -638,7 +638,7 @@ public class building {
                     node.put("lastUpdateTime", now);
                     continue;
                 }
-                // 不截断离线时长：办公室招募刷新按真实离线时间补算（原来 3600s 上限会吞进度，old5/05）
+                // 不截断离线时长：办公室招募刷新按真实离线时间补算（原来 3600s 上限会吞进度）
                 long elapsed = now - last;
                 // 办公室速度：基础 100 ×（1 + 干员技能），并写回顶层 speed 供客户端显示
                 double speed = hireSpeed(node);
@@ -855,7 +855,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 2 项：读取 data/excel/building_data.json 里
+     * 读取 data/excel/building_data.json 里
      * {@code rooms.<roomId>.phases[level-1].maxStationedNum}。
      * 房间不存在 / 等级越界 / 该房间本来就不住人（电梯井、走廊 maxStationedNum=0）返回 0。
      */
@@ -875,7 +875,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 2 项：把槽位 {@code charInstIds} 幂等补齐成官服形状
+     * 把槽位 {@code charInstIds} 幂等补齐成官服形状
      * {@code [id,...,-1,...]}，长度 = maxStationedNum。
      * 老存档里硬写成空数组 {@code []}（长度 0）的宿舍会在这里自愈；已有干员的**下标位置一律保留**，
      * 只有长度不足才在尾部补 -1。返回是否真的改了。
@@ -924,7 +924,7 @@ public class building {
         return changed;
     }
 
-    /** old5/09 第 2 项：遍历 building.roomSlots 全量补齐 charInstIds 占位，返回修补的槽位数 */
+    /** 遍历 building.roomSlots 全量补齐 charInstIds 占位，返回修补的槽位数 */
     static int normalizeAllSlotCharInstIds(JSONObject building) {
         JSONObject slots = building == null ? null : building.getJSONObject("roomSlots");
         if (slots == null || slots.isEmpty()) {
@@ -944,7 +944,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 2 项：清掉单个干员残留的普通信赖气泡 {@code bubble.normal}。
+     * 清掉单个干员残留的普通信赖气泡 {@code bubble.normal}。
      * **只动 normal**，基建副手 {@code bubble.assist} 与私人宿舍 {@code bubble.private} 完整保留。
      */
     private static boolean clearCharNormalBubble(JSONObject c) {
@@ -964,7 +964,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 2 项：空闲态干员（{@code roomSlotId} 为空）身上不该挂 bubble.normal
+     * 空闲态干员（{@code roomSlotId} 为空）身上不该挂 bubble.normal
      * （官服只给进驻干员刷普通信赖气泡）。残留的普通气泡就是右上角点不到的「幽灵气泡」。
      * 返回是否清理过。assist / private 不动。
      */
@@ -992,7 +992,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 2 项：干员心情变化速率（客户端 {@code changeScale}）。
+     * 干员心情变化速率（客户端 {@code changeScale}）。
      * 宿舍 = 正回复，工作间 = 负消耗，空闲 = 0；与 {@link #charApRate} 同源，
      * 保证写进 building.chars 的 changeScale 与 advanceBuildingCharsAp 实际结算一致。
      */
@@ -1027,7 +1027,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 2 项：槽位 ↔ 干员排班自愈。
+     * 槽位 ↔ 干员排班自愈。
      * 1) 清理槽位 charInstIds 里的非法/已不存在干员（保留稀疏下标，位置填 -1，不压缩）；
      * 2) 按 maxStationedNum 幂等补齐 -1 占位（老存档空数组 [] 自愈）；
      * 3) 把 building.chars 的 roomSlotId/index 对齐槽位真实位置，并按房间写回 changeScale；
@@ -1171,7 +1171,7 @@ public class building {
             if (elapsed <= 0) {
                 continue;
             }
-            // 干员心情按真实离线时长恢复，不再截断到 600s（old5/05）
+            // 干员心情按真实离线时长恢复，不再截断到 600s
 
             String slotId = dutySlot.get(key);
             if (slotId == null) {
@@ -1466,7 +1466,7 @@ public class building {
     /**
      * 回收站容量 = {@code recycleBaseCapacity} + {@code phases[level-1].recycleCapacity}。
      *
-     * <p>官服样本（bugs/friend_recycle_userdata_10000001.json，RECYCLE level 3）实测
+     * <p>官服样本（官方存档样本，RECYCLE level 3）实测
      * {@code "capacity": 10}，而 {@code recycleData.phases[2].recycleCapacity = 5}、
      * {@code recycleRoomConsts.recycleBaseCapacity = 5} → 5+5=10。
      * 旧实现只取 phase 值（得到 5）会少一半容量。
@@ -1534,7 +1534,7 @@ public class building {
     /** 补齐回收站节点字段（新建/升级/登录自愈都走这里） */
     /**
      * 回收站 {@code buff.apCost} 的**官方真实形态**（证据：官服玩家存档样本
-     * {@code C:/Users/lingj/Downloads/bugs/friend_recycle_userdata_10000001.json}）：
+     * {@code 官方存档样本}）：
      * <pre>"apCost": {"all": 0, "self": {}}</pre>
      * ⚠ 与 DORMITORY 不同：DORMITORY 是 {@code {all,single{target,value},self,exclude}} 四键，
      * 回收站只有**两键**（与 MANUFACTURE 同）。写成整数 0 或四键都对不上。
@@ -1853,7 +1853,7 @@ public class building {
             node.put("level", 1);
             node.put("state", 2);
             node.put("roomId", autoRoom);
-            // old5/09 第 2 项：自动建成的 1 级宿舍/房间不能再写空数组 []，
+            // 自动建成的 1 级宿舍/房间不能再写空数组 []，
             // 必须按 maxStationedNum 补成 -1 占位（否则「一键休息」算出 0 个空床位）
             if (normalizeSlotCharInstIds(node, autoRoom)) {
                 fixed++;
@@ -1927,7 +1927,7 @@ public class building {
                 continue;
             }
             // 电梯井/走廊等自动生成房间：官服 building.rooms.<type>.<slot> 是空对象 {}，也要建出来，
-            // 否则客户端按 rooms.<type>.<slot> 访问会不同步/空指针（old5/05）
+            // 否则客户端按 rooms.<type>.<slot> 访问会不同步/空指针
             if ("ELEVATOR".equals(roomType) || "CORRIDOR".equals(roomType)) {
                 JSONObject autoBucket = rooms.getJSONObject(roomType);
                 if (autoBucket == null) {
@@ -1942,7 +1942,7 @@ public class building {
                 continue;
             }
             int level = Math.max(1, slot.getIntValue("level"));
-            // old5/09 第 2 项：repairRoomData 是每次 sync / 时间推进都会跑的自愈入口，
+            // repairRoomData 是每次 sync / 时间推进都会跑的自愈入口，
             // 在这里统一把 charInstIds 按 maxStationedNum 补齐 -1 占位（老存档 [] 自动无损自愈）
             if (normalizeSlotCharInstIds(slot, roomType)) {
                 fixed++;
@@ -1962,7 +1962,7 @@ public class building {
                     bucket.put(slotId, defaultRoomData(roomType, level, now));
                     fixed++;
                     ArknightsApplication.LOGGER.info("[building] 补建制造站数据 {} (capacity={})", slotId, cap);
-                    // 补建后必须重新取回节点，否则下面的 buff/容量计算会 NPE（old5/09 顺手补的健壮性守卫）
+                    // 补建后必须重新取回节点，否则下面的 buff/容量计算会 NPE（健壮性守卫）
                     node = bucket.getJSONObject(slotId);
                 } else if (node.getIntValue("capacity") <= 0) {
                     node.put("capacity", cap);
@@ -2487,7 +2487,7 @@ public class building {
         }
 
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -2607,12 +2607,12 @@ public class building {
             }
             newSlot.put("charInstIds", new JSONArray());
             newSlot.put("completeConstructTime", -1);
-            // old5/09 第 2 项：新清理出来的槽位（尤其自动建成的 1 级宿舍）必须按 maxStationedNum
+            // 新清理出来的槽位（尤其自动建成的 1 级宿舍）必须按 maxStationedNum
             // 立即补成 -1 占位数组，否则客户端显示空床位为空、batchRestChar 算出 0 个空床位
             normalizeSlotCharInstIds(newSlot, newSlot.getString("roomId"));
             roomSlots.put(roomSlotId, newSlot);
 
-            // old5/05 第 4 条：清理出的自动房间（ELEVATOR/CORRIDOR/SPECIAL/CUSTOM/CUSTOM_P …）
+            // 清理出的自动房间（ELEVATOR/CORRIDOR/SPECIAL/CUSTOM/CUSTOM_P …）
             // 必须在本响应与本轮落库里就补进 building.rooms。advanceBuildingTime 内部的
             // repairRoomData 是在新槽位写入 roomSlots 之前跑的，赶不上，所以这里写完新槽再补一次，
             // 并把 rooms 增量一并下发（形状照 buildRoom：rooms.<roomType>.<slotId> = 节点）
@@ -3581,7 +3581,7 @@ public class building {
             r.put("extraPoolValue", 0);
             JSONObject rbuff = new JSONObject(true);
             rbuff.put("speed", 0.0);
-            // old5/05-9：apCost 必须是对象（形状照 DORMITORY 实测样本），写整数 0 客户端反序列化报错
+            // apCost 必须是对象（形状照 DORMITORY 实测样本），写整数 0 客户端反序列化报错
             rbuff.put("apCost", recycleApCost());
             rbuff.put("boostSpeed", 0.5);
             r.put("buff", rbuff);
@@ -3722,7 +3722,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -3797,7 +3797,6 @@ public class building {
             long now = ArknightsApplication.getTimestamp();
             slot.put("state", 1);
             slot.put("completeConstructTime", now + Math.max(1, buildTime));
-            userDao.setUserData(account.getUid(), userData);
 
             JSONObject modified = new JSONObject(true);
             modified.put("building", buildingForDelta(building));
@@ -3806,12 +3805,18 @@ public class building {
             JSONObject ev = userData.getJSONObject("event");
             eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
             modified.put("event", eventDelta);
+            JSONArray pmUpg = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
 
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmUpg != null && !pmUpg.isEmpty()) {
+                result.put("pushMessage", pmUpg);
+            }
             ArknightsApplication.LOGGER.info("[building] {} {} 开始升级 Lv{} → Lv{}（无人机 -{}）",
                     roomSlotId, roomId, cur, targetLevel, laborCost);
             return result;
@@ -3833,7 +3838,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -3896,7 +3901,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -3976,7 +3981,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4062,7 +4067,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4109,8 +4114,6 @@ public class building {
             advanceTrading(node, level, now, slotChars);
             com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "AccelerateOrder", 1);
 
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject modified = new JSONObject(true);
             modified.put("building", buildingForDelta(building));
             JSONObject eventDelta = new JSONObject(true);
@@ -4120,10 +4123,16 @@ public class building {
             JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmAccOrder = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmAccOrder != null && !pmAccOrder.isEmpty()) {
+                result.put("pushMessage", pmAccOrder);
+            }
             JSONObject nextAfter = node.getJSONObject("next");
             ArknightsApplication.LOGGER.info("[building] 加速{} 消耗 {} 架无人机 {} 分钟），剩余进度 {}",
                     orderId, cost, cost * 3, nextAfter == null ? "已完成" : nextAfter.getDoubleValue("processPoint"));
@@ -4150,7 +4159,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4201,7 +4210,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4249,7 +4258,7 @@ public class building {
     public JSONObject accelerateSolution(@RequestHeader(value = "secret", required = false) String secret,
                                          @RequestBody JSONObject jsonBody,
                                          HttpServletRequest request, HttpServletResponse response) {
-        // old5/05 第 13 条：官服契约字段是 roomSlotId（不是 slotId），旧写法保留为兼容；
+        // 官服契约字段是 roomSlotId（不是 slotId），旧写法保留为兼容；
         // 与同文件 boostRecycleRoom 保持一致的取值顺序：先 roomSlotId，再回退 slotId
         String roomSlotId = jsonBody.getString("roomSlotId");
         if (roomSlotId == null) {
@@ -4263,7 +4272,7 @@ public class building {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4337,19 +4346,23 @@ public class building {
             node.put("saveTime", node.getDoubleValue("saveTime") + use * MANUFACT_REDUCE_TIME_UNIT);
             advanceManufacture(node, level, now);
 
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject modified = new JSONObject(true);
             modified.put("building", buildingForDelta(building));
             JSONObject eventDelta = new JSONObject(true);
             JSONObject ev = userData.getJSONObject("event");
             eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
             modified.put("event", eventDelta);
+            JSONArray pmAccSol = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmAccSol != null && !pmAccSol.isEmpty()) {
+                result.put("pushMessage", pmAccSol);
+            }
             ArknightsApplication.LOGGER.info("[building] 制造站 {} 加速：消耗 {} 架无人机（{} 分钟），产出 {}/{}",
                     roomSlotId, use, use * 3, node.getIntValue("outputSolutionCnt"), capacity);
             return result;
@@ -4372,7 +4385,7 @@ public class building {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4516,7 +4529,7 @@ public class building {
         }
         Account account = userDao.queryAccountBySecret(secret).get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4580,8 +4593,6 @@ public class building {
                 refreshRecycleNode(node, slot, level, userData, roomSlotId);
             }
 
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject modified = new JSONObject(true);
             modified.put("building", buildingForDelta(building));
             modified.put("inventory", inv);
@@ -4589,12 +4600,30 @@ public class building {
             JSONObject ev = userData.getJSONObject("event");
             eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));
             modified.put("event", eventDelta);
+            int recycleTotal = 0;
+            for (int ri = 0; ri < rewards.size(); ri++) {
+                JSONObject rObj = rewards.getJSONObject(ri);
+                if (rObj != null) {
+                    recycleTotal += Math.max(0, rObj.getIntValue("count"));
+                }
+            }
+            JSONArray pmRecycle = null;
+            if (recycleTotal > 0) {
+                pmRecycle = com.hypergryph.arknights.core.function.MedalHelper
+                        .onWorkshopRecycle(userData, recycleTotal, modified, null);
+            }
+            pmRecycle = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, pmRecycle);
+            userDao.setUserData(account.getUid(), userData);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
             result.put("rewards", rewards);
+            if (pmRecycle != null && !pmRecycle.isEmpty()) {
+                result.put("pushMessage", pmRecycle);
+            }
             ArknightsApplication.LOGGER.info("[building] 回收站领取 {} 个槽，共 {} 种产物", slotList.size(), rewards.size());
             return result;
         }
@@ -4620,7 +4649,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4719,12 +4748,97 @@ public class building {
 
     @PostMapping(value = {"/getClueFriendList"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject getClueFriendList(@RequestHeader(value = "secret", required = false) String secret,
-                                        @RequestBody JSONObject jsonBody,
+                                        @RequestBody(required = false) JSONObject jsonBody,
                                         HttpServletRequest request, HttpServletResponse response) {
         ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request) + "] /building/getClueFriendList");
+        JSONArray resultList = new JSONArray();
+        JSONArray starFriendList = new JSONArray();
+        try {
+            List<Account> accounts = userDao.queryAccountBySecret(secret);
+            if (accounts != null && accounts.size() == 1) {
+                Account account = accounts.get(0);
+                long myUid = account.getUid();
+                long now = ArknightsApplication.getTimestamp();
+                long dayStart = clueDayStartTs(now);
+                String friendRaw = account.getFriend();
+                JSONObject friend = (friendRaw != null && !friendRaw.isEmpty()) ? JSON.parseObject(friendRaw) : null;
+                if (friend != null) {
+                    JSONArray list = friend.getJSONArray("list");
+                    if (list != null) {
+                        for (int i = 0; i < list.size(); i++) {
+                            Object elem = list.get(i);
+                            long fUid = 0L;
+                            if (elem instanceof JSONObject) {
+                                fUid = ((JSONObject) elem).getLongValue("uid");
+                            } else if (elem != null) {
+                                try {
+                                    fUid = Long.parseLong(String.valueOf(elem).trim());
+                                } catch (NumberFormatException ignored) {
+                                }
+                            }
+                            if (fUid <= 0L) {
+                                continue;
+                            }
+                            String rawUser = userDao.queryUserJsonByUid(fUid);
+                            if (rawUser == null || rawUser.isEmpty()) {
+                                continue;
+                            }
+                            JSONObject fUser = JSON.parseObject(rawUser);
+                            if (fUser == null) {
+                                continue;
+                            }
+                            JSONObject fStatus = fUser.getJSONObject("status");
+                            int level = fStatus == null ? 1 : fStatus.getIntValue("level");
+                            long lastOnline = fStatus == null ? now : fStatus.getLongValue("lastOnlineTs");
+                            long infoShareEnd = 0L;
+                            JSONObject fBuilding = fUser.getJSONObject("building");
+                            Object[] mHit = meetingSlot(fBuilding);
+                            if (mHit != null) {
+                                JSONObject mNode = (JSONObject) mHit[1];
+                                JSONObject infoShare = mNode == null ? null : mNode.getJSONObject("infoShare");
+                                if (infoShare != null && infoShare.getLongValue("ts") > now) {
+                                    infoShareEnd = infoShare.getLongValue("ts");
+                                }
+                            }
+                            boolean visitedToday = com.hypergryph.arknights.core.dao.visitDao
+                                    .visitedToday(fUid, myUid, dayStart);
+                            JSONObject vm = new JSONObject(true);
+                            vm.put("uid", String.valueOf(fUid));
+                            vm.put("level", level);
+                            vm.put("infoShare", infoShareEnd);
+                            vm.put("infoShareVisited", (infoShareEnd > 0L && visitedToday) ? 1 : 0);
+                            vm.put("recentVisited", visitedToday ? 1 : 0);
+                            vm.put("lastOnlineTime", lastOnline);
+                            vm.put("activity", new JSONObject(true));
+                            resultList.add(vm);
+                        }
+                    }
+                    JSONArray stars = friend.getJSONArray("star");
+                    if (stars != null) {
+                        for (int i = 0; i < stars.size(); i++) {
+                            Object elem = stars.get(i);
+                            long sUid = 0L;
+                            if (elem instanceof JSONObject) {
+                                sUid = ((JSONObject) elem).getLongValue("uid");
+                            } else if (elem != null) {
+                                try {
+                                    sUid = Long.parseLong(String.valueOf(elem).trim());
+                                } catch (NumberFormatException ignored) {
+                                }
+                            }
+                            if (sUid > 0L) {
+                                starFriendList.add(String.valueOf(sUid));
+                            }
+                        }
+                    }
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] getClueFriendList 异常: {}", e.toString());
+        }
         JSONObject result = new JSONObject(true);
-        result.put("result", new JSONArray());
-        result.put("starFriendList", new JSONArray());
+        result.put("result", resultList);
+        result.put("starFriendList", starFriendList);
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", new JSONObject(true));
         playerDataDelta.put("deleted", new JSONObject(true));
@@ -4743,7 +4857,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4898,7 +5012,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -4930,7 +5044,7 @@ public class building {
                     clearedFactions.add(faction);
                 }
                 consumed = usedIds.size();
-                // old5/09 第 5 项：板上线索被消耗时，ownStock 与 receiveStock（好友赠送）里相同 ID 都要移除
+                // 板上线索被消耗时，ownStock 与 receiveStock（好友赠送）里相同 ID 都要移除
                 for (String key : new String[]{"ownStock", "receiveStock"}) {
                     JSONArray stockList = node.getJSONArray(key);
                     if (stockList == null) {
@@ -4979,7 +5093,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -5084,7 +5198,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -5504,7 +5618,7 @@ public class building {
                 }
             }
         }
-        // old5/09 第 5 项：好友赠送线索（receiveStock）同样要被 inUse 自愈覆盖，
+        // 好友赠送线索（receiveStock）同样要被 inUse 自愈覆盖，
         // 否则一键上板后 receiveStock 里的 inUse 永远停在 0，取下/开趴都会状态错位
         JSONArray recvStock = node.getJSONArray("receiveStock");
         if (recvStock != null) {
@@ -5549,7 +5663,7 @@ public class building {
         return result;
     }
 
-    /** old5/09 第 5 项：会客室线索库存（ownStock 自有 / receiveStock 好友赠送）统一取用 */
+    /** 会客室线索库存（ownStock 自有 / receiveStock 好友赠送）统一取用 */
     private static JSONArray clueStockOf(JSONObject node, String key) {
         JSONArray stock = node == null ? null : node.getJSONArray(key);
         if (stock == null && node != null) {
@@ -5560,7 +5674,7 @@ public class building {
     }
 
     /**
-     * old5/09 第 5 项：在 ownStock / receiveStock 两个库存里找线索（先自有、后好友赠送）。
+     * 在 ownStock / receiveStock 两个库存里找线索（先自有、后好友赠送）。
      * 返回 {@code {JSONArray stock, Integer index, JSONObject clue}}，找不到返回 null。
      */
     private static Object[] findClueInStocks(JSONObject node, String clueId) {
@@ -5595,7 +5709,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -5615,7 +5729,7 @@ public class building {
                 board = new JSONObject(true);
                 node.put("board", board);
             }
-            // old5/09 第 5 项：线索库里既可能是自有线索（ownStock），也可能是好友赠送（receiveStock），
+            // 线索库里既可能是自有线索（ownStock），也可能是好友赠送（receiveStock），
             // 一键上板/按列表上板/单条上板都必须同时覆盖这两个库存
             java.util.List<JSONArray> stocks = new java.util.ArrayList<>();
             JSONArray ownStock = clueStockOf(node, "ownStock");
@@ -5753,7 +5867,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -5776,7 +5890,7 @@ public class building {
             }
             String clueId = board.getString(type);
             board.remove(type);
-            // old5/09 第 5 项：先在自己/好友赠送两个库存里把该线索 inUse 置 0 —— 线索**本来就在**库存里，
+            // 先在自己/好友赠送两个库存里把该线索 inUse 置 0 —— 线索**本来就在**库存里，
             // 不要因为只查了 ownStock 就重复复制一份到 ownStock（会造成线索数量虚增）
             Object[] found = findClueInStocks(node, clueId);
             if (found != null) {
@@ -5817,7 +5931,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -5924,7 +6038,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -5979,7 +6093,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -6030,7 +6144,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -6093,7 +6207,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -6187,7 +6301,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -6262,7 +6376,7 @@ public class building {
         }
 
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -6426,7 +6540,7 @@ public class building {
                 slot.put("completeConstructTime", -1);
             }
             slot.put("roomId", roomId);
-            // old5/09 第 2 项：建成的房间按 maxStationedNum 补齐 -1 占位（宿舍空床位/排班下标才对得上）
+            // 建成的房间按 maxStationedNum 补齐 -1 占位（宿舍空床位/排班下标才对得上）
             normalizeSlotCharInstIds(slot, roomId);
 
             JSONObject typeBucket = rooms.getJSONObject(roomId);
@@ -6721,7 +6835,7 @@ public class building {
         }
 
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -6749,7 +6863,7 @@ public class building {
                 result.put("error", "roomSlot is not built: " + roomSlotId);
                 return result;
             }
-            // old5/09 第 2 项：先自愈本槽位 charInstIds 占位（老存档空数组 [] → -1 占位），
+            // 先自愈本槽位 charInstIds 占位（老存档空数组 [] → -1 占位），
             // 再把离线期间的心情/气泡结算到 now，然后才改排班；
             // 顺序反了会让新房间速率按旧 lastApAddTime 补算整段离线时间。
             String roomId = slot.getString("roomId");
@@ -6777,7 +6891,7 @@ public class building {
             }
 
             List<Integer> wanted = new ArrayList<>();
-            // old5/09 第 2 项：**保留客户端传入的稀疏槽位下标**。
+            // **保留客户端传入的稀疏槽位下标**。
             // [[idA,-1,idC]] 表示第 2 号床位空着：-1 必须占住位置，不能过滤后压缩成 [[idA,idC]]，
             // 否则宿舍床位下标整体左移、排班会错位。非法/重复/未知的位置一律填 -1。
             JSONArray requested = new JSONArray();
@@ -6854,7 +6968,7 @@ public class building {
                     }
                     JSONObject c = buildingChars.getJSONObject(String.valueOf(old));
                     if (c != null) {
-                        // old5/09 第 2 项：撤下变空闲时刷新 lastApAddTime（避免下次按旧时间补算），
+                        // 撤下变空闲时刷新 lastApAddTime（避免下次按旧时间补算），
                         // 并清掉残留的 bubble.normal —— 否则空闲干员身上挂着点不到的「幽灵气泡」
                         c.put("roomSlotId", "");
                         c.put("index", -1);
@@ -6880,7 +6994,7 @@ public class building {
                 }
                 c.put("roomSlotId", roomSlotId);
                 c.put("index", i);
-                // old5/09 第 2 项：进驻必须写**真实** changeScale（宿舍正回复 / 工作间负消耗），
+                // 进驻必须写**真实** changeScale（宿舍正回复 / 工作间负消耗），
                 // 原来硬写 0 会让客户端一直显示「心情不变、设施停工」
                 c.put("changeScale", calcCharChangeScale(c, slot, roomId, roomNode));
                 c.put("lastApAddTime", now);
@@ -6965,7 +7079,7 @@ public class building {
                         roomSlotId, trainerId, traineeId);
             }
 
-            // old5/09 第 2 项：把「同一刻 advanceBuildingTime 刷新出的气泡/心情变化」也纳入 charsDelta，
+            // 把「同一刻 advanceBuildingTime 刷新出的气泡/心情变化」也纳入 charsDelta，
             // 否则这些干员不下发，客户端右上角的幽灵气泡状态不会刷新
             for (String key : new ArrayList<>(buildingChars.keySet())) {
                 JSONObject c = buildingChars.getJSONObject(key);
@@ -7058,7 +7172,7 @@ public class building {
         Account account = accounts.get(0);
 
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -7162,7 +7276,7 @@ public class building {
         Account account = accounts.get(0);
 
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -7319,7 +7433,7 @@ public class building {
         Account account = accounts.get(0);
 
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -7331,7 +7445,7 @@ public class building {
             JSONObject rooms = building.getJSONObject("rooms");
             JSONObject trading = rooms == null ? null : rooms.getJSONObject("TRADING");
             if (trading == null || trading.isEmpty()) {
-                // old5/09 第 3 项：错误分支也要带顶层 result（官服客户端按 result 判定成败）
+                // 错误分支也要带顶层 result（官服客户端按 result 判定成败）
                 result.put("result", 1);
                 result.put("error", "no TRADING room");
                 return withEmptyDelta(result);
@@ -7458,8 +7572,6 @@ public class building {
                 statusDelta.put("gold", gold);
             }
 
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject roomsDelta = new JSONObject(true);
             JSONObject tradingDelta = new JSONObject(true);
             for (String slotId : delivered.keySet()) {
@@ -7482,14 +7594,20 @@ public class building {
             JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmDeliv = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
 
             result.put("delivered", delivered);
             result.put("playerDataDelta", playerDataDelta);
-            // old5/09 第 3 项：一键交单成功响应必须有顶层 result: 0，
+            // 一键交单成功响应必须有顶层 result: 0，
             // 缺这个字段客户端总览里的贸易站气泡会一直转圈/判定失败
             result.put("result", 0);
+            if (pmDeliv != null && !pmDeliv.isEmpty()) {
+                result.put("pushMessage", pmDeliv);
+            }
             ArknightsApplication.LOGGER.info("[deliveryBatchOrder] 交付完成: {}（gold +{}?", delivered, goldDelta);
             return withEmptyDelta(result);
         }
@@ -7521,7 +7639,7 @@ public class building {
         loadLayout();
 
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -7534,7 +7652,7 @@ public class building {
             JSONObject rooms = building.getJSONObject("rooms");
             JSONObject bucket = rooms == null ? null : rooms.getJSONObject("MANUFACTURE");
             if (bucket == null || bucket.isEmpty()) {
-                // 无制造站：合法 200 早退，补 result:0 + 空增量（old6/03）
+                // 无制造站：合法 200 早退，补 result:0 + 空增量
                 result.put("result", 0);
                 return withEmptyDelta(result);
             }
@@ -7557,6 +7675,7 @@ public class building {
             long now = ArknightsApplication.getTimestamp();
             JSONObject inventoryDelta = new JSONObject(true);
             JSONObject slotsDelta = new JSONObject(true);
+            int totalCollected = 0;
 
             for (String slotId : targets) {
                 JSONObject node = bucket.getJSONObject(slotId);
@@ -7579,6 +7698,7 @@ public class building {
                     }
                     if (itemId != null) {
                         int add = out * perUnit;
+                        totalCollected += add;
                         inventory.put(itemId, inventory.getIntValue(itemId) + add);
                         inventoryDelta.put(itemId, inventory.getIntValue(itemId));
                         ArknightsApplication.LOGGER.info("[settleManufacture] {} 收取 {} ×{}", slotId, itemId, add);
@@ -7600,8 +7720,6 @@ public class building {
                 slotsDelta.put(slotId, node.clone());
             }
 
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject typeDelta = new JSONObject(true);
             typeDelta.put("MANUFACTURE", slotsDelta);
             JSONObject buildingDelta = new JSONObject(true);
@@ -7615,9 +7733,20 @@ public class building {
             JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmManu = null;
+            if (totalCollected > 0) {
+                pmManu = com.hypergryph.arknights.core.function.MedalHelper
+                        .onManufactureProduce(userData, totalCollected, modified, null);
+            }
+            pmManu = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, pmManu);
+            userDao.setUserData(account.getUid(), userData);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             result.put("playerDataDelta", playerDataDelta);
+            if (pmManu != null && !pmManu.isEmpty()) {
+                result.put("pushMessage", pmManu);
+            }
             return withEmptyDelta(result);
         }
     }
@@ -7646,7 +7775,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -7756,7 +7885,6 @@ public class building {
                 com.hypergryph.arknights.core.function.MissionHelper.addProgressFiltered(
                         userData, "WorkshopExBonus", null, null, additional.size());
             }
-            userDao.setUserData(account.getUid(), userData);
 
             JSONObject modified = new JSONObject(true);
             modified.put("inventory", inventoryDelta);
@@ -7767,6 +7895,11 @@ public class building {
             JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmWork = com.hypergryph.arknights.core.function.MedalHelper
+                    .onWorkshopEvolveSynthesis(userData, formulaId, modified, null);
+            pmWork = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, pmWork);
+            userDao.setUserData(account.getUid(), userData);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
 
@@ -7775,6 +7908,9 @@ public class building {
             result.put("additional", additional);
             result.put("recoverCost", 0);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmWork != null && !pmWork.isEmpty()) {
+                result.put("pushMessage", pmWork);
+            }
             ArknightsApplication.LOGGER.info("[building] 加工 {} ×{} → {}×{}，额外产出 {} 总龙门币 -{}",
                     formulaId, times, itemId, outCount, additional.size(), goldCost);
             return result;
@@ -7795,7 +7931,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -7875,8 +8011,6 @@ public class building {
             }
             int inUseTotal = recomputeFurnitureInUse(building);
 
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject Building = new JSONObject(true);
             Building.put("roomSlots", building.getJSONObject("roomSlots"));
             Building.put("rooms", building.getJSONObject("rooms"));
@@ -7894,11 +8028,17 @@ public class building {
             JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmDiy = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
 
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmDiy != null && !pmDiy.isEmpty()) {
+                result.put("pushMessage", pmDiy);
+            }
             ArknightsApplication.LOGGER.info("[building] {} 布置完成: {} 种家具，comfort={}，占用 {}",
                     roomSlotId, need.size(), node.getIntValue("comfort"), inUseTotal);
             return result;
@@ -7919,7 +8059,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8040,7 +8180,7 @@ public class building {
             node.put("lastUpdateTime", now);
             return true;
         }
-        // 不截断：下线多久就补算多久（原来 600 秒上限会吞掉专精进度，old5/03）
+        // 不截断：下线多久就补算多久（原来 600 秒上限会吞掉专精进度）
         long elapsed = now - last;
         double speed = trainingSpeedOf(userData, node, trainee);
         double left = trainee.getDoubleValue("processPoint") - elapsed * speed;
@@ -8172,7 +8312,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8328,7 +8468,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8357,8 +8497,6 @@ public class building {
                     }
                 }
             }
-            userDao.setUserData(account.getUid(), userData);
-
             JSONObject modified = new JSONObject(true);
             JSONObject buildingDelta = new JSONObject(true);
             buildingDelta.put("rooms", building.getJSONObject("rooms"));
@@ -8368,11 +8506,17 @@ public class building {
                 troopDelta.put("chars", charsDelta);
                 modified.put("troop", troopDelta);
             }
+            JSONArray pmSpecDone = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            userDao.setUserData(account.getUid(), userData);
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmSpecDone != null && !pmSpecDone.isEmpty()) {
+                result.put("pushMessage", pmSpecDone);
+            }
             return result;
         }
     }
@@ -8441,7 +8585,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8519,15 +8663,148 @@ public class building {
         }
     }
 
+    private static long clueDayStartTs(long now) {
+        java.time.ZoneId zone = java.time.ZoneId.of("Asia/Shanghai");
+        java.time.ZonedDateTime t = java.time.Instant.ofEpochSecond(now).atZone(zone);
+        java.time.ZonedDateTime reset = t.withHour(4).withMinute(0).withSecond(0).withNano(0);
+        if (t.isBefore(reset)) {
+            reset = reset.minusDays(1);
+        }
+        return reset.toEpochSecond();
+    }
+
+    private static JSONArray buildAssistFavorArray(JSONObject userData) {
+        JSONArray out = new JSONArray();
+        JSONObject bld = userData == null ? null : userData.getJSONObject("building");
+        JSONArray assist = bld == null ? null : bld.getJSONArray("assist");
+        JSONObject troop = userData == null ? null : userData.getJSONObject("troop");
+        JSONObject tChars = troop == null ? null : troop.getJSONObject("chars");
+        java.util.Set<Integer> added = new java.util.LinkedHashSet<>();
+        if (assist != null) {
+            for (int i = 0; i < assist.size(); i++) {
+                int instId = assist.getIntValue(i);
+                if (instId <= 0 || !added.add(instId)) {
+                    continue;
+                }
+                JSONObject c = tChars == null ? null : tChars.getJSONObject(String.valueOf(instId));
+                int curFavor = c == null ? 0 : Math.max(0, c.getIntValue("favorPoint"));
+                JSONArray chg = new JSONArray();
+                chg.add(curFavor);
+                chg.add(curFavor);
+                JSONObject item = new JSONObject(true);
+                item.put("charInstId", instId);
+                item.put("favorChange", chg);
+                out.add(item);
+            }
+        }
+        return out;
+    }
+
     @PostMapping(
             value = {"/getAssistReport"},
             produces = {"application/json;charset=UTF-8"}
     )
-    public JSONObject getAssistReport(@RequestHeader(value = "secret", required = false)String secret,@RequestBody JSONObject jsonBody, HttpServletRequest request, HttpServletResponse response) {
+    public JSONObject getAssistReport(@RequestHeader(value = "secret", required = false)String secret,
+                                      @RequestBody(required = false) JSONObject jsonBody,
+                                      HttpServletRequest request, HttpServletResponse response) {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/getAssistReport");
+        JSONArray reports = new JSONArray();
+        try {
+            loadLayout();
+            List<Account> accounts = userDao.queryAccountBySecret(secret);
+            if (accounts != null && accounts.size() == 1) {
+                JSONObject userData = JSON.parseObject(accounts.get(0).getUser());
+                JSONObject bld = userData == null ? null : userData.getJSONObject("building");
+                JSONObject rooms = bld == null ? null : bld.getJSONObject("rooms");
+                JSONObject roomSlots = bld == null ? null : bld.getJSONObject("roomSlots");
+                long now = ArknightsApplication.getTimestamp();
+                long todayTs = clueDayStartTs(now);
+                JSONObject liveManuMap = new JSONObject(true);
+                JSONObject liveTradeMap = new JSONObject(true);
+                if (rooms != null) {
+                    JSONObject manuRooms = rooms.getJSONObject("MANUFACTURE");
+                    if (manuRooms != null) {
+                        for (String sid : manuRooms.keySet()) {
+                            JSONObject node = manuRooms.getJSONObject(sid);
+                            if (node == null) {
+                                continue;
+                            }
+                            String fid = node.getString("formulaId");
+                            int outCnt = Math.max(0, node.getIntValue("outputSolutionCnt"));
+                            if (fid == null || fid.isEmpty() || outCnt <= 0) {
+                                continue;
+                            }
+                            JSONObject formula = MANUFACT_FORMULAS == null ? null : MANUFACT_FORMULAS.getJSONObject(fid);
+                            String outItemId = formula == null ? null : formula.getString("itemId");
+                            if (outItemId == null || outItemId.isEmpty()) {
+                                continue;
+                            }
+                            int perUnit = Math.max(1, formula.getIntValue("count"));
+                            JSONObject slot = roomSlots == null ? null : roomSlots.getJSONObject(sid);
+                            int lv = slot == null ? 1 : Math.max(1, slot.getIntValue("level"));
+                            JSONObject buff = node.getJSONObject("buff");
+                            double bonus = (buff != null && buff.containsKey("speed")) ? buff.getDoubleValue("speed") : 0.0;
+                            double speed = Math.max(0.1, manufactBaseSpeed(lv) * Math.max(0.1, 1.0 + bonus));
+                            long prodSec = Math.max(1L, Math.round(manufactCostPoint(fid) / speed)) * outCnt;
+
+                            JSONObject cur = liveManuMap.getJSONObject(outItemId);
+                            if (cur == null) {
+                                cur = new JSONObject(true);
+                                cur.put("count", 0);
+                                cur.put("time", 0L);
+                                liveManuMap.put(outItemId, cur);
+                            }
+                            cur.put("count", cur.getIntValue("count") + outCnt * perUnit);
+                            cur.put("time", cur.getLongValue("time") + prodSec);
+                        }
+                    }
+                    JSONObject tradeRooms = rooms.getJSONObject("TRADING");
+                    if (tradeRooms != null) {
+                        for (String sid : tradeRooms.keySet()) {
+                            JSONObject node = tradeRooms.getJSONObject(sid);
+                            if (node == null) {
+                                continue;
+                            }
+                            JSONArray stock = node.getJSONArray("stock");
+                            if (stock == null || stock.isEmpty()) {
+                                continue;
+                            }
+                            for (int i = 0; i < stock.size(); i++) {
+                                JSONObject ord = stock.getJSONObject(i);
+                                JSONObject gain = ord == null ? null : ord.getJSONObject("gain");
+                                if (gain == null || gain.getString("id") == null) {
+                                    continue;
+                                }
+                                String gid = gain.getString("id");
+                                JSONObject cur = liveTradeMap.getJSONObject(gid);
+                                if (cur == null) {
+                                    cur = new JSONObject(true);
+                                    cur.put("count", 0);
+                                    cur.put("order", 0);
+                                    liveTradeMap.put(gid, cur);
+                                }
+                                cur.put("count", cur.getIntValue("count") + gain.getIntValue("count"));
+                                cur.put("order", cur.getIntValue("order") + 1);
+                            }
+                        }
+                    }
+                }
+                JSONArray todayFavor = buildAssistFavorArray(userData);
+                if (!liveManuMap.isEmpty() || !liveTradeMap.isEmpty() || !todayFavor.isEmpty()) {
+                    JSONObject daily = new JSONObject(true);
+                    daily.put("ts", todayTs);
+                    daily.put("manufacture", liveManuMap);
+                    daily.put("trading", liveTradeMap);
+                    daily.put("favor", todayFavor);
+                    reports.add(daily);
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] getAssistReport 异常: {}", e.toString());
+        }
         JSONObject result = new JSONObject(true);
-        result.put("reports", new JSONArray());
+        result.put("reports", reports);
         JSONObject delta = new JSONObject(true);
         delta.put("modified", new JSONObject(true));
         delta.put("deleted", new JSONObject(true));
@@ -8539,12 +8816,81 @@ public class building {
             value = {"/getRecentVisitors"},
             produces = {"application/json;charset=UTF-8"}
     )
-    public JSONObject getRecentVisitors(@RequestHeader(value = "secret", required = false)String secret,@RequestBody JSONObject jsonBody, HttpServletRequest request, HttpServletResponse response) {
+    public JSONObject getRecentVisitors(@RequestHeader(value = "secret", required = false)String secret,
+                                        @RequestBody(required = false) JSONObject jsonBody,
+                                        HttpServletRequest request, HttpServletResponse response) {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[" + "/" + clientIp + "] /building/getRecentVisitors");
-        // 官服返回 {"visitors":[]}
+        JSONArray visitors = new JSONArray();
+        try {
+            List<Account> accounts = userDao.queryAccountBySecret(secret);
+            if (accounts != null && accounts.size() == 1) {
+                long myUid = accounts.get(0).getUid();
+                long weekStart = com.hypergryph.arknights.core.dao.visitDao
+                        .weekStartTs(ArknightsApplication.getTimestamp());
+                List<java.util.Map<String, Object>> rows = com.hypergryph.arknights.core.dao.visitDao
+                        .listVisits(myUid, weekStart);
+                java.util.Set<String> seenUids = new java.util.HashSet<>();
+                for (java.util.Map<String, Object> row : rows) {
+                    if (visitors.size() >= 20) {
+                        break;
+                    }
+                    String vUidStr = String.valueOf(row.get("uid"));
+                    if (vUidStr == null || !seenUids.add(vUidStr)) {
+                        continue;
+                    }
+                    String secretary = "char_002_amiya";
+                    String secretarySkinId = "char_002_amiya#1";
+                    String nickName = row.get("nickName") == null ? "" : String.valueOf(row.get("nickName"));
+                    String nickNumber = row.get("nickNumber") == null ? "" : String.valueOf(row.get("nickNumber"));
+                    int level = row.get("level") instanceof Number ? ((Number) row.get("level")).intValue() : 1;
+                    long ts = row.get("ts") instanceof Number ? ((Number) row.get("ts")).longValue() : 0L;
+                    try {
+                        long vUid = Long.parseLong(vUidStr);
+                        String rawUser = userDao.queryUserJsonByUid(vUid);
+                        if (rawUser != null && !rawUser.isEmpty()) {
+                            JSONObject vUser = JSON.parseObject(rawUser);
+                            JSONObject vStatus = vUser == null ? null : vUser.getJSONObject("status");
+                            if (vStatus != null) {
+                                if (vStatus.getString("secretary") != null) {
+                                    secretary = vStatus.getString("secretary");
+                                }
+                                if (vStatus.getString("secretarySkinId") != null) {
+                                    secretarySkinId = vStatus.getString("secretarySkinId");
+                                }
+                                if (vStatus.getString("nickName") != null && !vStatus.getString("nickName").isEmpty()) {
+                                    nickName = vStatus.getString("nickName");
+                                }
+                                if (vStatus.getString("nickNumber") != null && !vStatus.getString("nickNumber").isEmpty()) {
+                                    nickNumber = vStatus.getString("nickNumber");
+                                }
+                                if (vStatus.getIntValue("level") > 0) {
+                                    level = vStatus.getIntValue("level");
+                                }
+                            }
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    JSONObject item = new JSONObject(true);
+                    item.put("uid", vUidStr);
+                    item.put("nickName", nickName);
+                    item.put("nickNumber", nickNumber);
+                    item.put("secretary", secretary);
+                    item.put("secretarySkinId", secretarySkinId);
+                    item.put("level", level);
+                    item.put("ts", ts);
+                    visitors.add(item);
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] getRecentVisitors 异常: {}", e.toString());
+        }
         JSONObject result = new JSONObject(true);
-        result.put("visitors", new JSONArray());
+        result.put("visitors", visitors);
+        JSONObject delta = new JSONObject(true);
+        delta.put("modified", new JSONObject(true));
+        delta.put("deleted", new JSONObject(true));
+        result.put("playerDataDelta", delta);
         return result;
     }
 
@@ -8596,7 +8942,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8622,7 +8968,6 @@ public class building {
                     com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "GainIntimacy", 1);
                 }
                 charDelta.put(key, c);
-                userDao.setUserData(account.getUid(), userData);
                 ArknightsApplication.LOGGER.info("[building] 私人宿舍信赖确认 charInstId={} +{}", instId, add);
             }
             JSONObject modified = new JSONObject(true);
@@ -8632,10 +8977,18 @@ public class building {
             modified.put("troop", troopDelta);
             JSONObject playerDataDelta = new JSONObject(true);
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmPrivFavor = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            if (c != null || modified.containsKey("medal")) {
+                userDao.setUserData(account.getUid(), userData);
+            }
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmPrivFavor != null && !pmPrivFavor.isEmpty()) {
+                result.put("pushMessage", pmPrivFavor);
+            }
             return result;
         }
     }
@@ -8659,7 +9012,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 1 条：账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8698,7 +9051,6 @@ public class building {
             if (collected > 0) {
                 com.hypergryph.arknights.core.function.MissionHelper
                         .addProgress(userData, "GainIntimacy", collected);
-                userDao.setUserData(account.getUid(), userData);
             }
             ArknightsApplication.LOGGER.info("[building] 一键收取信赖：{} 名干员，normal={} assist={}",
                     collected, normalSum, assistSum);
@@ -8710,6 +9062,11 @@ public class building {
             modified.put("troop", troopDelta);
             JSONObject playerDataDelta = new JSONObject(true);
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmAllFavor = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            if (collected > 0 || modified.containsKey("medal")) {
+                userDao.setUserData(account.getUid(), userData);
+            }
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
@@ -8717,6 +9074,9 @@ public class building {
             result.put("normal", normalSum);
             result.put("assist", assistSum);
             result.put("privateRelated", 0);
+            if (pmAllFavor != null && !pmAllFavor.isEmpty()) {
+                result.put("pushMessage", pmAllFavor);
+            }
             return result;
         }
     }
@@ -8741,7 +9101,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8772,7 +9132,6 @@ public class building {
                     charDelta.put(key, c);
                     ArknightsApplication.LOGGER.info("[building] 收取信赖 charInstId={} +{}", instId, gain);
                 }
-                userDao.setUserData(account.getUid(), userData);
             }
             JSONObject modified = new JSONObject(true);
             modified.put("building", buildingForDelta(building));
@@ -8781,10 +9140,18 @@ public class building {
             modified.put("troop", troopDelta);
             JSONObject playerDataDelta = new JSONObject(true);
             com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+            JSONArray pmFavor = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
+            if (c != null || modified.containsKey("medal")) {
+                userDao.setUserData(account.getUid(), userData);
+            }
             playerDataDelta.put("modified", modified);
             playerDataDelta.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", playerDataDelta);
+            if (pmFavor != null && !pmFavor.isEmpty()) {
+                result.put("pushMessage", pmFavor);
+            }
             return result;
         }
     }
@@ -8819,7 +9186,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -8982,7 +9349,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -9026,7 +9393,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -9071,7 +9438,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -9111,7 +9478,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -9167,7 +9534,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -9244,7 +9611,7 @@ public class building {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old5/05 第 2 条：账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免无锁 handler 并发整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             // 锁内重新查一次账号，拿最新 user JSON 再走原业务逻辑
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
@@ -9258,7 +9625,7 @@ public class building {
                 bad.put("error", "没有基建数据");
                 return bad;
             }
-            // old5/09 第 2 项：先补槽位 charInstIds 占位（老存档宿舍是空数组 [] → 补成 -1 占位），
+            // 先补槽位 charInstIds 占位（老存档宿舍是空数组 [] → 补成 -1 占位），
             // 并把心情结算到 now。不补占位的话这里算出的空床位永远是 0 个，「一键休息」返回 0 人。
             syncBuildingCharsPlacement(building, userData);
             normalizeAllSlotCharInstIds(building);
@@ -9482,7 +9849,7 @@ public class building {
         }
     }
 
-    // ─────────────── old6/01：加工站家具分解 / DIY 预设（3 个缺失接口） ───────────────
+    // ─────────────── 加工站家具分解 / DIY 预设（3 个缺失接口） ───────────────
 
     /**
      * 加工站分解家具（客户端路由 {@code building/workshopDecomposition}）。

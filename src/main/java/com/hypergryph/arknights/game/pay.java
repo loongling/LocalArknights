@@ -355,6 +355,8 @@ public class pay {
                 items.add(receiveItem);
 
                 // ---- 4/5. 先落库发奖，成功后才删订单 ----
+                JSONArray pmCash = com.hypergryph.arknights.core.function.MedalHelper
+                        .syncAndPutDelta(user, modified, null);
                 userDao.setUserData(account.getUid(), user);
                 int deleted = orderIdDao.DelTable(orderId);
                 if (deleted <= 0) {
@@ -370,6 +372,9 @@ public class pay {
                 result.put("receiveItems", receiveItems);
                 result.put("orderIdList", orderIdList);
                 result.put("playerDataDelta", playerDelta(modified));
+                if (pmCash != null && !pmCash.isEmpty()) {
+                    result.put("pushMessage", pmCash);
+                }
                 ArknightsApplication.LOGGER.info("[pay] uid={} 订单 {} 发源石 {}（android={} ios={}，首充双倍={}）",
                         account.getUid(), orderId, amount, android, ios, doubled);
                 return result;
@@ -412,6 +417,8 @@ public class pay {
                         .grant(user, good, uid, modified);
                 items = granted == null ? new JSONArray() : granted;
 
+                JSONArray pmGp = com.hypergryph.arknights.core.function.MedalHelper
+                        .syncAndPutDelta(user, modified, null);
                 userDao.setUserData(uid, user);
                 orderIdDao.DelTable(orderId);
 
@@ -421,6 +428,9 @@ public class pay {
                 result.put("goodId", GoodId);
                 result.put("receiveItems", receiveItems);
                 result.put("playerDataDelta", playerDelta(modified));
+                if (pmGp != null && !pmGp.isEmpty()) {
+                    result.put("pushMessage", pmGp);
+                }
                 ArknightsApplication.LOGGER.info("[pay] uid={} 订单 {} 发放 {} 项，modified={}",
                         uid, orderId, items.size(), modified.toJSONString());
                 return result;

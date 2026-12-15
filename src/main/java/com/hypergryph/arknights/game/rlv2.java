@@ -611,7 +611,11 @@ public class rlv2 {
     }
 
     private static void addRelic(JSONObject cur, String relicId, int count) {
-        recInc(cur, "cntGainRelic", Math.max(count, 1));
+        int addCnt = Math.max(count, 1);
+        recInc(cur, "cntGainRelic", addCnt);
+        if (relicId != null && !relicId.isEmpty()) {
+            recIncMap(cur, "cntGainById", relicId, addCnt);
+        }
         JSONObject inv = cur.getJSONObject("inventory");
         JSONObject relic = inv.getJSONObject("relic");
         if (relic == null) {
@@ -628,6 +632,14 @@ public class rlv2 {
         r.put("count", count);
         r.put("ts", ArknightsApplication.getTimestamp());
         relic.put("r_" + idx, r);
+        // 结局切换藏品触发 chgEnding=true 并即时替换关底 Boss 关卡
+        if (isEndingTriggerRelic(relicId)) {
+            JSONObject player = cur.getJSONObject("player");
+            if (player != null) {
+                player.put("chgEnding", true);
+            }
+            refreshBossStagesForEndingChange(cur, themeOf(cur));
+        }
     }
 
     private static void enterFirstZone(JSONObject cur) {
@@ -982,17 +994,12 @@ public class rlv2 {
             zones = new JSONObject(true);
             map.put("zones", zones);
         }
-        // 官方最大层数（details.<theme>.zones 里 zone_N 的个数：rogue_6=7）
-        int maxFloor = com.hypergryph.arknights.core.function.RogueMapGen.officialZoneCount(
-                cur.getJSONObject("game").getString("theme"));
-        if ("rogue_6".equals(cur.getJSONObject("game").getString("theme")) && maxFloor > 0) {
-            // PRTS 层级判定：第Ⅵ层「源流交汇处」是隐藏层，需持有【怦然信标】才可进入；
-            // 没有信标 → 第Ⅴ层就是终点，不允许生成第 6/7 层
-            boolean beacon0 = rogue6FinalRelics(cur).contains("rogue_6_relic_final_3");
-            int hardCap = beacon0 ? 6 : 5;
-            if (maxFloor > hardCap) {
-                maxFloor = hardCap;
-            }
+        // 官方最大层数与当前结局链目标上限取最小（支持全 6 代隐藏层及 rogue_6 第 7 层）
+        String zTheme = cur.getJSONObject("game").getString("theme");
+        int maxFloor = com.hypergryph.arknights.core.function.RogueMapGen.officialZoneCount(zTheme);
+        int endingCap = targetMaxFloorForTheme(cur, zTheme);
+        if (endingCap > 0 && (maxFloor <= 0 || endingCap < maxFloor)) {
+            maxFloor = endingCap;
         }
         if (maxFloor > 0 && level > maxFloor) {
             ArknightsApplication.LOGGER.info("[rlv2] 已到最后一层（{} 层），level={} 不再生成新层", maxFloor, level);
@@ -1019,7 +1026,14 @@ public class rlv2 {
                         .generateZone(seed, theme, level, unlocked);
             }
             zones.put(key, genZone);
+            if (genZone != null) {
+                JSONArray vars = genZone.getJSONArray("variation");
+                if (vars != null && !vars.isEmpty()) {
+                    recInc(cur, "cntPassFloorVariation", 1);
+                }
+            }
         }
+        recIncMap(cur, "cntZoneEntered", "zone_" + level, 1);
         JSONObject player = cur.getJSONObject("player");
         if (level <= 1) {
             player.put("cleared", new JSONArray());   // 新局重置「已消费节点」表，避免沿用上一局
@@ -1098,9 +1112,10 @@ public class rlv2 {
         }
         // 网格主题（rogue_6）：RL06 插件要求 cursor.position 非空，否则地图不渲染
         String themeNow = cur.getJSONObject("game") == null ? null : cur.getJSONObject("game").getString("theme");
-        // 新区域生成后立刻同步网格节点（否则 rogue_6 地图不渲染）
+        // 新区域生成后立刻同步网格节点与战斗/Boss 关卡
         if (themeNow != null) {
             seedGridZoneModule(cur, themeNow);
+            ensureBattleStages(cur, themeNow);
         }
     }
 
@@ -1144,7 +1159,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -1199,6 +1214,22 @@ public class rlv2 {
 
             cur.getJSONObject("troop").put("expeditionDetails", new JSONObject(true));
             cur.getJSONObject("inventory").put("exploreTool", new JSONObject(true));
+
+            // 跨局银行余额初始化：从 outer.<theme>.bank.current 读取并同步到局内状态
+            JSONObject themeOuterInit = Rlv2Helper.outerTheme(userData, theme);
+            int initBankGold = 0;
+            if (themeOuterInit != null && themeOuterInit.getJSONObject("bank") != null) {
+                initBankGold = Math.max(0, themeOuterInit.getJSONObject("bank").getIntValue("current"));
+            }
+            JSONObject playerStatusInit = player.getJSONObject("status");
+            if (playerStatusInit == null) {
+                playerStatusInit = new JSONObject(true);
+                player.put("status", playerStatusInit);
+            }
+            playerStatusInit.put("bankPut", initBankGold);
+            JSONObject curStatusInit = new JSONObject(true);
+            curStatusInit.put("bankPut", initBankGold);
+            cur.put("status", curStatusInit);
 
             JSONArray pending = new JSONArray();
 
@@ -1505,14 +1536,18 @@ public class rlv2 {
         java.util.Collections.sort(normalPool);
         java.util.Collections.sort(elitePool);
         java.util.List<String> eventPool = new java.util.ArrayList<>();
-        eventPool.add("INCIDENT"); eventPool.add("INCIDENT"); eventPool.add("INCIDENT");
-        eventPool.add("REST");
-        eventPool.add("WISH");
-        eventPool.add("SACRIFICE");
-        eventPool.add("BATTLE_SHOP");
-        if (level > 1) {
-            eventPool.add("EXPEDITION");
-            eventPool.add("PORTAL");
+        String[] candidates = level > 1
+                ? new String[]{"INCIDENT", "INCIDENT", "INCIDENT", "REST", "SHOP", "TREASURE", "ENTERTAINMENT",
+                "WISH", "SACRIFICE", "BATTLE_SHOP", "EXPEDITION", "PORTAL"}
+                : new String[]{"INCIDENT", "INCIDENT", "INCIDENT", "REST", "SHOP", "TREASURE", "ENTERTAINMENT",
+                "WISH", "SACRIFICE", "BATTLE_SHOP"};
+        for (String cand : candidates) {
+            if (com.hypergryph.arknights.core.function.RogueMapGen.isAllowedNodeType(themeStr, cand)) {
+                eventPool.add(cand);
+            }
+        }
+        if (eventPool.isEmpty()) {
+            eventPool.add("INCIDENT");
         }
 
         for (String nk : nodes.keySet()) {
@@ -1566,7 +1601,7 @@ public class rlv2 {
             case "rogue_2":
                 return 512;       // 水月：深蓝之树抉择（官服 z2 抓包实证）
             case "rogue_3":
-                return 131072;    // 萨米：炼金（官服 z2 抓包实证）
+                return 32768;     // 萨米：STORY（合法节点白名单）
             case "rogue_4":
                 return 4;         // 沙洲遗楼：首领（官服 z3 抓包实证）
             case "rogue_5":
@@ -1611,7 +1646,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -1662,7 +1697,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -1966,10 +2001,15 @@ public class rlv2 {
                                             .getJSONObject("content");
                                 }
                             }
-                            gNode.put("content", prevContent == null ? new JSONObject(true) : prevContent);
-                            // 官服：有内容的已走访格 state=1（商店），没内容的已走访格 state=2
-                            boolean hasContent = prevContent != null && !prevContent.isEmpty();
-                            gNode.put("state", hasContent && newState == 2 ? 1 : Math.max(oldState, newState));
+                            if (isEmptyNode) {
+                                gNode.put("content", new JSONObject(true));
+                                gNode.put("state", 2);
+                            } else {
+                                gNode.put("content", prevContent == null ? new JSONObject(true) : prevContent);
+                                // 官服：有内容的已走访格 state=1（商店），没内容的已走访格 state=2
+                                boolean hasContent = prevContent != null && !prevContent.isEmpty();
+                                gNode.put("state", hasContent && newState == 2 ? 1 : Math.max(oldState, newState));
+                            }
                             gNode.put("show", true);
                             gNode.put("island", false);
                             gNodes.put(nk, gNode);
@@ -1977,16 +2017,16 @@ public class rlv2 {
                                 // 官服语义（抓包 035 实证）：
                                 //   visibility=0 → 完全揭示（险路尽头/作战/空洞都显示本体图标）
                                 //   visibility=1 → 未知的诡秘   visibility=2 → 未知的凶戾
-                                // 所以：空洞/出口恒 0；已定型(非256)且玩家在附近 → 0；未定型 256 保持 1/2
+                                // 白块防线：EMPTY 恒 visibility=0；UNKNOWN=256 恒保持 visibility=1|2
                                 int typeNow = n.getIntValue("type");
                                 int curVis = n.getIntValue("visibility");
                                 int vis;
                                 if (isEmptyNode || typeNow == 8388608 || typeNow == 16777216) {
                                     vis = 0;                       // 空洞/出口：本体
+                                } else if (typeNow == 256) {
+                                    vis = (curVis == 1 || curVis == 2) ? curVis : 2;   // 未定型占位：必须 1 或 2
                                 } else if (isVisitedNow) {
                                     vis = curVis;                  // 踩上去不改 visibility（改了图标会「消失」）
-                                } else if (typeNow == 256) {
-                                    vis = (curVis == 0) ? 2 : curVis;   // 未定型：保持诡秘/凶戾
                                 } else {
                                     vis = curVis;                  // 已定型但没走过：保持原值（别每步刷）
                                 }
@@ -2034,7 +2074,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2085,6 +2125,7 @@ public class rlv2 {
                 return bad("构想不足（需要 " + costCount + " 个 " + costItem + "）", 1);
             }
             info.put("currUpgradeIndex", currIdx + 1);
+            recInc(cur, "cntTempUpgrade", 1);
             // 官服实测（012_07）：升 1 级后 module.fragment.limitWeight 16 → 17（负荷临界点提升）
             JSONObject fragModule = module0 == null ? null : module0.getJSONObject("fragment");
             if (fragModule != null) {
@@ -2177,7 +2218,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2266,7 +2307,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2486,7 +2527,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2685,7 +2726,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2725,7 +2766,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2774,7 +2815,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2852,7 +2893,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -2997,7 +3038,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3051,10 +3092,34 @@ public class rlv2 {
                     chars.put(String.valueOf(instId), newChar);
                 }
                 outChars.add(newChar);
+                // 补齐招募/进阶/职业/星级/希望消耗/免费招募/秉烛招募统计埋点
+                recInc(cur, "cntRecruitChar", 1);
+                if (upgrade) {
+                    recInc(cur, "cntUpgradeChar", 1);
+                }
+                int popCost = newChar.getIntValue("population");
+                if (popCost > 0) {
+                    recInc(cur, "cntUsePopulation", popCost);
+                } else {
+                    recInc(cur, "cntRecruitFree", 1);
+                }
+                String recruitedCid = newChar.getString("charId");
+                String recruitedProf = professionOf(recruitedCid);
+                if (recruitedProf != null) {
+                    recIncMap(cur, "cntRecruitProfession", recruitedProf, 1);
+                }
+                int rarityIdx = charRarityIndex(recruitedCid);
+                if (rarityIdx >= 0) {
+                    recIncMap(cur, "cntRecruitRarity", String.valueOf(rarityIdx), 1);
+                }
                 JSONObject recruit = cur.getJSONObject("inventory").getJSONObject("recruit");
                 if (recruit != null && ticketIndex != null) {
                     JSONObject ticket = recruit.getJSONObject(ticketIndex);
                     if (ticket != null) {
+                        String tId = ticket.getString("id");
+                        if (tId != null && tId.contains("candle")) {
+                            recInc(cur, "cntCandleChar", 1);
+                        }
                         ticket.put("state", 2);
                         ticket.put("list", new JSONArray());
                         ticket.put("result", newChar);
@@ -3063,6 +3128,7 @@ public class rlv2 {
                 removeRecruitPending(cur);
             }
             userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
             JSONObject result = delta(cur);
             result.put("chars", outChars);
             return result;
@@ -3093,7 +3159,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3163,6 +3229,10 @@ public class rlv2 {
                 if (profName != null) {
                     prof.put(profName, prof.getIntValue(profName) + 1);
                 }
+                int assistRarity = charRarityIndex(charId);
+                if (assistRarity >= 0) {
+                    recIncMap(cur, "cntRecruitRarity", String.valueOf(assistRarity), 1);
+                }
             }
             userDao.setUserData(uid, userData);
             com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
@@ -3194,7 +3264,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3253,7 +3323,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3304,7 +3374,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3480,7 +3550,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3640,7 +3710,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -3690,13 +3760,57 @@ public class rlv2 {
                     }
                 }
                 player.getJSONObject("cursor").put("position", to);
+                // 埋点：乘废品载具移动（MoveByScrap）与同列纵向开拓（OpenRoad）
+                JSONObject scrapModMove = cur.getJSONObject("module") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("scrap");
+                JSONObject activeVeh = scrapModMove == null ? null : scrapModMove.getJSONObject("activeVehicle");
+                if (activeVeh != null && !activeVeh.getBooleanValue("isWalk")
+                        && activeVeh.getString("instId") != null && !activeVeh.getString("instId").isEmpty()) {
+                    recInc(cur, "cntMoveByScrap", 1);
+                }
+                if (prevPos != null && prevPos.getIntValue("x") == to.getIntValue("x")
+                        && prevPos.getIntValue("y") != to.getIntValue("y")) {
+                    recInc(cur, "cntOpenRoad", 1);
+                }
                 if ("rogue_6".equals(themeOf(cur))) {
                     seedGridZoneModule(cur, themeOf(cur));
                 }
-                // 埋点：按节点类型计数（PassNodeType / PassNodeSkyType）
+                // 埋点：按节点类型计数（PassNodeType / PassNodeSkyType / 非空节点 / 特殊区进场记录）
                 String nodeTypeName = nodeTypeNameAt(cur, to);
                 if (nodeTypeName != null) {
                     recIncNodeType(cur, nodeTypeName);
+                    if (!"EMPTY".equals(nodeTypeName)) {
+                        recInc(cur, "cntNodeNonEmpty", 1);
+                    }
+                    if ("SPECIAL_ZONE".equals(nodeTypeName)) {
+                        recInc(cur, "cntSpecialZoneEnter", 1);
+                        JSONObject recSp = cur.getJSONObject("record");
+                        if (recSp == null) {
+                            recSp = new JSONObject(true);
+                            cur.put("record", recSp);
+                        }
+                        if (prevPos != null) {
+                            recSp.put("spPrevZone", player.getJSONObject("cursor").getIntValue("zone"));
+                            recSp.put("spPrevPos", JSONObject.parseObject(prevPos.toJSONString()));
+                        }
+                    }
+                }
+                {
+                    JSONObject movedNode = nodeAtPos(cur, to);
+                    if (movedNode != null) {
+                        String skyType = movedNode.getString("_skyType");
+                        if (skyType == null) {
+                            skyType = movedNode.getString("skyType");
+                        }
+                        if (skyType != null && !skyType.isEmpty() && !skyType.equals(nodeTypeName)) {
+                            recIncNodeType(cur, skyType);
+                        }
+                        if (movedNode.getLongValue("fts") == 0
+                                && (movedNode.getBooleanValue("_isSp") || movedNode.getBooleanValue("isSp")
+                                || "SPECIAL_ZONE".equals(nodeTypeName) || "rogue_5".equals(themeOf(cur)))) {
+                            recInc(cur, "cntSpZoneNodeUnlock", 1);
+                        }
+                    }
                 }
                 JSONArray trace = player.getJSONArray("trace");
                 if (trace == null) {
@@ -3808,8 +3922,18 @@ public class rlv2 {
             }
             node.put("type", elite ? 2 : 1);
         } else {
-            String[] pool = {"INCIDENT", "INCIDENT", "REST", "WISH", "SACRIFICE", "BATTLE_SHOP"};
-            String name = pool[rnd.nextInt(pool.length)];
+            String[] rawPool = {"INCIDENT", "INCIDENT", "REST", "SHOP", "TREASURE", "ENTERTAINMENT",
+                    "WISH", "SACRIFICE", "BATTLE_SHOP"};
+            java.util.List<String> validPool = new java.util.ArrayList<>();
+            for (String cand : rawPool) {
+                if (com.hypergryph.arknights.core.function.RogueMapGen.isAllowedNodeType(theme, cand)) {
+                    validPool.add(cand);
+                }
+            }
+            if (validPool.isEmpty()) {
+                validPool.add("INCIDENT");
+            }
+            String name = validPool.get(rnd.nextInt(validPool.size()));
             int bit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(theme, name);
             node.put("type", bit == 0 ? 32 : bit);
             node.remove("stage");
@@ -3883,8 +4007,41 @@ public class rlv2 {
         if (c.contains("_end4")) {
             changed |= !flags.getBooleanValue("prayer");
             flags.put("prayer", true);
+            changed |= !flags.getBooleanValue("ro5_end5");
+            flags.put("ro5_end5", true);
+        }
+        if (c.contains("ro2_bossb")) {
+            changed |= !flags.getBooleanValue("ro2_end3");
+            flags.put("ro2_end3", true);
+        }
+        if (c.contains("ro2_bossc")) {
+            changed |= !flags.getBooleanValue("ro2_end4");
+            flags.put("ro2_end4", true);
+        }
+        if ("choice_ro3_story1_2".equals(c) || c.contains("ro4_end1_") || c.contains("ro5_end1_")) {
+            JSONObject rec = cur.getJSONObject("record");
+            if (rec == null) {
+                rec = new JSONObject(true);
+                cur.put("record", rec);
+            }
+            JSONArray feats = rec.getJSONArray("endingFeatures");
+            if (feats == null) {
+                feats = new JSONArray();
+                rec.put("endingFeatures", feats);
+            }
+            String th = themeOf(cur);
+            String feat = th + "_feature_ending_2";
+            if (!feats.contains(feat)) {
+                feats.add(feat);
+                changed = true;
+            }
         }
         if (changed) {
+            JSONObject player = cur.getJSONObject("player");
+            if (player != null) {
+                player.put("chgEnding", true);
+            }
+            refreshBossStagesForEndingChange(cur, themeOf(cur));
             ArknightsApplication.LOGGER.info("[rlv2] 结局分支标记更新: {}", flags.toJSONString());
         }
     }
@@ -4008,8 +4165,18 @@ public class rlv2 {
             }
             node.put("type", elite ? 2 : 1);
         } else {
-            String[] pool = {"INCIDENT", "INCIDENT", "REST", "WISH", "SACRIFICE", "BATTLE_SHOP"};
-            String name = pool[rnd.nextInt(pool.length)];
+            String[] rawPool = {"INCIDENT", "INCIDENT", "REST", "SHOP", "TREASURE", "ENTERTAINMENT",
+                    "WISH", "SACRIFICE", "BATTLE_SHOP"};
+            java.util.List<String> validPool = new java.util.ArrayList<>();
+            for (String cand : rawPool) {
+                if (com.hypergryph.arknights.core.function.RogueMapGen.isAllowedNodeType(theme, cand)) {
+                    validPool.add(cand);
+                }
+            }
+            if (validPool.isEmpty()) {
+                validPool.add("INCIDENT");
+            }
+            String name = validPool.get(rnd.nextInt(validPool.size()));
             int bit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(theme, name);
             node.put("type", bit == 0 ? 32 : bit);
             node.remove("stage");
@@ -4464,51 +4631,88 @@ public class rlv2 {
         if (stages == null || zones == null) {
             return;
         }
-        String prefix = themePrefix(theme); // ro6
-        int level = currentLevel(cur);
-        String normalPrefix = prefix + "_n_" + level + "_";
-        String elitePrefix = prefix + "_e_" + level + "_";
-        java.util.List<String> normalPool = new java.util.ArrayList<>();
-        java.util.List<String> elitePool = new java.util.ArrayList<>();
-        for (String id : stages.keySet()) {
-            if (id.startsWith(normalPrefix)) {
-                normalPool.add(id);
-            } else if (id.startsWith(elitePrefix)) {
-                elitePool.add(id);
-            }
-        }
-        if (normalPool.isEmpty() && elitePool.isEmpty()) {
-            return;
-        }
-        java.util.Collections.sort(normalPool);
-        java.util.Collections.sort(elitePool);
+        String prefix = themePrefix(theme);
         for (String zk : zones.keySet()) {
-            JSONObject nodes = zones.getJSONObject(zk).getJSONObject("nodes");
+            JSONObject zoneObj = zones.getJSONObject(zk);
+            JSONObject nodes = zoneObj == null ? null : zoneObj.getJSONObject("nodes");
             if (nodes == null) {
                 continue;
             }
+            int zLevel = currentLevel(cur);
+            String zoneIdStr = zoneObj.getString("id");
+            if (zoneIdStr != null && !zoneIdStr.isEmpty()) {
+                java.util.regex.Matcher mStd = java.util.regex.Pattern.compile("^zone_(\\d+)$").matcher(zoneIdStr);
+                java.util.regex.Matcher mPortal = java.util.regex.Pattern.compile("^zone_portal_[^_]+_(\\d+)_").matcher(zoneIdStr);
+                if (mStd.find()) {
+                    zLevel = intOrDefault(mStd.group(1), zLevel);
+                } else if (mPortal.find()) {
+                    zLevel = intOrDefault(mPortal.group(1), zLevel);
+                }
+            }
+            String normalPrefix = prefix + "_n_" + zLevel + "_";
+            String elitePrefix = prefix + "_e_" + zLevel + "_";
+            java.util.List<String> normalPool = new java.util.ArrayList<>();
+            java.util.List<String> elitePool = new java.util.ArrayList<>();
+            for (String id : stages.keySet()) {
+                if (id.startsWith(normalPrefix)) {
+                    normalPool.add(id);
+                } else if (id.startsWith(elitePrefix)) {
+                    elitePool.add(id);
+                }
+            }
+            if (normalPool.isEmpty() && elitePool.isEmpty()) {
+                // 隐藏层可能没有专属 _n_/_e_，回退到第 5 层普通/精英池
+                String fbN = prefix + "_n_5_";
+                String fbE = prefix + "_e_5_";
+                for (String id : stages.keySet()) {
+                    if (id.startsWith(fbN)) {
+                        normalPool.add(id);
+                    } else if (id.startsWith(fbE)) {
+                        elitePool.add(id);
+                    }
+                }
+            }
+            java.util.Collections.sort(normalPool);
+            java.util.Collections.sort(elitePool);
             for (String nk : nodes.keySet()) {
                 JSONObject n = nodes.getJSONObject(nk);
                 if (n == null) {
                     continue;
                 }
+                int type = n.getIntValue("type");
+                boolean isBoss = type == 4;
+                boolean isSavage = type == 134217728;
+                boolean isElite = type == 2;
+                boolean isNormal = type == 1;
+                if (!isNormal && !isElite && !isBoss && !isSavage) {
+                    continue;
+                }
                 String st = n.getString("stage");
                 if (st != null && !st.isEmpty()) {
+                    // 若是 BOSS/险路恶敌节点但被错塞了非 Boss 关，强制修正为官方 Boss 关
+                    if ((isBoss || isSavage) && !st.contains("_b_") && !st.contains("_s_")) {
+                        String bossStage = pickBossStageForFloor(cur, theme, zLevel, stages, nk, isSavage);
+                        if (bossStage != null) {
+                            n.put("stage", bossStage);
+                        }
+                    }
                     continue;
                 }
-                int type = n.getIntValue("type");
-                boolean elite = type == 2;
-                // 只给**已定型**的战斗格补 stage；256 是未定型占位，由 resolveFrontierNodes 决定是否变战斗
-                boolean battle = type == 1 || type == 2 || type == 4;
-                if (!battle) {
-                    continue;
+                if (isBoss || isSavage) {
+                    String bossStage = pickBossStageForFloor(cur, theme, zLevel, stages, nk, isSavage);
+                    if (bossStage != null) {
+                        n.put("stage", bossStage);
+                        continue;
+                    }
                 }
-                java.util.List<String> pool = elite && !elitePool.isEmpty() ? elitePool : normalPool;
+                java.util.List<String> pool = isElite && !elitePool.isEmpty() ? elitePool : normalPool;
                 if (pool.isEmpty()) {
                     pool = elitePool;
                 }
-                int h = Math.abs(nk.hashCode());
-                n.put("stage", pool.get(h % pool.size()));
+                if (!pool.isEmpty()) {
+                    int h = Math.abs(nk.hashCode());
+                    n.put("stage", pool.get(h % pool.size()));
+                }
             }
         }
     }
@@ -4600,6 +4804,17 @@ public class rlv2 {
     /** 按节点类型挑一个场景；用节点 index 做确定性偏移，保证同一节点每次都是同一个事件 */
     private static String pickSceneForNode(JSONObject cur, String theme, String typeName,
             String nodeIndex, JSONObject scenes) {
+        // 结局事件链加权引导：STORY_HIDDEN 必优先刷下一环结局事件，INCIDENT/STORY 按确定性 30% 权重刷出
+        if ("STORY_HIDDEN".equalsIgnoreCase(typeName) || "STORY".equalsIgnoreCase(typeName)
+                || "INCIDENT".equalsIgnoreCase(typeName)) {
+            String nextChainScene = nextEndingChainScene(cur, theme, scenes);
+            if (nextChainScene != null) {
+                int h0 = nodeIndex == null ? 0 : Math.abs((nodeIndex + ":endchain").hashCode());
+                if ("STORY_HIDDEN".equalsIgnoreCase(typeName) || (h0 % 10) < 3) {
+                    return nextChainScene;
+                }
+            }
+        }
         String themeNum = theme.substring(theme.length() - 1);
         String[] groups;
         if ("MISSION".equalsIgnoreCase(typeName)) {
@@ -4892,7 +5107,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -4917,6 +5132,21 @@ public class rlv2 {
                 } catch (Exception e) {
                     ArknightsApplication.LOGGER.warn("[rlv2] battleLog 解析失败: {}", e.toString());
                 }
+            }
+            JSONObject decryptedBattleData = null;
+            String rawBattleData = body == null ? null : body.getString("data");
+            if (rawBattleData != null && !rawBattleData.isEmpty()) {
+                try {
+                    long loginTime = userData.getJSONObject("status") == null ? 0
+                            : userData.getJSONObject("status").getLongValue("lastOnlineTs");
+                    decryptedBattleData = com.hypergryph.arknights.core.decrypt.Utils
+                            .BattleData_decrypt(rawBattleData, String.valueOf(loginTime));
+                } catch (Exception e) {
+                    ArknightsApplication.LOGGER.warn("[rlv2] 战报 data 解密失败: {}", e.toString());
+                }
+            }
+            if (decryptedBattleData != null) {
+                recordBattleDetailStats(cur, decryptedBattleData);
             }
 
             JSONObject player = cur.getJSONObject("player");
@@ -4985,15 +5215,32 @@ public class rlv2 {
                 // 官服：打输这一下就把本局简报写进 record.brief（over=true, success=0）
                 record.put("brief", buildBrief(cur, 0));
             }
-            // 官服实测 bp 在局内就涨（结算时 from==to），这里按战斗累积（系数待更多采样校准）
+            // 官服实测 bp 在局内就涨（结算时 from==to），这里按战斗累积
             if (win) {
                 accumulateBp(userData, cur, 5);
-                // 通关判定：本场是「险路恶敌（BOSS）」节点且获胜 → 记为通关
+                // 按当前节点类型统计普通 / 精英 / BOSS 战斗次数
                 String t = cur.getJSONObject("game").getString("theme");
+                int curNodeBit = cursorNodeType(cur);
                 int bossBit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(t, "BATTLE_BOSS");
-                if (bossBit != 0 && cursorNodeType(cur) == bossBit) {
+                int eliteBit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(t, "BATTLE_ELITE");
+                if (bossBit != 0 && curNodeBit == bossBit) {
+                    recInc(cur, "cntBattleBoss", 1);
                     record.put("clearedBoss", true);
                     ArknightsApplication.LOGGER.info("[rlv2] 击败 BOSS，标记本局通关");
+                } else if (curNodeBit == 134217728) {
+                    recInc(cur, "cntBattleBoss", 1);
+                    record.put("clearedBoss", true);
+                    if ("rogue_6".equals(t)) {
+                        recInc(cur, "cntKillWeather", 1);
+                    }
+                    ArknightsApplication.LOGGER.info("[rlv2] 击败险路恶敌，标记本局通关");
+                } else if (eliteBit != 0 && curNodeBit == eliteBit) {
+                    recInc(cur, "cntBattleElite", 1);
+                } else {
+                    recInc(cur, "cntBattleNormal", 1);
+                }
+                if (hasThemeSpecCharInTroop(cur, t)) {
+                    recInc(cur, "cntSpecCharWin", 1);
                 }
             }
 
@@ -5092,15 +5339,8 @@ public class rlv2 {
                     ArknightsApplication.LOGGER.info("[rlv2] ignoreShopBossKill=true → 商店直接全免费");
                     makeShopFree(player);
                 } else {
-                    String rawData = body == null ? null : body.getString("data");
-                    if (rawData != null && !rawData.isEmpty()) {
-                        long loginTime = userData.getJSONObject("status") == null ? 0
-                                : userData.getJSONObject("status").getLongValue("lastOnlineTs");
-                        JSONObject decrypted = com.hypergryph.arknights.core.decrypt.Utils
-                                .BattleData_decrypt(rawData, String.valueOf(loginTime));
-                        if (decrypted != null && shopBossDefeated(decrypted, theme)) {
-                            makeShopFree(player);
-                        }
+                    if (decryptedBattleData != null && shopBossDefeated(decryptedBattleData, theme)) {
+                        makeShopFree(player);
                     }
                 }
             }
@@ -5120,6 +5360,7 @@ public class rlv2 {
             player.put("state", "PENDING");
             player.put("pending", pendingArr);
             userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
             return delta(cur);
         }
     }
@@ -5191,7 +5432,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -5226,6 +5467,7 @@ public class rlv2 {
                         if (goldId != null && goldId.equals(itemId)) {
                             JSONObject prop = player.getJSONObject("property");
                             prop.put("gold", prop.getIntValue("gold") + count);
+                            recInc(cur, "cntGainGold", count);
                             continue;
                         }
                         applyShopItem(userData, cur, itemId, count);
@@ -5249,6 +5491,7 @@ public class rlv2 {
                 }
             }
             userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
             return delta(cur);
         }
     }
@@ -5264,7 +5507,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -5358,7 +5601,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -5375,32 +5618,10 @@ public class rlv2 {
                 boolean atExitE = hereE != null && hereE.getIntValue("type") == exitBitOf(thE);
                 if (atExitE && choice != null && !isLeaveChoice(cur, choice)) {
                     int levelE = currentLevel(cur);
-                    int maxFloorE = com.hypergryph.arknights.core.function.RogueMapGen.officialZoneCount(thE);
-                    JSONObject eflagsE = endingFlags(cur);
-                    boolean prayerE = eflagsE.getBooleanValue("prayer");
-                    java.util.Set<String> finalsE = rogue6FinalRelics(cur);
-                    boolean beaconE = finalsE.contains("rogue_6_relic_final_3");
-                    boolean sandboxE = finalsE.contains("rogue_6_relic_final_1")
-                            && finalsE.contains("rogue_6_relic_final_2");
-                    String planned = null;
-                    if ("rogue_6".equals(thE)) {
-                        if (levelE >= 6 && beaconE) {
-                            planned = prayerE ? "ro6_ending_4" : "ro6_ending_3";
-                        } else if (levelE >= 5) {
-                            if (beaconE) {
-                                planned = null;   // 持信标：第Ⅴ层通关 → 进第Ⅵ层源流交汇处
-                            } else if (finalsE.contains("rogue_6_relic_final_7")
-                                    || finalsE.contains("rogue_6_relic_final_8")) {
-                                planned = "ro6_ending_4";
-                            } else if (sandboxE) {
-                                planned = "ro6_ending_2";
-                            } else {
-                                planned = "ro6_ending_1";
-                            }
-                        }
-                    } else if (maxFloorE > 0 && levelE >= maxFloorE) {
-                        planned = defaultEnding(thE);
-                    }
+                    int targetMaxE = targetMaxFloorForTheme(cur, thE);
+                    String planned = levelE >= targetMaxE
+                            ? resolveEndingAllThemes(cur, thE, levelE, defaultEnding(thE))
+                            : null;
                     playerE.put("pending", new JSONArray());
                     playerE.put("state", "WAIT_MOVE");
                     if (planned != null) {
@@ -5545,45 +5766,15 @@ public class rlv2 {
                 boolean atExit = hereType == exitBitOf(th) || (choice.contains("_final") && !choice.contains("leave"));
                 if (atExit) {
                     int level = currentLevel(cur);
-                    int maxFloor = com.hypergryph.arknights.core.function.RogueMapGen.officialZoneCount(th);
-                    // 结局规则（维基 + B服 2026-11-05 14:00 结算包实证）：
-                    //   结局1 强制重启：无前置，打完第 5 层最终 BOSS 即达成
-                    //   结局2 维度重构：持沙盘α/β → 第5层「命运所指」选「修正结果」
-                    //   结局3 纠缠调和：持怦然信标 → 打完第5层 BOSS 继续到第6层 → 「险路恶敌」
-                    //   结局4 旧日重燃：持怦然信标 + 谒日之祈/祭日之契 → 第6层「险路恶敌」
-                    JSONObject eflags = endingFlags(cur);
-                    java.util.Set<String> finals = rogue6FinalRelics(cur);
-                    boolean hasBeacon = finals.contains("rogue_6_relic_final_3");
-                    boolean hasSandbox = finals.contains("rogue_6_relic_final_1")
-                            && finals.contains("rogue_6_relic_final_2");
-                    boolean hasPrayer = eflags.getBooleanValue("prayer");
-                    String plannedEnding = null;
-                    if ("rogue_6".equals(th)) {
-                        if (level >= 6 && hasBeacon) {
-                            plannedEnding = hasPrayer ? "ro6_ending_4" : "ro6_ending_3";
-                        } else if (level >= 5) {
-                            if (hasBeacon) {
-                                plannedEnding = null;   // 信标路线 → 第Ⅵ层
-                            } else if (finals.contains("rogue_6_relic_final_7")
-                                    || finals.contains("rogue_6_relic_final_8")) {
-                                plannedEnding = "ro6_ending_4";
-                            } else if (hasSandbox) {
-                                plannedEnding = "ro6_ending_2";
-                            } else {
-                                plannedEnding = "ro6_ending_1";
-                            }
-                        }
-                    } else if (maxFloor > 0 && level >= maxFloor) {
-                        plannedEnding = defaultEnding(th);
-                    }
+                    int targetMax = targetMaxFloorForTheme(cur, th);
+                    String plannedEnding = level >= targetMax
+                            ? resolveEndingAllThemes(cur, th, level, defaultEnding(th))
+                            : null;
                     if (plannedEnding != null) {
-                        // 已在最后一层 → 不再生成新层，推 GAME_SETTLE（官服 2026-11-05 14:00 抓包实证）
-                        // pending = {index:"e_88", type:"GAME_SETTLE", content:{success:1, result:{brief, record}}}
-                        // 且 player.toEnding = "ro6_ending_N"
                         String ending = plannedEnding;
                         player.put("toEnding", ending);
-                        ArknightsApplication.LOGGER.info("[rlv2] 结局判定：level={} 沙盘={} 信标={} 祈愿={} → {}",
-                                level, hasSandbox, hasBeacon, hasPrayer, ending);
+                        ArknightsApplication.LOGGER.info("[rlv2] 结局判定：theme={} level={} targetMax={} → {}",
+                                th, level, targetMax, ending);
                         JSONObject content = buildGiveUpSettleContent(cur, userData);
                         content.put("success", 1);
                         JSONObject result = content.getJSONObject("result");
@@ -5722,9 +5913,18 @@ public class rlv2 {
                     } else if (id != null && id.endsWith("_hp")) {
                         JSONObject hp = prop.getJSONObject("hp");
                         hp.put("current", Math.max(0, hp.getIntValue("current") - n));
+                        recInc(cur, "cntUseHp", n);
                     } else if (id != null && id.endsWith("_population")) {
                         JSONObject pop = prop.getJSONObject("population");
                         pop.put("max", Math.max(0, pop.getIntValue("max") - n));
+                    } else if (id != null && (id.endsWith("_key") || id.contains("_key_") || "KEY_POINT".equals(id))) {
+                        recInc(cur, "cntUseKey", n);
+                        recInc(cur, "cntUseItem", n);
+                    } else if (id != null && (id.endsWith("_dice") || "DICE_POINT".equals(id))) {
+                        recInc(cur, "cntUseDice", n);
+                        recInc(cur, "cntUseItem", n);
+                    } else if (id != null && !id.isEmpty()) {
+                        recInc(cur, "cntUseItem", n);
                     }
                 }
             }
@@ -5824,14 +6024,69 @@ public class rlv2 {
             itemId = "@relic";
         }
 
-        // 消耗（描述里 消耗<@ro.lose>N</>）
+        // 消耗（描述里 消耗<@ro.lose>N</>）：按关键词区分 生命/希望/护盾/源石锭
         if (desc != null) {
+            if (def != null && "LEAVE".equalsIgnoreCase(def.getString("type"))) {
+                return items;
+            }
             java.util.regex.Matcher lose = java.util.regex.Pattern
                     .compile("<@[^>]*lose>(\\d+)</>").matcher(desc);
             if (lose.find()) {
                 int cost = Integer.parseInt(lose.group(1));
-                JSONObject prop = cur.getJSONObject("player").getJSONObject("property");
-                prop.put("gold", Math.max(0, prop.getIntValue("gold") - cost));
+                JSONObject prop0 = cur.getJSONObject("player").getJSONObject("property");
+                if (desc.contains("生命")) {
+                    JSONObject hp = prop0.getJSONObject("hp");
+                    hp.put("current", Math.max(1, hp.getIntValue("current") - cost));
+                    recInc(cur, "cntUseHp", cost);
+                } else if (desc.contains("希望")) {
+                    JSONObject pop = prop0.getJSONObject("population");
+                    pop.put("max", Math.max(0, pop.getIntValue("max") - cost));
+                } else if (desc.contains("护盾")) {
+                    prop0.put("shield", Math.max(0, prop0.getIntValue("shield") - cost));
+                } else {
+                    prop0.put("gold", Math.max(0, prop0.getIntValue("gold") - cost));
+                    recInc(cur, "cntUseGold", cost);
+                }
+            }
+            // 启发式增益兜底：当 itemId 为空时按描述文本识别常见资源标签
+            if ((itemId == null || itemId.isEmpty()) && count > 0) {
+                JSONObject prop0 = cur.getJSONObject("player").getJSONObject("property");
+                if (desc.contains("护盾")) {
+                    prop0.put("shield", prop0.getIntValue("shield") + count);
+                    return items;
+                } else if (desc.contains("希望")) {
+                    JSONObject pop = prop0.getJSONObject("population");
+                    pop.put("max", pop.getIntValue("max") + count);
+                    recInc(cur, "cntGainPopulation", count);
+                    return items;
+                } else if (desc.contains("目标生命")) {
+                    JSONObject hp = prop0.getJSONObject("hp");
+                    hp.put("current", hp.getIntValue("current") + count);
+                    return items;
+                } else if (desc.contains("源石锭")) {
+                    prop0.put("gold", prop0.getIntValue("gold") + count);
+                    recInc(cur, "cntGainGold", count);
+                    return items;
+                } else if (desc.contains("坍缩")) {
+                    JSONObject mod = cur.getJSONObject("module");
+                    JSONObject chaos = mod == null ? null : mod.getJSONObject("chaos");
+                    if (chaos != null) {
+                        if (desc.contains("减少") || desc.contains("降低") || desc.contains("去除")) {
+                            chaos.put("value", Math.max(0, chaos.getIntValue("value") - count));
+                            recInc(cur, "cntLoseChaosBuff", 1);
+                        } else {
+                            chaos.put("value", chaos.getIntValue("value") + count);
+                        }
+                    }
+                    return items;
+                } else if (desc.contains("抗干扰")) {
+                    JSONObject mod = cur.getJSONObject("module");
+                    JSONObject vis = mod == null ? null : mod.getJSONObject("vision");
+                    if (vis != null) {
+                        vis.put("value", vis.getIntValue("value") + count);
+                    }
+                    return items;
+                }
             }
         }
 
@@ -5847,10 +6102,12 @@ public class rlv2 {
             it.put("count", Math.max(count, 1));
             items.add(it);
         } else if (itemId.endsWith("_gold")) {
-            prop.put("gold", prop.getIntValue("gold") + Math.max(count, 1));
+            int addG = Math.max(count, 1);
+            prop.put("gold", prop.getIntValue("gold") + addG);
+            recInc(cur, "cntGainGold", addG);
             JSONObject it = new JSONObject(true);
             it.put("id", itemId);
-            it.put("count", Math.max(count, 1));
+            it.put("count", addG);
             items.add(it);
         } else if ("@relic".equals(itemId) || itemId.contains("_relic")) {
             if ("@relic".equals(itemId)) {
@@ -5882,16 +6139,19 @@ public class rlv2 {
             it.put("count", Math.max(count, 1));
             items.add(it);
         } else {
+            int addCnt = Math.max(count, 1);
             JSONObject inv = cur.getJSONObject("inventory");
             JSONObject consumable = inv.getJSONObject("consumable");
             if (consumable == null) {
                 consumable = new JSONObject(true);
                 inv.put("consumable", consumable);
             }
-            consumable.put(itemId, consumable.getIntValue(itemId) + Math.max(count, 1));
+            consumable.put(itemId, consumable.getIntValue(itemId) + addCnt);
+            recInc(cur, "cntGainItem", addCnt);
+            recIncMap(cur, "cntGainById", itemId, addCnt);
             JSONObject it = new JSONObject(true);
             it.put("id", itemId);
-            it.put("count", Math.max(count, 1));
+            it.put("count", addCnt);
             items.add(it);
         }
         return items;
@@ -5964,7 +6224,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -5974,16 +6234,29 @@ public class rlv2 {
             JSONArray bought = body == null ? null : body.getJSONArray("buy");
             JSONArray recycled = body == null ? null : body.getJSONArray("recycle");
             if (recycled != null && !recycled.isEmpty()) {
-                // 卖出：官方数据未抓到样本，这里按「半价回收遗物」推断（每个 3 源石锭）
+                // 卖出：支持收藏品（inventory.relic）与废品零件（module.scrap.inventory）回收
                 JSONObject propR = cur.getJSONObject("player").getJSONObject("property");
                 JSONObject relicInv = cur.getJSONObject("inventory").getJSONObject("relic");
+                JSONObject scrapMod = cur.getJSONObject("module") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("scrap");
+                JSONObject scrapInv = scrapMod == null ? null : scrapMod.getJSONObject("inventory");
                 for (int i = 0; i < recycled.size(); i++) {
                     String key = recycled.getString(i);
                     if (relicInv != null && relicInv.containsKey(key)) {
                         relicInv.remove(key);
                         propR.put("gold", propR.getIntValue("gold") + 3);
+                        recInc(cur, "cntGainGold", 3);
                         recInc(cur, "cntShopSell", 1);
                         ArknightsApplication.LOGGER.info("[rlv2] 卖出收藏品 {} → +3 源石锭", key);
+                    } else if (scrapInv != null && scrapInv.containsKey(key)) {
+                        JSONObject scrapEntry = scrapInv.getJSONObject(key);
+                        int sellPrice = scrapEntry == null ? 1 : Math.max(1, scrapEntry.getIntValue("value"));
+                        scrapInv.remove(key);
+                        propR.put("gold", propR.getIntValue("gold") + sellPrice);
+                        recInc(cur, "cntGainGold", sellPrice);
+                        recInc(cur, "cntShopSell", 1);
+                        recInc(cur, "cntShopSellScrap", 1);
+                        ArknightsApplication.LOGGER.info("[rlv2] 卖出零件 {} → +{} 源石锭", key, sellPrice);
                     }
                 }
             }
@@ -6311,11 +6584,17 @@ public class rlv2 {
             }
             if (itemId.equals(gameConst.getString("goldItemId"))) {
                 prop.put("gold", Math.max(0, prop.getIntValue("gold") + n));
+                if (n > 0) {
+                    recInc(cur, "cntGainGold", n);
+                }
                 return;
             }
             if (itemId.equals(gameConst.getString("populationItemId"))) {
                 JSONObject pop = prop.getJSONObject("population");
                 pop.put("max", Math.max(0, pop.getIntValue("max") + n));
+                if (n > 0) {
+                    recInc(cur, "cntGainPopulation", n);
+                }
                 return;
             }
             if (itemId.equals(gameConst.getString("squadCapacityItemId"))) {
@@ -6332,15 +6611,54 @@ public class rlv2 {
             JSONObject hp = prop.getJSONObject("hp");
             hp.put("current", hp.getIntValue("current") + Math.max(count, 1));
         } else if (itemId.endsWith("_gold")) {
-            prop.put("gold", prop.getIntValue("gold") + Math.max(count, 1));
+            int addG = Math.max(count, 1);
+            prop.put("gold", prop.getIntValue("gold") + addG);
+            recInc(cur, "cntGainGold", addG);
         } else {
+            int addCnt = Math.max(count, 1);
+            recIncMap(cur, "cntGainById", itemId, addCnt);
+            JSONObject capsules = details == null ? null : details.getJSONObject("capsuleDict");
+            JSONObject exploreTools = details == null ? null : details.getJSONObject("exploreTools");
+            if ((capsules != null && capsules.containsKey(itemId)) || itemId.contains("_capsule")) {
+                recInc(cur, "cntGainCapsule", addCnt);
+                recInc(cur, "cntGainItem", addCnt);
+                JSONObject buffObj = cur.getJSONObject("buff");
+                if (buffObj == null) {
+                    buffObj = new JSONObject(true);
+                    cur.put("buff", buffObj);
+                }
+                JSONObject cap = new JSONObject(true);
+                cap.put("id", itemId);
+                cap.put("ts", ArknightsApplication.getTimestamp());
+                buffObj.put("capsule", cap);
+                return;
+            }
+            if ((exploreTools != null && exploreTools.containsKey(itemId))
+                    || itemId.contains("_active_tool") || itemId.contains("_explore_tool")) {
+                recInc(cur, "cntGainActiveTool", addCnt);
+                recInc(cur, "cntGainItem", addCnt);
+                JSONObject inv = cur.getJSONObject("inventory");
+                JSONObject et = inv.getJSONObject("exploreTool");
+                if (et == null) {
+                    et = new JSONObject(true);
+                    inv.put("exploreTool", et);
+                }
+                String toolIdx = "et_" + (et.size() + 1);
+                JSONObject tEntry = new JSONObject(true);
+                tEntry.put("index", toolIdx);
+                tEntry.put("id", itemId);
+                tEntry.put("ts", ArknightsApplication.getTimestamp());
+                et.put(toolIdx, tEntry);
+                return;
+            }
+            recInc(cur, "cntGainItem", addCnt);
             JSONObject inv = cur.getJSONObject("inventory");
             JSONObject consumable = inv.getJSONObject("consumable");
             if (consumable == null) {
                 consumable = new JSONObject(true);
                 inv.put("consumable", consumable);
             }
-            consumable.put(itemId, consumable.getIntValue(itemId) + Math.max(count, 1));
+            consumable.put(itemId, consumable.getIntValue(itemId) + addCnt);
         }
     }
 
@@ -6445,24 +6763,9 @@ public class rlv2 {
         }
     }
 
-    /** 节点位值 → 类型名；rogue_6 用实证表，其它主题暂用 nodeTypeData 顺序 */
+    /** 节点位值 → 类型名；全 6 代统一走 Torappu.RoguelikeEventType 全 30 项真实位枚举 */
     private static String typeNameOf(String theme, int type) {
-        if ("rogue_6".equals(theme)) {
-            String n = rogue6TypeName(type);
-            if (n != null) {
-                return n;
-            }
-        }
-        java.util.List<String> names =
-                com.hypergryph.arknights.core.function.RogueMapGen.nodeTypeNames(theme);
-        if (names != null) {
-            for (int i = 0; i < names.size(); i++) {
-                if ((1 << i) == type) {
-                    return names.get(i);
-                }
-            }
-        }
-        return null;
+        return rogue6TypeName(type);
     }
 
     private static String nodeTypeNameAt(JSONObject cur, JSONObject pos) {
@@ -6527,6 +6830,143 @@ public class rlv2 {
             cur.put("record", record);
         }
         record.put(key, record.getIntValue(key) + delta);
+    }
+
+    private static void recIncMap(JSONObject cur, String mapKey, String subKey, int delta) {
+        if (cur == null || mapKey == null || subKey == null || subKey.isEmpty() || delta == 0) {
+            return;
+        }
+        JSONObject record = cur.getJSONObject("record");
+        if (record == null) {
+            record = new JSONObject(true);
+            cur.put("record", record);
+        }
+        JSONObject map = record.getJSONObject(mapKey);
+        if (map == null) {
+            map = new JSONObject(true);
+            record.put(mapKey, map);
+        }
+        map.put(subKey, map.getIntValue(subKey) + delta);
+    }
+
+    private static int charRarityIndex(String charId) {
+        if (charId == null || ArknightsApplication.characterJson == null) {
+            return -1;
+        }
+        JSONObject def = ArknightsApplication.characterJson.getJSONObject(charId);
+        if (def == null) {
+            return -1;
+        }
+        Object raw = def.get("rarity");
+        if (raw instanceof Number) {
+            return ((Number) raw).intValue();
+        }
+        if (raw instanceof String) {
+            String s = (String) raw;
+            if (s.startsWith("TIER_")) {
+                try {
+                    return Integer.parseInt(s.substring(5)) - 1;
+                } catch (Exception ignored) {
+                }
+            }
+            try {
+                return Integer.parseInt(s);
+            } catch (Exception ignored) {
+            }
+        }
+        return -1;
+    }
+
+    private static void recordBattleDetailStats(JSONObject cur, JSONObject decrypted) {
+        if (cur == null || decrypted == null) {
+            return;
+        }
+        JSONObject battleData = decrypted.getJSONObject("battleData");
+        JSONObject stats = battleData == null ? null : battleData.getJSONObject("stats");
+        if (stats == null) {
+            return;
+        }
+        // 1. CntBattlePawn: 统计 charStats 中非 token_ 的 SPAWN 次数；回退 extraBattleInfo
+        int spawned = 0;
+        JSONArray charStats = stats.getJSONArray("charStats");
+        if (charStats != null) {
+            for (int i = 0; i < charStats.size(); i++) {
+                JSONObject one = charStats.getJSONObject(i);
+                if (one == null) {
+                    continue;
+                }
+                JSONObject key = one.getJSONObject("Key");
+                if (key == null || !"SPAWN".equals(key.getString("counterType"))) {
+                    continue;
+                }
+                String cid = key.getString("charId");
+                if (cid != null && cid.startsWith("token_")) {
+                    continue;
+                }
+                int val = one.getIntValue("Value");
+                if (val > 0) {
+                    spawned += val;
+                }
+            }
+        }
+        if (spawned == 0) {
+            JSONObject extra = stats.getJSONObject("extraBattleInfo");
+            if (extra != null) {
+                for (String k : extra.keySet()) {
+                    if (k != null && k.startsWith("SPAWN,")) {
+                        String cid = k.substring("SPAWN,".length());
+                        if (!cid.startsWith("token_")) {
+                            int val = extra.getIntValue(k);
+                            if (val > 0) {
+                                spawned += val;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if (spawned > 0) {
+            recInc(cur, "cntBattlePawn", spawned);
+        }
+        // 2. KillCerternEnemy & ENEMY_KILL_EXCLUDE: 统计 enemyStats 中 HP_ZERO 击杀明细
+        JSONArray enemyStats = stats.getJSONArray("enemyStats");
+        if (enemyStats != null) {
+            for (int i = 0; i < enemyStats.size(); i++) {
+                JSONObject one = enemyStats.getJSONObject(i);
+                if (one == null) {
+                    continue;
+                }
+                JSONObject key = one.getJSONObject("Key");
+                if (key == null || !"HP_ZERO".equals(key.getString("counterType"))) {
+                    continue;
+                }
+                String eid = key.getString("enemyId");
+                int val = one.getIntValue("Value");
+                if (eid != null && !eid.isEmpty() && val > 0) {
+                    recIncMap(cur, "cntKillByEnemy", eid, val);
+                }
+            }
+        }
+        // 3. ProtectBox：统计 extraBattleInfo 中保护宝箱/存活装置计数
+        int protectBox = 0;
+        JSONObject extra = stats.getJSONObject("extraBattleInfo");
+        if (extra != null) {
+            for (String k : extra.keySet()) {
+                if (k == null) {
+                    continue;
+                }
+                String low = k.toLowerCase();
+                if (low.contains("protect") || low.contains("chest") || low.contains("box") || low.contains("treasure")) {
+                    int val = extra.getIntValue(k);
+                    if (val > 0) {
+                        protectBox += val;
+                    }
+                }
+            }
+        }
+        if (protectBox > 0) {
+            recInc(cur, "cntProtectBox", protectBox);
+        }
     }
 
     private static void recIncNodeType(JSONObject cur, String typeName) {
@@ -6869,7 +7309,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -6929,25 +7369,326 @@ public class rlv2 {
         }
     }
 
-    // ──────────────────── 主题专属系统兜底路由 ────────────────────
+    // ──────────────────── 8 个独立实装的主题专属与通用路由 ────────────────────
 
-    @PostMapping(value = {
-            "/confirmTraderReturn",
-            "/readEndingChange", "/confirmZoneReward",
-            "/finishGame", "/specialZone/leave"
-    }, produces = {"application/json;charset=UTF-8"})
-    public JSONObject themeFallback(@RequestHeader(value = "secret", required = false) String secret,
-                                    @RequestBody(required = false) JSONObject body,
-                                    HttpServletRequest request, HttpServletResponse response) {
-        String path = request.getRequestURI();
-        ArknightsApplication.LOGGER.info("[/" + ArknightsApplication.getIpAddr(request) + "] " + path + "（兜底：暂无实现）");
+    @PostMapping(value = {"/copper/gild"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject copperGild(@RequestHeader(value = "secret", required = false) String secret,
+                                 @RequestBody(required = false) JSONObject body,
+                                 HttpServletRequest request, HttpServletResponse response) {
         List<Account> accounts = userDao.queryAccountBySecret(secret);
         if (accounts.size() != 1) {
             return bad("无法查询到此账户", 2);
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+            JSONObject player = cur.getJSONObject("player");
+            String choice = body == null ? null : body.getString("choice");
+            boolean leave = body != null && body.getBooleanValue("leave");
+            JSONArray pending = player.getJSONArray("pending");
+            if (pending != null && !pending.isEmpty()) {
+                for (int i = 0; i < pending.size(); i++) {
+                    if ("GILD_COPPER".equals(pending.getJSONObject(i).getString("type"))) {
+                        pending.remove(i);
+                        break;
+                    }
+                }
+            }
+            if (!leave && choice != null && !choice.isEmpty()) {
+                JSONObject bag = copperBag(cur);
+                JSONObject coin = bag == null ? null : bag.getJSONObject(choice);
+                if (coin != null) {
+                    String oldId = coin.getString("id");
+                    String gildId = findGildCopperId(themeOf(cur), oldId);
+                    if (gildId != null) {
+                        coin.put("id", gildId);
+                    }
+                    coin.put("ts", ArknightsApplication.getTimestamp());
+                    ArknightsApplication.LOGGER.info("[rlv2] 镀金铜钱 {} : {} → {}", choice, oldId, gildId);
+                }
+            }
+            if (pending == null || pending.isEmpty()) {
+                player.put("state", "WAIT_MOVE");
+            }
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+            return delta(cur);
+        }
+    }
+
+    private static String findGildCopperId(String theme, String oldId) {
+        if (oldId == null) {
+            return null;
+        }
+        JSONObject mods = themeModules(theme == null ? "rogue_5" : theme);
+        JSONObject copperMod = mods == null ? null : mods.getJSONObject("copper");
+        JSONObject copperData = copperMod == null ? null : copperMod.getJSONObject("copperData");
+        JSONObject gildTypes = copperMod == null ? null : copperMod.getJSONObject("copperGildTypeData");
+        if (copperData == null) {
+            return oldId;
+        }
+        JSONObject oldDef = copperData.getJSONObject(oldId);
+        String groupId = oldDef == null ? null : oldDef.getString("groupId");
+        if (groupId != null) {
+            java.util.List<String> cands = new java.util.ArrayList<>();
+            java.util.List<Integer> weights = new java.util.ArrayList<>();
+            int totalW = 0;
+            for (String k : copperData.keySet()) {
+                JSONObject c = copperData.getJSONObject(k);
+                if (c == null || !groupId.equals(c.getString("groupId")) || k.equals(oldId)) {
+                    continue;
+                }
+                String gildType = c.getString("gildTypeId");
+                if (gildType == null || gildType.isEmpty()) {
+                    continue;
+                }
+                int w = 100;
+                if (gildTypes != null && gildTypes.getJSONObject(gildType) != null) {
+                    int cfgW = gildTypes.getJSONObject(gildType).getIntValue("weight");
+                    if (cfgW > 0) {
+                        w = cfgW;
+                    }
+                }
+                cands.add(k);
+                weights.add(w);
+                totalW += w;
+            }
+            if (!cands.isEmpty()) {
+                int roll = RANDOM.nextInt(Math.max(1, totalW));
+                int acc = 0;
+                for (int i = 0; i < cands.size(); i++) {
+                    acc += weights.get(i);
+                    if (roll < acc) {
+                        return cands.get(i);
+                    }
+                }
+                return cands.get(cands.size() - 1);
+            }
+        }
+        return oldId;
+    }
+
+    @PostMapping(value = {"/copper/redraw"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject copperRedraw(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody(required = false) JSONObject body,
+                                   HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+            JSONObject player = cur.getJSONObject("player");
+            JSONObject prop = player.getJSONObject("property");
+            JSONArray freezeIndexes = body == null ? null : body.getJSONArray("freezeIndexes");
+            java.util.Set<Integer> frozen = new java.util.HashSet<>();
+            if (freezeIndexes != null) {
+                for (int i = 0; i < freezeIndexes.size(); i++) {
+                    frozen.add(freezeIndexes.getIntValue(i));
+                }
+            }
+            // 按 copperDrawFreezeCostCount 扣费锁槽重投
+            int costGold = 0;
+            JSONObject mods = themeModules(themeOf(cur));
+            JSONObject cMod = mods == null ? null : mods.getJSONObject("copper");
+            JSONObject mConsts = cMod == null ? null : cMod.getJSONObject("moduleConsts");
+            JSONArray costArr = mConsts == null ? null : mConsts.getJSONArray("copperDrawFreezeCostCount");
+            if (!frozen.isEmpty()) {
+                if (costArr != null && !costArr.isEmpty()) {
+                    int idx = Math.min(frozen.size() - 1, costArr.size() - 1);
+                    costGold = costArr.getIntValue(idx);
+                } else {
+                    costGold = frozen.size() == 1 ? 1 : 5;
+                }
+            }
+            if (costGold > 0 && prop != null) {
+                prop.put("gold", Math.max(0, prop.getIntValue("gold") - costGold));
+                recInc(cur, "cntUseGold", costGold);
+            }
+            JSONObject bag = copperBag(cur);
+            java.util.List<String> bagKeys = bag == null ? new java.util.ArrayList<>()
+                    : new java.util.ArrayList<>(bag.keySet());
+            JSONArray newCopper = new JSONArray();
+            String divineEventId = "";
+            JSONArray pending = player.getJSONArray("pending");
+            if (pending != null) {
+                for (int i = 0; i < pending.size(); i++) {
+                    JSONObject p = pending.getJSONObject(i);
+                    if (!"DRAW_COPPER".equals(p.getString("type"))) {
+                        continue;
+                    }
+                    JSONObject draw = p.getJSONObject("content") == null ? null
+                            : p.getJSONObject("content").getJSONObject("drawCopper");
+                    if (draw == null) {
+                        continue;
+                    }
+                    JSONArray oldCoins = draw.getJSONArray("copper");
+                    int slots = oldCoins == null || oldCoins.isEmpty() ? Math.min(3, bagKeys.size()) : oldCoins.size();
+                    java.util.Set<String> usedKeys = new java.util.HashSet<>();
+                    for (int s = 0; s < slots; s++) {
+                        if (frozen.contains(s) && oldCoins != null && s < oldCoins.size()) {
+                            usedKeys.add(oldCoins.getString(s));
+                        }
+                    }
+                    java.util.List<String> poolKeys = new java.util.ArrayList<>();
+                    for (String bk : bagKeys) {
+                        if (!usedKeys.contains(bk)) {
+                            poolKeys.add(bk);
+                        }
+                    }
+                    java.util.Collections.shuffle(poolKeys, RANDOM);
+                    int pCursor = 0;
+                    for (int s = 0; s < slots; s++) {
+                        if (frozen.contains(s) && oldCoins != null && s < oldCoins.size()) {
+                            newCopper.add(oldCoins.getString(s));
+                        } else if (pCursor < poolKeys.size()) {
+                            newCopper.add(poolKeys.get(pCursor++));
+                        } else if (!bagKeys.isEmpty()) {
+                            newCopper.add(bagKeys.get(RANDOM.nextInt(bagKeys.size())));
+                        }
+                    }
+                    if (bag != null) {
+                        java.util.Set<String> drawnSet = new java.util.HashSet<>();
+                        for (int di = 0; di < newCopper.size(); di++) {
+                            drawnSet.add(newCopper.getString(di));
+                        }
+                        for (String bk : bag.keySet()) {
+                            JSONObject coinObj = bag.getJSONObject(bk);
+                            if (coinObj != null) {
+                                coinObj.put("isDrawn", drawnSet.contains(bk));
+                            }
+                        }
+                    }
+                    draw.put("copper", newCopper);
+                    String oldEv = draw.getString("divineEventId");
+                    divineEventId = oldEv == null ? "" : oldEv;
+                    break;
+                }
+            }
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+            JSONObject out = delta(cur);
+            out.put("copper", newCopper);
+            out.put("divineEventId", divineEventId);
+            out.put("hitReason", 0);
+            out.put("exchangeInfo", new JSONObject(true));
+            return out;
+        }
+    }
+
+    @PostMapping(value = {"/game/confirmExpeditonReturn", "/game/confirmExpeditionReturn"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmExpeditonReturn(@RequestHeader(value = "secret", required = false) String secret,
+                                             @RequestBody(required = false) JSONObject body,
+                                             HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+            JSONObject troop = cur.getJSONObject("troop");
+            if (troop != null) {
+                troop.put("hasExpeditionReturn", false);
+                troop.put("expedition", new JSONArray());
+                troop.put("expeditionReturn", null);
+            }
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+            return delta(cur);
+        }
+    }
+
+    @PostMapping(value = {"/confirmTraderReturn"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmTraderReturn(@RequestHeader(value = "secret", required = false) String secret,
+                                          @RequestBody(required = false) JSONObject body,
+                                          HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+            JSONObject mod = cur.getJSONObject("module");
+            if (mod != null && mod.getJSONObject("trader") != null) {
+                mod.getJSONObject("trader").put("needConfirmReturn", false);
+            }
+            JSONObject player = cur.getJSONObject("player");
+            JSONArray pending = player.getJSONArray("pending");
+            if (pending != null) {
+                for (int i = pending.size() - 1; i >= 0; i--) {
+                    if ("TRADER_RETURN".equals(pending.getJSONObject(i).getString("type"))) {
+                        pending.remove(i);
+                    }
+                }
+                if (pending.isEmpty() && "PENDING".equals(player.getString("state"))) {
+                    player.put("state", "WAIT_MOVE");
+                }
+            }
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+            return delta(cur);
+        }
+    }
+
+    @PostMapping(value = {"/readEndingChange"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject readEndingChange(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody(required = false) JSONObject body,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+            JSONObject player = cur.getJSONObject("player");
+            if (player != null) {
+                player.put("chgEnding", false);
+            }
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+            return delta(cur);
+        }
+    }
+
+    @PostMapping(value = {"/confirmZoneReward"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject confirmZoneReward(@RequestHeader(value = "secret", required = false) String secret,
+                                        @RequestBody(required = false) JSONObject body,
+                                        HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -6956,55 +7697,89 @@ public class rlv2 {
             JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
             JSONObject player = cur.getJSONObject("player");
             JSONArray pending = player.getJSONArray("pending");
-            JSONArray granted = new JSONArray();
-            String headType = null;
-            JSONObject head = null;
-            if (pending != null && !pending.isEmpty()) {
-                head = pending.getJSONObject(0);
-                headType = head.getString("type");
-            }
-            // 结算待办里可能预置的奖励（骰子 result / 通用 result / rewards）
-            if (head != null) {
-                JSONObject content = head.getJSONObject("content");
-                if (content != null) {
-                    JSONObject dice = content.getJSONObject("dice");
-                    if (dice != null && dice.getJSONObject("result") != null) {
-                        grantRewardArray(userData, cur, dice.getJSONObject("result").getJSONArray("reward"), granted);
+            if (pending != null) {
+                for (int i = pending.size() - 1; i >= 0; i--) {
+                    String pt = pending.getJSONObject(i).getString("type");
+                    if ("ZONE_REWARD".equals(pt) || "CONFIRM_ZONE_REWARD".equals(pt)) {
+                        pending.remove(i);
                     }
-                    JSONObject res = content.getJSONObject("result");
-                    if (res != null) {
-                        grantRewardArray(userData, cur, res.getJSONArray("reward"), granted);
-                    }
-                    grantRewardArray(userData, cur, content.getJSONArray("rewards"), granted);
                 }
-            }
-            // 献祭：按请求里的收藏品槽位移除
-            if ("SACRIFICE".equals(headType) && body != null) {
-                String relicKey = body.getString("choice");
-                JSONObject relicInv = cur.getJSONObject("inventory").getJSONObject("relic");
-                if (relicInv != null && relicKey != null && relicInv.containsKey(relicKey)) {
-                    relicInv.remove(relicKey);
-                    ArknightsApplication.LOGGER.info("[rlv2] 献祭收藏品 {}", relicKey);
-                }
-            }
-            // 即不要贸然消费客户端的待办（否则界面会卡）。只有带奖励或献祭的待办才吃。
-            boolean consumeHead = ("SACRIFICE".equals(headType)) || (granted != null && !granted.isEmpty())
-                    || (head != null && head.getJSONObject("content") != null
-                        && (head.getJSONObject("content").getJSONObject("dice") != null
-                            || head.getJSONObject("content").getJSONObject("result") != null
-                            || head.getJSONObject("content").getJSONArray("rewards") != null));
-            if (consumeHead && pending != null && !pending.isEmpty()) {
-                pending.remove(0);
-                if (pending.isEmpty()) {
+                if (pending.isEmpty() && "PENDING".equals(player.getString("state"))) {
                     player.put("state", "WAIT_MOVE");
                 }
             }
             userDao.setUserData(uid, userData);
             com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
-            JSONObject result = delta(cur);
-            result.put("result", 1);
-            result.put("items", granted);
-            return result;
+            return delta(cur);
+        }
+    }
+
+    @PostMapping(value = {"/finishGame"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject finishGame(@RequestHeader(value = "secret", required = false) String secret,
+                                 @RequestBody(required = false) JSONObject body,
+                                 HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject rl = userData.getJSONObject("rlv2");
+            JSONObject cur = rl.getJSONObject("current");
+            String st = cur == null || cur.getJSONObject("player") == null ? "NONE"
+                    : cur.getJSONObject("player").getString("state");
+            if (st != null && !"NONE".equals(st)) {
+                return endGame(secret, "finishGame");
+            }
+            rl.put("current", Rlv2Helper.emptyCurrent());
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.clear(account.getUid());
+            return delta(rl.getJSONObject("current"));
+        }
+    }
+
+    @PostMapping(value = {"/specialZone/leave"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject specialZoneLeave(@RequestHeader(value = "secret", required = false) String secret,
+                                       @RequestBody(required = false) JSONObject body,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return bad("无法查询到此账户", 2);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
+            Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
+            JSONObject userData = JSONObject.parseObject(latestAccount.getUser());
+            Rlv2Helper.ensure(userData);
+            JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+            JSONObject player = cur.getJSONObject("player");
+            JSONObject cursor = player.getJSONObject("cursor");
+            JSONObject rec = cur.getJSONObject("record");
+            if (rec != null && rec.containsKey("spPrevZone")) {
+                int retZ = rec.getIntValue("spPrevZone");
+                if (retZ < 1000) {
+                    retZ = 1000;
+                }
+                cursor.put("zone", retZ);
+                JSONObject prevPos = rec.getJSONObject("spPrevPos");
+                if (prevPos != null) {
+                    cursor.put("position", JSONObject.parseObject(prevPos.toJSONString()));
+                }
+                rec.remove("spPrevZone");
+                rec.remove("spPrevPos");
+            }
+            player.put("pending", new JSONArray());
+            player.put("state", "WAIT_MOVE");
+            userDao.setUserData(uid, userData);
+            com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+            return delta(cur);
         }
     }
 
@@ -7062,7 +7837,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -7085,7 +7860,7 @@ public class rlv2 {
                 bp.put("reward", claimed);
             }
             JSONObject status = userData.getJSONObject("status");
-            JSONObject inventory = userData.getJSONObject("inventory");
+            java.util.Map<String, String> beforeSnapshot = snapshotRewardNodes(userData);
 
             JSONArray ids = new JSONArray();
             int cost = 0;
@@ -7133,7 +7908,7 @@ public class rlv2 {
                     ArknightsApplication.LOGGER.warn("[rlv2] bp 分数不足领取 {}（需要 {}，当前 {}）", id, need, point);
                     continue;
                 }
-                grantBpItem(items, inventory, status, def);
+                grantBpItem(userData, uid, i, items, def);
                 claimed.put(id, 1);
             }
 
@@ -7162,7 +7937,6 @@ public class rlv2 {
                 buff.put("pointOwned", owned);
                 buff.put("score", point);
             }
-            userDao.setUserData(uid, userData);
 
             JSONObject outerOut = new JSONObject(true);
             JSONObject themeOut = new JSONObject(true);
@@ -7176,18 +7950,20 @@ public class rlv2 {
             rl.put("outer", outerOut);
             JSONObject modified = new JSONObject(true);
             modified.put("rlv2", rl);
-            if (inventory != null) {
-                modified.put("inventory", inventory);
-            }
-            if (status != null) {
-                modified.put("status", status);
-            }
+            mergeRewardSnapshotDiff(modified, userData, beforeSnapshot);
+            JSONArray pushMsg = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, (JSONArray) null);
+            userDao.setUserData(uid, userData);
+
             JSONObject pd = new JSONObject(true);
             pd.put("modified", modified);
             pd.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("items", items);
             result.put("playerDataDelta", pd);
+            if (pushMsg != null && !pushMsg.isEmpty()) {
+                result.put("pushMessage", pushMsg);
+            }
             return result;
         }
     }
@@ -7207,23 +7983,99 @@ public class rlv2 {
         return null;
     }
 
-    private static void grantBpItem(JSONArray items, JSONObject inventory, JSONObject status, JSONObject def) {
-        String type = def.getString("itemType");
-        String itemId = def.getString("itemID");
-        int count = def.getIntValue("itemCount");
-        if (itemId == null || count <= 0) {
+    private static final String[] REWARD_SNAPSHOT_NODES = {
+            "status", "inventory", "consumable", "troop", "skin", "building", "dexNav",
+            "homeTheme", "background", "avatar", "emoticon", "nameCardStyle", "collection",
+            "autochessPerm", "gallery"
+    };
+
+    private static java.util.Map<String, String> snapshotRewardNodes(JSONObject userData) {
+        java.util.Map<String, String> snap = new java.util.HashMap<>();
+        if (userData == null) {
+            return snap;
+        }
+        for (String node : REWARD_SNAPSHOT_NODES) {
+            JSONObject obj = userData.getJSONObject(node);
+            if (obj != null) {
+                snap.put(node, obj.toJSONString());
+            }
+        }
+        return snap;
+    }
+
+    private static JSONObject sanitizeBuildingForDelta(JSONObject building) {
+        if (building == null) {
+            return null;
+        }
+        JSONObject copy = new JSONObject(true);
+        for (String k : building.keySet()) {
+            if (k != null && !k.startsWith("_")) {
+                copy.put(k, building.get(k));
+            }
+        }
+        return copy;
+    }
+
+    private static void mergeRewardSnapshotDiff(JSONObject modified, JSONObject userData,
+                                                java.util.Map<String, String> before) {
+        if (modified == null || userData == null) {
+            return;
+        }
+        for (String node : REWARD_SNAPSHOT_NODES) {
+            JSONObject now = userData.getJSONObject(node);
+            if (now == null) {
+                continue;
+            }
+            String oldJson = before.get(node);
+            if (oldJson == null) {
+                modified.put(node, "building".equals(node) ? sanitizeBuildingForDelta(now) : now);
+                continue;
+            }
+            if ("status".equals(node) || "inventory".equals(node) || "consumable".equals(node)) {
+                JSONObject diff = com.hypergryph.arknights.core.monthlycard.MonthlyCard.diff(oldJson, now);
+                if (!diff.isEmpty()) {
+                    JSONObject dst = modified.getJSONObject(node);
+                    if (dst == null) {
+                        modified.put(node, diff);
+                    } else {
+                        dst.putAll(diff);
+                    }
+                }
+            } else if (!now.equals(JSONObject.parseObject(oldJson))) {
+                modified.put(node, "building".equals(node) ? sanitizeBuildingForDelta(now) : now);
+            }
+        }
+    }
+
+    private static void grantRewardItemViaProcessArray(JSONObject userData, long uid, int index,
+                                                       String type, String itemId, int count, JSONArray echo) {
+        if (itemId == null || itemId.isEmpty() || count <= 0) {
             return;
         }
         JSONObject it = new JSONObject(true);
         it.put("type", type);
         it.put("id", itemId);
         it.put("count", count);
-        items.add(it);
-        if ("GOLD".equals(type) && status != null) {
-            status.put("gold", status.getIntValue("gold") + count);
-        } else if (inventory != null) {
-            inventory.put(itemId, inventory.getIntValue(itemId) + count);
+        int kind = ArknightsApplication.checkCheckInItemType(type);
+        if (kind < 0) {
+            ArknightsApplication.LOGGER.warn("[rlv2] 奖励类型 {} 未在 checkCheckInItemType 注册（id={} count={}）",
+                    type, itemId, count);
         }
+        if (kind == 7) {
+            com.hypergryph.arknights.core.work.processArray.handleUserDataChange(it, userData, uid, index, echo);
+        } else {
+            com.hypergryph.arknights.core.work.processArray.handleUserDataChange(it, userData, uid, index, null);
+            if (echo != null) {
+                echo.add(JSONObject.parseObject(it.toJSONString()));
+            }
+        }
+    }
+
+    private static void grantBpItem(JSONObject userData, long uid, int index, JSONArray items, JSONObject def) {
+        String type = def.getString("itemType");
+        String itemId = def.getString("itemID");
+        int count = def.getIntValue("itemCount");
+        grantRewardItemViaProcessArray(userData, uid, index, type, itemId, count, items);
     }
 
     // ───────────────────────────── unlockBuff ────────────────────────────
@@ -7249,7 +8101,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -7283,8 +8135,6 @@ public class rlv2 {
                 unlocked.put(buff, 1);
                 buffNode.put("pointCost", cost + price);
             }
-            userDao.setUserData(uid, userData);
-
             JSONObject modified = new JSONObject(true);
             JSONObject rl = new JSONObject(true);
             JSONObject outerOut = new JSONObject(true);
@@ -7293,11 +8143,18 @@ public class rlv2 {
             outerOut.put(theme, themeOut);
             rl.put("outer", outerOut);
             modified.put("rlv2", rl);
+            JSONArray pushMsg = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, (JSONArray) null);
+            userDao.setUserData(uid, userData);
+
             JSONObject pd = new JSONObject(true);
             pd.put("modified", modified);
             pd.put("deleted", new JSONObject(true));
             JSONObject result = new JSONObject(true);
             result.put("playerDataDelta", pd);
+            if (pushMsg != null && !pushMsg.isEmpty()) {
+                result.put("pushMessage", pushMsg);
+            }
             return result;
         }
     }
@@ -7383,7 +8240,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -7634,7 +8491,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -7730,8 +8587,22 @@ public class rlv2 {
             }
             case "KillEnemy":
                 return record.getIntValue("cntKillEnemy");
-            case "KillBoss":
-                return record.getIntValue("cntBattleBoss");
+            case "KillBoss": {
+                int bossCnt = record.getIntValue("cntBattleBoss");
+                if (p1 != null && !p1.isEmpty()) {
+                    JSONObject byEnemy = record.getJSONObject("cntKillByEnemy");
+                    if (byEnemy != null) {
+                        int enemySum = 0;
+                        for (String eid : p1.split(",")) {
+                            enemySum += byEnemy.getIntValue(eid.trim());
+                        }
+                        if (enemySum > bossCnt) {
+                            return enemySum;
+                        }
+                    }
+                }
+                return bossCnt;
+            }
             case "GainCharacter":
                 return record.getIntValue("cntRecruitChar");
             case "FreeGainCharacter":
@@ -7785,23 +8656,82 @@ public class rlv2 {
             case "BuyItemInStore":
                 return record.getIntValue("cntShopBuy");
             case "SoldItemInStore":
+                if ("SCRAP".equals(p1)) {
+                    int sc = record.getIntValue("cntShopSellScrap");
+                    return sc > 0 ? sc : record.getIntValue("cntShopSell");
+                }
                 return record.getIntValue("cntShopSell");
             case "UsePopulation":
                 return record.getIntValue("cntUsePopulation");
             case "ProtectBox":
                 return record.getIntValue("cntProtectBox");
-            case "GainItem":                  // param1 = RELIC 等
+            case "GainItem":                  // param1 = RELIC / CAPSULE / ACTIVE_TOOL 等
                 if ("RELIC".equals(p1)) {
                     return record.getIntValue("cntGainRelic");
+                }
+                if ("CAPSULE".equals(p1)) {
+                    return record.getIntValue("cntGainCapsule");
+                }
+                if ("ACTIVE_TOOL".equals(p1)) {
+                    return record.getIntValue("cntGainActiveTool");
                 }
                 return record.getIntValue("cntGainItem");
             case "PassEnding":
                 return record.getIntValue("cntPassEnding");
+            case "CntBattlePawn":
+                return record.getIntValue("cntBattlePawn");
+            case "UseItem":
+                if ("DICE_POINT".equals(p1)) {
+                    return record.getIntValue("cntUseDice");
+                }
+                if ("KEY_POINT".equals(p1)) {
+                    return record.getIntValue("cntUseKey");
+                }
+                return record.getIntValue("cntUseItem");
+            case "UseTotem":
+                return record.getIntValue("cntUseTotem");
+            case "CopperDraw":
+                return record.getIntValue("cntCopperDraw");
+            case "UseAlchemy":
+                return record.getIntValue("cntUseAlchemy");
+            case "MoveByScrap":
+                return record.getIntValue("cntMoveByScrap");
+            case "GrowSeed":
+                return record.getIntValue("cntScrapIdentify");
+            case "CerternItem": {
+                if (p1 == null || p1.isEmpty()) {
+                    return 0;
+                }
+                JSONObject byId = record.getJSONObject("cntGainById");
+                return byId == null ? 0 : byId.getIntValue(p1.trim());
+            }
+            case "KillCerternEnemy": {
+                if (p1 == null || p1.isEmpty()) {
+                    return 0;
+                }
+                JSONObject byEnemy = record.getJSONObject("cntKillByEnemy");
+                if (byEnemy == null) {
+                    return 0;
+                }
+                int sum = 0;
+                for (String eid : p1.split(",")) {
+                    sum += byEnemy.getIntValue(eid.trim());
+                }
+                return sum;
+            }
+            case "LoseChaosBuff":
+                return record.getIntValue("cntLoseChaosBuff");
+            case "OpenRoad":
+                return record.getIntValue("cntOpenRoad");
+            case "TempUpgrade":
+                return record.getIntValue("cntTempUpgrade");
+            case "CandleCharacter":
+                return record.getIntValue("cntCandleChar");
+            case "CompleteNodeMission":
+                return record.getIntValue("cntCompleteNodeMission");
+            case "PassFloorDuringVariation":
+                return record.getIntValue("cntPassFloorVariation");
             default:
-                // CntBattlePawn / UseItem / UseTotem / CopperDraw / UseAlchemy / MoveByScrap /
-                // GrowSeed / CerternItem / KillCerternEnemy / LoseChaosBuff / OpenRoad /
-                // TempUpgrade / CandleCharacter / CompleteNodeMission / PassFloorDuringVariation
-                // —— 依赖主题专属机制或更细的战斗过程数据，暂未埋点
                 return 0;
         }
     }
@@ -7888,7 +8818,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -7945,6 +8875,9 @@ public class rlv2 {
             chaos.put("deltaChaos", deltaChaos);
 
             recInc(cur, "cntUseTotem", cnt);
+            if (cnt >= 2) {
+                recInc(cur, "cntTotemResonance", 1);
+            }
             cur.getJSONObject("player").put("state", "WAIT_MOVE");
             userDao.setUserData(uid, userData);
             com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
@@ -7964,7 +8897,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8102,7 +9035,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8152,7 +9085,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8169,8 +9102,10 @@ public class rlv2 {
                     JSONObject dice = head.getJSONObject("content").getJSONObject("dice");
                     if ("REROLL".equals(choice) && dice != null && dice.getIntValue("rerollCount") > 0) {
                         dice.put("rerollCount", dice.getIntValue("rerollCount") - 1);
+                        recInc(cur, "cntUseDice", 1);
                         recInc(cur, "cntUseItem", 1);
                         userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
                         return delta(cur);
                     }
                     JSONObject result = dice == null ? null : dice.getJSONObject("result");
@@ -8181,6 +9116,7 @@ public class rlv2 {
                     if (pending.isEmpty()) {
                         player.put("state", "WAIT_MOVE");
                     }
+                    recInc(cur, "cntUseDice", 1);
                     recInc(cur, "cntUseItem", 1);
                 }
             }
@@ -8219,7 +9155,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8262,9 +9198,6 @@ public class rlv2 {
                         item.put("useCnt", item.getIntValue("useCnt") + 1);
                     }
                 }
-                if (toWalk) {
-                    recInc(cur, "cntMoveByScrap", 1);
-                }
                 recInc(cur, "cntUseItem", 1);
             }
             userDao.setUserData(uid, userData);
@@ -8300,7 +9233,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8363,6 +9296,7 @@ public class rlv2 {
                     pending.remove(i);
                     i--;
                     recInc(cur, "cntUseCopper", 1);
+                    recInc(cur, "cntCopperDraw", 1);
                 }
             }
             if (pending == null || pending.isEmpty()) {
@@ -8386,7 +9320,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8460,7 +9394,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8601,7 +9535,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8633,7 +9567,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8694,7 +9628,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8755,7 +9689,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8825,7 +9759,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8865,7 +9799,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8912,7 +9846,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8938,7 +9872,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -8960,6 +9894,7 @@ public class rlv2 {
                 player.put("pending", new JSONArray());
                 player.put("state", "WAIT_MOVE");
             }
+            recInc(cur, "cntCompleteNodeMission", 1);
             // 记录完成的委托（官服 record.nodeMission = {"rogue_2_task_016": 2}）
             if (rec != null) {
                 JSONObject nm = rec.getJSONObject("nodeMission");
@@ -9046,7 +9981,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -9233,7 +10168,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -9270,13 +10205,16 @@ public class rlv2 {
                 limit = gameConst.getIntValue("bankDrawLimit");
             }
 
-            JSONObject prop = cur.getJSONObject("player").getJSONObject("property");
+            JSONObject pNode = cur.getJSONObject("player");
+            JSONObject prop = pNode.getJSONObject("property");
             JSONObject status = cur.getJSONObject("status");
             if (status == null) {
                 status = new JSONObject(true);
-                status.put("bankPut", 0);
+                JSONObject ps0 = pNode.getJSONObject("status");
+                status.put("bankPut", ps0 == null ? 0 : ps0.getIntValue("bankPut"));
                 cur.put("status", status);
             }
+            int addedPut = 0;
             if (put) {
                 int current = status.getIntValue("bankPut");
                 int gold = prop.getIntValue("gold");
@@ -9288,6 +10226,7 @@ public class rlv2 {
                     prop.put("gold", gold - move);
                     status.put("bankPut", current + move);
                     status.put("bankTotalPut", status.getIntValue("bankTotalPut") + move);
+                    addedPut = move;
                     recInc(cur, "cntSaveGold", move);
                 }
             } else {
@@ -9303,9 +10242,33 @@ public class rlv2 {
                     bank.put("withdraw", withdrawn + move);
                 }
             }
+            JSONObject pStatus = pNode.getJSONObject("status");
+            if (pStatus != null) {
+                pStatus.put("bankPut", status.getIntValue("bankPut"));
+            }
+            JSONObject outerBank = syncOuterBank(userData, theme, status.getIntValue("bankPut"), addedPut);
+            JSONObject out = delta(cur);
+            JSONObject modNode = out.getJSONObject("playerDataDelta") == null ? null
+                    : out.getJSONObject("playerDataDelta").getJSONObject("modified");
+            if (outerBank != null && theme != null && modNode != null) {
+                JSONObject rlv2Mod = modNode.getJSONObject("rlv2");
+                if (rlv2Mod != null) {
+                    JSONObject outerMod = new JSONObject(true);
+                    JSONObject themeMod = new JSONObject(true);
+                    themeMod.put("bank", outerBank);
+                    outerMod.put(theme, themeMod);
+                    rlv2Mod.put("outer", outerMod);
+                }
+            }
+            JSONArray bankMedalPush = modNode == null ? null
+                    : com.hypergryph.arknights.core.function.MedalHelper
+                            .syncAndPutDelta(userData, modNode, (JSONArray) null);
             userDao.setUserData(uid, userData);
             com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
-            return delta(cur);
+            if (bankMedalPush != null && !bankMedalPush.isEmpty()) {
+                out.put("pushMessage", bankMedalPush);
+            }
+            return out;
         }
     }
 
@@ -9520,23 +10483,27 @@ public class rlv2 {
         brief.put("seed", game.getString("seed") == null ? "" : game.getString("seed"));
 
         JSONObject record = new JSONObject(true);
-        int cnt = 0;
         JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+        JSONObject acc0 = record0 == null ? null : record0.getJSONObject("acc");
+        int killCnt0 = record0 != null && record0.getIntValue("cntKillEnemy") > 0
+                ? record0.getIntValue("cntKillEnemy")
+                : (acc0 == null ? 0 : acc0.getIntValue("kill"));
         record.put("cntZone", level);
-        record.put("cntBattleNormal", 0);
-        record.put("cntBattleElite", 0);
-        record.put("cntBattleBoss", 0);
+        record.put("cntBattleNormal", record0 == null ? 0 : record0.getIntValue("cntBattleNormal"));
+        record.put("cntBattleElite", record0 == null ? 0 : record0.getIntValue("cntBattleElite"));
+        record.put("cntBattleBoss", record0 == null ? 0 : record0.getIntValue("cntBattleBoss"));
         record.put("cntArrivedNode", record0 == null ? 0 : record0.getIntValue("cntArrivedNode"));
         record.put("cntRecruitChar", chars == null ? 0 : chars.size());
-        record.put("cntUpgradeChar", 0);
-        record.put("cntKillEnemy", record0 == null ? 0 : record0.getIntValue("cntKillEnemy"));
+        record.put("cntUpgradeChar", record0 == null ? 0 : record0.getIntValue("cntUpgradeChar"));
+        record.put("cntKillEnemy", killCnt0);
         record.put("cntShopBuy", record0 == null ? 0 : record0.getIntValue("cntShopBuy"));
-        record.put("cntPerfectBattle", 0);
-        record.put("cntProtectBox", 0);
-        record.put("cntRecruitFree", 0);
-        record.put("cntRecruitAssist", 0);
-        record.put("cntRecruitNpc", 0);
-        record.put("cntRecruitProfession", new JSONObject(true));
+        record.put("cntPerfectBattle", acc0 == null ? 0 : acc0.getIntValue("perfect"));
+        record.put("cntProtectBox", record0 == null ? 0 : record0.getIntValue("cntProtectBox"));
+        record.put("cntRecruitFree", record0 == null ? 0 : record0.getIntValue("cntRecruitFree"));
+        record.put("cntRecruitAssist", record0 == null ? 0 : record0.getIntValue("cntRecruitAssist"));
+        record.put("cntRecruitNpc", record0 == null ? 0 : record0.getIntValue("cntRecruitNpc"));
+        record.put("cntRecruitProfession", record0 != null && record0.getJSONObject("cntRecruitProfession") != null
+                ? record0.getJSONObject("cntRecruitProfession") : new JSONObject(true));
         JSONArray troopChars = new JSONArray();
         if (chars != null) {
             for (String k : chars.keySet()) {
@@ -9663,7 +10630,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -9708,7 +10675,7 @@ public class rlv2 {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> freshAccounts = userDao.queryAccountBySecret(secret);
             Account latestAccount = (freshAccounts != null && freshAccounts.size() == 1) ? freshAccounts.get(0) : account;
@@ -9757,8 +10724,8 @@ public class rlv2 {
             brief.put("over", true);
             brief.put("success", success ? 1 : 0);
             String toEnding = player.getString("toEnding");
-            if ("rogue_6".equals(theme) && success) {
-                toEnding = resolveEndingRogue6(cur, toEnding);
+            if (success && theme != null) {
+                toEnding = resolveEndingAllThemes(cur, theme, level, toEnding);
                 player.put("toEnding", toEnding);
             }
             brief.put("ending", success && toEnding != null && !toEnding.isEmpty() ? toEnding : "");
@@ -9787,48 +10754,88 @@ public class rlv2 {
             JSONObject recStat0 = cur.getJSONObject("record");
             int battles = accObj == null ? 0 : accObj.getIntValue("battles");
             int kill = accObj == null ? 0 : accObj.getIntValue("kill");
+            int missedEnemies = accObj == null ? 0 : accObj.getIntValue("missed");
             int perfect = accObj == null ? 0 : accObj.getIntValue("perfect");
+            int cntBattleNormal = recStat0 == null ? 0 : recStat0.getIntValue("cntBattleNormal");
+            int cntBattleElite = recStat0 == null ? 0 : recStat0.getIntValue("cntBattleElite");
+            int cntBattleBoss = recStat0 == null ? 0 : recStat0.getIntValue("cntBattleBoss");
+            if (cntBattleNormal == 0 && cntBattleElite == 0 && cntBattleBoss == 0 && battles > 0) {
+                cntBattleNormal = battles;
+            }
             record.put("cntZone", level);
             record.put("cntArrivedNode", arrived);
-            record.put("cntBattleNormal", battles);
-            record.put("cntBattleElite", 0);
-            record.put("cntBattleBoss", 0);
-            record.put("cntRecruitChar", cur.getJSONObject("troop").getJSONObject("chars").size());
+            record.put("cntBattleNormal", cntBattleNormal);
+            record.put("cntBattleElite", cntBattleElite);
+            record.put("cntBattleBoss", cntBattleBoss);
+            record.put("cntRecruitChar", recStat0 != null && recStat0.getIntValue("cntRecruitChar") > 0
+                    ? recStat0.getIntValue("cntRecruitChar")
+                    : cur.getJSONObject("troop").getJSONObject("chars").size());
             record.put("cntRecruitAssist", recStat0 == null ? 0 : recStat0.getIntValue("cntRecruitAssist"));
             record.put("cntRecruitFree", recStat0 == null ? 0 : recStat0.getIntValue("cntRecruitFree"));
             record.put("cntRecruitNpc", recStat0 == null ? 0 : recStat0.getIntValue("cntRecruitNpc"));
             if (recStat0 != null && recStat0.getJSONObject("cntRecruitProfession") != null) {
                 record.put("cntRecruitProfession", recStat0.getJSONObject("cntRecruitProfession"));
             }
-            record.put("cntUpgradeChar", 0);
+            if (recStat0 != null && recStat0.getJSONObject("cntRecruitRarity") != null) {
+                record.put("cntRecruitRarity", recStat0.getJSONObject("cntRecruitRarity"));
+            }
+            record.put("cntUpgradeChar", recStat0 == null ? 0 : recStat0.getIntValue("cntUpgradeChar"));
             record.put("cntKillEnemy", kill);
             JSONObject recStat = cur.getJSONObject("record");
             record.put("cntShopBuy", recStat == null ? 0 : recStat.getIntValue("cntShopBuy"));
             record.put("cntPerfectBattle", perfect);
             record.put("cntShopSell", recStat == null ? 0 : recStat.getIntValue("cntShopSell"));
+            record.put("cntShopSellScrap", recStat == null ? 0 : recStat.getIntValue("cntShopSellScrap"));
             record.put("cntUseGold", recStat == null ? 0 : recStat.getIntValue("cntUseGold"));
             record.put("cntSaveGold", recStat == null ? 0 : recStat.getIntValue("cntSaveGold"));
+            record.put("cntGainGold", recStat == null ? 0 : recStat.getIntValue("cntGainGold"));
+            record.put("cntGainPopulation", recStat == null ? 0 : recStat.getIntValue("cntGainPopulation"));
             record.put("cntGainRelic", recStat == null ? 0 : recStat.getIntValue("cntGainRelic"));
+            record.put("cntInitRelic", recStat == null ? 0 : recStat.getIntValue("cntInitRelic"));
+            record.put("cntGainCapsule", recStat == null ? 0 : recStat.getIntValue("cntGainCapsule"));
+            record.put("cntGainActiveTool", recStat == null ? 0 : recStat.getIntValue("cntGainActiveTool"));
+            record.put("cntGainItem", recStat == null ? 0 : recStat.getIntValue("cntGainItem"));
             record.put("cntUsePopulation", recStat == null ? 0 : recStat.getIntValue("cntUsePopulation"));
             record.put("cntUseTotem", recStat == null ? 0 : recStat.getIntValue("cntUseTotem"));
             record.put("cntUseAlchemy", recStat == null ? 0 : recStat.getIntValue("cntUseAlchemy"));
             record.put("cntUseItem", recStat == null ? 0 : recStat.getIntValue("cntUseItem"));
+            record.put("cntUseDice", recStat == null ? 0 : recStat.getIntValue("cntUseDice"));
+            record.put("cntUseKey", recStat == null ? 0 : recStat.getIntValue("cntUseKey"));
+            record.put("cntUseHp", recStat == null ? 0 : recStat.getIntValue("cntUseHp"));
             record.put("cntUseCopper", recStat == null ? 0 : recStat.getIntValue("cntUseCopper"));
+            record.put("cntCopperDraw", recStat == null ? 0 : recStat.getIntValue("cntCopperDraw"));
             record.put("cntMoveByScrap", recStat == null ? 0 : recStat.getIntValue("cntMoveByScrap"));
+            record.put("cntScrapIdentify", recStat == null ? 0 : recStat.getIntValue("cntScrapIdentify"));
             record.put("cntBattlePawn", recStat == null ? 0 : recStat.getIntValue("cntBattlePawn"));
+            record.put("cntLoseChaosBuff", recStat == null ? 0 : recStat.getIntValue("cntLoseChaosBuff"));
+            record.put("cntOpenRoad", recStat == null ? 0 : recStat.getIntValue("cntOpenRoad"));
+            record.put("cntTempUpgrade", recStat == null ? 0 : recStat.getIntValue("cntTempUpgrade"));
+            record.put("cntCandleChar", recStat == null ? 0 : recStat.getIntValue("cntCandleChar"));
+            record.put("cntCompleteNodeMission", recStat == null ? 0 : recStat.getIntValue("cntCompleteNodeMission"));
+            record.put("cntPassFloorVariation", recStat == null ? 0 : recStat.getIntValue("cntPassFloorVariation"));
+            record.put("cntSpZoneNodeUnlock", recStat == null ? 0 : recStat.getIntValue("cntSpZoneNodeUnlock"));
             if (recStat != null && recStat.getJSONObject("cntBattleByStage") != null) {
                 record.put("cntBattleByStage", recStat.getJSONObject("cntBattleByStage"));
             }
+            if (recStat != null && recStat.getJSONObject("cntGainById") != null) {
+                record.put("cntGainById", recStat.getJSONObject("cntGainById"));
+            }
+            if (recStat != null && recStat.getJSONObject("cntKillByEnemy") != null) {
+                record.put("cntKillByEnemy", recStat.getJSONObject("cntKillByEnemy"));
+            }
+            if (recStat != null && recStat.getJSONObject("cntZoneEntered") != null) {
+                record.put("cntZoneEntered", recStat.getJSONObject("cntZoneEntered"));
+            }
             record.put("cntProtectBox", recStat == null ? 0 : recStat.getIntValue("cntProtectBox"));
             record.put("cntPassEnding", success ? 1 : 0);
-            // ── 官方探索分数公式（PRTS 六主题页一致）──
+            // ── 官方探索分数公式 ──
             //   通过层数查表 + 通过步数×1 + 普通战斗×10 + 精英战斗×20 + 领袖战斗×30
             //   + 招募干员×2 + 获得物品×5，求和后 × 难度倍率
-            //   倍率：古堡观光(EASY) ×0.5；正式调查(grade 0) ×1.0；grade 1..15 见 gradeBonus()
             int modeGrade = game.getIntValue("modeGrade");
             int baseScore = officialBaseScore(cur, record, game.getString("mode"));
             double gradeMul = difficultyMultiplier(themeOf(cur), game.getString("mode"), modeGrade);
-            int score = noScoreMode ? 0 : (int) Math.round(baseScore * gradeMul);
+            int rawScore = (int) Math.round(baseScore * gradeMul);
+            int score = noScoreMode ? 0 : rawScore;
             ArknightsApplication.LOGGER.info("[rlv2] 结算算分 mode={} base={} grade={} 倍率={} score={}（战斗{} 击杀{} 节点{} 层{} 完美{} 通关{}）",
                     runMode, baseScore, modeGrade, String.format("%.2f", gradeMul), score,
                     scoreBattles, scoreKill, arrived, level, scorePerfect, success);
@@ -9838,13 +10845,18 @@ public class rlv2 {
                 record.put("cntNodeByType", recStat.getJSONObject("cntNodeByType"));
             }
 
-            // 局外：bp / buff / collect / record
+            // 局外：bp / monthMission / buff / bank / collect / record
+            String settleTheme = game.getString("theme");
             JSONObject themeOuter = theme == null ? null : Rlv2Helper.outerTheme(userData, theme);
             int bpFrom = 0;
+            int bpBeforeMission = 0;
+            int bpAfterMission = 0;
             int bpTo = 0;
             int scoreFrom = 0;
             int scoreTo = 0;
             double bonusForHistory = 0.0;
+            JSONObject missionResult = null;
+            int missionToken = 0;
             if (themeOuter != null) {
                 JSONObject bp = themeOuter.getJSONObject("bp");
                 if (bp == null) {
@@ -9856,9 +10868,14 @@ public class rlv2 {
                 bpFrom = bp.getIntValue("point");
                 double relicBonus = bpBonus(cur, theme == null ? "" : theme);
                 int bpGain = (int) Math.round(score * (1.0 + relicBonus));
-                bpTo = bpFrom + bpGain;
-                bp.put("point", bpTo);
-                int bpTotal = bpTo;
+                bp.put("point", bpFrom + bpGain);
+
+                // 先结算月度任务，使月度任务奖励的 BP 同步计入 pointOwned 与 outerSummary.missionBp
+                bpBeforeMission = bp.getIntValue("point");
+                missionResult = settleMonthMission(userData, settleTheme, record, level, 0);
+                missionToken = missionResult.getIntValue("token");
+                bpAfterMission = bp.getIntValue("point");
+                bpTo = bpAfterMission;
 
                 JSONObject buff = themeOuter.getJSONObject("buff");
                 if (buff == null) {
@@ -9872,8 +10889,6 @@ public class rlv2 {
                 // buff.score 累加本局得分；pointOwned 按主题规则换算（rogue_1 用 bp/10，其余 score/200）
                 scoreFrom = buff.getIntValue("score");
                 bonusForHistory = relicBonus;
-                // 探索分数有主题上限（官服 B服 2026-11-04 实测：rogue_2 停在 22400，
-                // 且 pointOwned = 22400/200 = 112，正好对应 gpScoreRatio=200）
                 int scoreCap = rlv2ScoreCap(theme == null ? "" : theme);
                 int scoreNext = scoreFrom + score;
                 if (scoreCap > 0 && scoreNext > scoreCap) {
@@ -9905,17 +10920,28 @@ public class rlv2 {
                         }
                     }
                 }
+
+                // 跨局银行写回、难度/结局书/分队解锁、以及 14 项局内肉鸽蚀刻章计数持久化
+                JSONObject curStatusEnd = cur.getJSONObject("status");
+                if (curStatusEnd == null && player != null) {
+                    curStatusEnd = player.getJSONObject("status");
+                }
+                if (curStatusEnd != null && curStatusEnd.containsKey("bankPut")) {
+                    syncOuterBank(userData, theme, curStatusEnd.getIntValue("bankPut"), 0);
+                }
+                updateOuterProgressionOnSettle(themeOuter, theme, runMode, modeGrade, success,
+                        toEnding, brief.getString("band"), record);
+                accumulateOuterMedalCounts(themeOuter, cur, theme, runMode, arrived, level, record);
+            } else {
+                missionResult = settleMonthMission(userData, settleTheme, record, level, 0);
+                missionToken = missionResult.getIntValue("token");
             }
 
-            // 不往任何外部库写「私服」结算历史：私服数据无参考价值，
-            // 官服数据由离线工具 _mem/ImportHistory.java 解析抓包后写入（source='official'）。
             rl.put("current", Rlv2Helper.emptyCurrent());
-            // 本局结束：清掉 roguelike_run 里的当前局记录（历史统计另行落表）
+            // 本局结束：清掉 roguelike_run 里的当前局记录
             com.hypergryph.arknights.core.dao.RogueRunDao.clear(account.getUid());
 
             JSONObject outerSummary = new JSONObject(true);
-            String settleTheme = game.getString("theme");
-            JSONObject missionResult = settleMonthMission(userData, settleTheme, record, level, scoreBattles > 0 ? 0 : 0);
             JSONObject mission = new JSONObject(true);
             mission.put("before", missionResult.getJSONArray("before"));
             mission.put("after", missionResult.getJSONArray("after"));
@@ -9923,9 +10949,15 @@ public class rlv2 {
             String[] bpKeys = {"missionBp", "relicBp", "totemBp", "fragmentBp", "copperBp", "scrapBp"};
             for (String k : bpKeys) {
                 JSONObject o = new JSONObject(true);
-                o.put("cnt", 0);
-                o.put("from", bpFrom);
-                o.put("to", bpTo);
+                if ("missionBp".equals(k)) {
+                    o.put("cnt", missionToken);
+                    o.put("from", bpBeforeMission);
+                    o.put("to", bpAfterMission);
+                } else {
+                    o.put("cnt", 0);
+                    o.put("from", bpFrom);
+                    o.put("to", bpTo);
+                }
                 outerSummary.put(k, o);
             }
             outerSummary.put("relicUnlock", new JSONArray());
@@ -9945,10 +10977,8 @@ public class rlv2 {
                         .addProgressFiltered(userData, "Rlv2SettleGameTimes", "0", null, 1);
             } catch (Exception ignored) {
             }
-            userDao.setUserData(uid, userData);
 
-            // ── 补齐官服 gameSettle 里我们之前没给的字段（B服 009_01 对比得出）──
-            // brief.endProperty 少 vision/chaos；brief 少 innerMissionProcess(Addition)
+            // ── 补齐结算字段 ──
             if (brief.getJSONObject("endProperty") != null) {
                 JSONObject ep = brief.getJSONObject("endProperty");
                 if (!ep.containsKey("vision")) {
@@ -9967,8 +10997,6 @@ public class rlv2 {
             if (!brief.containsKey("innerMissionProcessAddition")) {
                 brief.put("innerMissionProcessAddition", new JSONObject(true));
             }
-            // record 少 cntRecruitProfession/troopChars/cntArrivedNodeType/relicList/capsuleList/
-            // activeToolList/exploreToolList/zones/nodeMission —— 复用放弃结算里的构建逻辑补齐
             JSONObject settleExtra = buildGiveUpSettleContent(cur, userData);
             JSONObject extraRec = settleExtra.getJSONObject("result") == null ? null
                     : settleExtra.getJSONObject("result").getJSONObject("record");
@@ -10008,38 +11036,7 @@ public class rlv2 {
             accumulation.add(scoreTo);
             scoreObj.put("accumulation", accumulation);
 
-            // game.challenge（items/before/complete/tasks/isHighScore/score）
-            JSONObject challengeObj = new JSONObject(true);
-            challengeObj.put("items", new JSONArray());
-            challengeObj.put("before", false);
-            challengeObj.put("complete", false);
-            challengeObj.put("isHighScore", false);
-            challengeObj.put("score", score);
-            JSONArray challengeTasks = new JSONArray();
-            JSONObject detailsForTask = themeDetails(settleTheme);
-            JSONObject taskData = detailsForTask == null ? null : detailsForTask.getJSONObject("taskData");
-            JSONObject innerAddition = brief.getJSONObject("innerMissionProcessAddition");
-            if (taskData != null) {
-                for (String taskId : taskData.keySet()) {
-                    JSONObject def = taskData.getJSONObject(taskId);
-                    int target = def == null ? 1 : Math.max(1, def.getIntValue("cnt"));
-                    JSONObject t = new JSONObject(true);
-                    t.put("taskId", taskId);
-                    JSONArray pr = new JSONArray();
-                    pr.add(0);
-                    pr.add(target);
-                    t.put("progress", pr);
-                    challengeTasks.add(t);
-                    if (innerAddition != null && !innerAddition.containsKey(taskId)) {
-                        JSONArray ip = new JSONArray();
-                        ip.add(0);
-                        ip.add(target);
-                        innerAddition.put(taskId, ip);
-                    }
-                }
-            }
-            challengeObj.put("tasks", challengeTasks);
-            // record.cntRecruitProfession：按队伍里干员的职业统计（官服是 {TANK:1,CASTER:1,SNIPER:1}）
+            // record.cntRecruitProfession：按队伍里干员的职业统计
             JSONObject cntProf = record.getJSONObject("cntRecruitProfession");
             if (cntProf == null || cntProf.isEmpty()) {
                 JSONObject cp = new JSONObject(true);
@@ -10056,6 +11053,12 @@ public class rlv2 {
                 record.put("cntRecruitProfession", cp);
             }
 
+            // game.challenge（Torappu.UI.RoguelikeTopic.GameSettleChallenge：before/complete/isHighScore/score/tasks/items）
+            java.util.Map<String, String> challengeRewardSnap = snapshotRewardNodes(userData);
+            JSONObject challengeObj = settleChallengeGame(
+                    userData, uid, themeOuter, settleTheme, runMode,
+                    game.getString("predefined"), cur, record, brief, level, missedEnemies, rawScore);
+
             JSONObject gameOut = new JSONObject(true);
             gameOut.put("brief", brief);
             gameOut.put("record", record);
@@ -10064,8 +11067,10 @@ public class rlv2 {
             JSONObject result = delta(rl.getJSONObject("current"));
             JSONObject modForMedal = result.getJSONObject("playerDataDelta") == null ? null
                     : result.getJSONObject("playerDataDelta").getJSONObject("modified");
+            JSONArray medalPush = null;
             if (modForMedal != null) {
-                // 官服 delta.modified.rlv2.outer.<theme> 带着局外结算（bp/buff/bank/collect/record）
+                mergeRewardSnapshotDiff(modForMedal, userData, challengeRewardSnap);
+                // 官服 delta.modified.rlv2.outer.<theme> 带着局外结算（bp/buff/bank/mission/collect/record/challenge）
                 JSONObject rlv2Mod = modForMedal.getJSONObject("rlv2");
                 if (rlv2Mod != null && themeOuter != null && settleTheme != null && !settleTheme.isEmpty()) {
                     JSONObject outerDelta = new JSONObject(true);
@@ -10074,6 +11079,9 @@ public class rlv2 {
                     oneTheme.put("bp", themeOuter.getJSONObject("bp"));
                     oneTheme.put("buff", themeOuter.getJSONObject("buff"));
                     oneTheme.put("bank", themeOuter.getJSONObject("bank"));
+                    if (themeOuter.getJSONObject("mission") != null) {
+                        oneTheme.put("mission", themeOuter.getJSONObject("mission"));
+                    }
                     JSONObject collect = themeOuter.getJSONObject("collect");
                     if (collect != null) {
                         oneTheme.put("collect", collect);
@@ -10103,15 +11111,21 @@ public class rlv2 {
                     troopDelta.put("chars", charsDelta);
                     modForMedal.put("troop", troopDelta);
                 }
-                // 官服 delta.modified 里还有 medal（结算面板要读）
+                // 实时同步肉鸽蚀刻章增量与 pushMessage
+                medalPush = com.hypergryph.arknights.core.function.MedalHelper
+                        .syncAndPutDelta(userData, modForMedal, (JSONArray) null);
                 if (!modForMedal.containsKey("medal")) {
                     JSONObject medal = new JSONObject(true);
                     medal.put("medals", new JSONObject(true));
                     modForMedal.put("medal", medal);
                 }
             }
+            userDao.setUserData(uid, userData);
             result.put("game", gameOut);
             result.put("outer", outerSummary);
+            if (medalPush != null && !medalPush.isEmpty()) {
+                result.put("pushMessage", medalPush);
+            }
             return result;
         }
     }
@@ -10319,6 +11333,1051 @@ public class rlv2 {
             }
         }
         return null;
+    }
+
+    // ─────────────────── 深入调查（CHALLENGE）结算、18 类任务判定、首通领奖与解锁链 ───────────────────
+
+    private static JSONObject settleChallengeGame(JSONObject userData, long uid, JSONObject themeOuter,
+                                                  String theme, String runMode, String predefinedId,
+                                                  JSONObject cur, JSONObject record, JSONObject brief,
+                                                  int level, int missedEnemies, int rawScore) {
+        JSONObject challengeObj = new JSONObject(true);
+        JSONArray grantedItems = new JSONArray();
+        JSONArray taskStatuses = new JSONArray();
+        challengeObj.put("before", false);
+        challengeObj.put("complete", false);
+        challengeObj.put("isHighScore", false);
+        challengeObj.put("score", 0);
+        challengeObj.put("tasks", taskStatuses);
+        challengeObj.put("items", grantedItems);
+
+        if (!"CHALLENGE".equals(runMode) || predefinedId == null || predefinedId.isEmpty() || theme == null) {
+            return challengeObj;
+        }
+        JSONObject details = themeDetails(theme);
+        JSONObject challenges = details == null ? null : details.getJSONObject("challenges");
+        JSONObject challengeDef = challenges == null ? null : challenges.getJSONObject(predefinedId);
+        if (challengeDef == null) {
+            ArknightsApplication.LOGGER.warn("[rlv2] 深入调查未找到定义 theme={} predefinedId={}", theme, predefinedId);
+            return challengeObj;
+        }
+
+        // 确保 outer.<theme>.challenge 存档节点完整
+        JSONObject challengeOuter = null;
+        if (themeOuter != null) {
+            challengeOuter = themeOuter.getJSONObject("challenge");
+            if (challengeOuter == null) {
+                challengeOuter = new JSONObject(true);
+                themeOuter.put("challenge", challengeOuter);
+            }
+            if (challengeOuter.getJSONObject("reward") == null) {
+                challengeOuter.put("reward", new JSONObject(true));
+            }
+            if (challengeOuter.getJSONObject("grade") == null) {
+                challengeOuter.put("grade", new JSONObject(true));
+            }
+            if (challengeOuter.getJSONObject("collect") == null) {
+                challengeOuter.put("collect", new JSONObject(true));
+            }
+            if (challengeOuter.getJSONObject("highScore") == null) {
+                challengeOuter.put("highScore", new JSONObject(true));
+            }
+        }
+        JSONObject gradeMap = challengeOuter == null ? null : challengeOuter.getJSONObject("grade");
+        JSONObject rewardMap = challengeOuter == null ? null : challengeOuter.getJSONObject("reward");
+        JSONObject highScoreMap = challengeOuter == null ? null : challengeOuter.getJSONObject("highScore");
+
+        boolean beforeComplete = gradeMap != null && "COMPLETE".equals(gradeMap.getString(predefinedId));
+        JSONObject taskDefs = challengeDef.getJSONObject("challengeTasks");
+        JSONObject innerAddition = brief == null ? null : brief.getJSONObject("innerMissionProcessAddition");
+        boolean allDone = taskDefs != null && !taskDefs.isEmpty();
+        if (taskDefs != null) {
+            for (String taskId : taskDefs.keySet()) {
+                JSONObject taskDef = taskDefs.getJSONObject(taskId);
+                int[] prog = evaluateChallengeTask(taskDef, cur, record, brief, level, missedEnemies);
+                int curVal = prog[0];
+                int target = Math.max(1, prog[1]);
+                if (curVal < target) {
+                    allDone = false;
+                }
+                JSONObject t = new JSONObject(true);
+                t.put("taskId", taskId);
+                JSONArray pr = new JSONArray();
+                pr.add(Math.min(curVal, target));
+                pr.add(target);
+                t.put("progress", pr);
+                taskStatuses.add(t);
+                if (innerAddition != null) {
+                    JSONArray ip = new JSONArray();
+                    ip.add(Math.min(curVal, target));
+                    ip.add(target);
+                    innerAddition.put(taskId, ip);
+                }
+            }
+        }
+
+        int challengeScore = Math.max(0, rawScore);
+        int oldHigh = highScoreMap == null ? 0 : highScoreMap.getIntValue(predefinedId);
+        boolean isHighScore = challengeScore > oldHigh;
+        if (highScoreMap != null && isHighScore) {
+            highScoreMap.put(predefinedId, challengeScore);
+        }
+
+        if (allDone && challengeOuter != null) {
+            gradeMap.put(predefinedId, "COMPLETE");
+            if (!rewardMap.containsKey(predefinedId)) {
+                JSONArray rewards = challengeDef.getJSONArray("rewards");
+                if (rewards != null) {
+                    for (int i = 0; i < rewards.size(); i++) {
+                        JSONObject rw = rewards.getJSONObject(i);
+                        if (rw == null) {
+                            continue;
+                        }
+                        grantRewardItemViaProcessArray(userData, uid, i,
+                                rw.getString("type"), rw.getString("id"), rw.getIntValue("count"), grantedItems);
+                    }
+                }
+                rewardMap.put(predefinedId, 1);
+                ArknightsApplication.LOGGER.info("[rlv2] 深入调查 {} 首通完成，发放 {} 项奖励",
+                        predefinedId, grantedItems.size());
+            }
+            unlockNextChallenges(challengeOuter, theme);
+        }
+
+        challengeObj.put("before", beforeComplete);
+        challengeObj.put("complete", allDone);
+        challengeObj.put("isHighScore", isHighScore);
+        challengeObj.put("score", challengeScore);
+        return challengeObj;
+    }
+
+    private static int[] evaluateChallengeTask(JSONObject taskDef, JSONObject cur, JSONObject record,
+                                               JSONObject brief, int level, int missedEnemies) {
+        if (taskDef == null) {
+            return new int[]{0, 1};
+        }
+        String cc = taskDef.getString("completionClass");
+        JSONArray params = taskDef.getJSONArray("completionParams");
+        String p0 = params != null && params.size() > 0 ? params.getString(0) : "1";
+        String p1 = params != null && params.size() > 1 ? params.getString(1) : null;
+        String p2 = params != null && params.size() > 2 ? params.getString(2) : null;
+        String p3 = params != null && params.size() > 3 ? params.getString(3) : null;
+        int target = Math.max(1, intOrDefault(p0, 1));
+        if (cc == null) {
+            return new int[]{0, target};
+        }
+        int val = 0;
+        switch (cc) {
+            case "NODE_ENTER": {
+                JSONObject byType = record.getJSONObject("cntNodeByType");
+                if (byType != null && p1 != null) {
+                    for (String t : p1.split(",")) {
+                        val += byType.getIntValue(t.trim());
+                    }
+                }
+                break;
+            }
+            case "ZONE_ENTER":
+                val = level;
+                break;
+            case "CERTAIN_ZONE_ENTER": {
+                JSONObject entered = record.getJSONObject("cntZoneEntered");
+                if (p1 != null) {
+                    if (entered != null && entered.getIntValue(p1.trim()) > 0) {
+                        val = 1;
+                    } else if (p1.startsWith("zone_")) {
+                        int needFloor = intOrDefault(p1.substring("zone_".length()), 99);
+                        val = level >= needFloor ? 1 : 0;
+                    }
+                }
+                break;
+            }
+            case "ITEM_COST": {
+                if ("GOLD".equals(p1)) {
+                    val = record.getIntValue("cntUseGold");
+                } else if ("KEY_POINT".equals(p1)) {
+                    val = record.getIntValue("cntUseKey");
+                } else if ("DICE_POINT".equals(p1)) {
+                    val = record.getIntValue("cntUseDice");
+                } else if ("HP".equals(p1)) {
+                    val = record.getIntValue("cntUseHp");
+                } else {
+                    val = record.getIntValue("cntUseItem");
+                }
+                break;
+            }
+            case "ITEM_GET": {
+                if ("POPULATION".equals(p1)) {
+                    val = record.getIntValue("cntGainPopulation");
+                } else if ("RELIC".equals(p1)) {
+                    val = Math.max(0, record.getIntValue("cntGainRelic") - record.getIntValue("cntInitRelic"));
+                } else if ("GOLD".equals(p1)) {
+                    val = record.getIntValue("cntGainGold");
+                } else {
+                    val = record.getIntValue("cntGainItem");
+                }
+                break;
+            }
+            case "CHAR_RECRUIT": {
+                JSONObject byProf = record.getJSONObject("cntRecruitProfession");
+                if (byProf != null && p1 != null) {
+                    for (String prof : p1.split(",")) {
+                        val += byProf.getIntValue(prof.trim());
+                    }
+                }
+                break;
+            }
+            case "CHAR_RECRUIT_RARITY": {
+                JSONObject byRarity = record.getJSONObject("cntRecruitRarity");
+                if (p1 != null) {
+                    java.util.Set<String> want = new java.util.HashSet<>();
+                    for (String r : p1.split(",")) {
+                        want.add(r.trim());
+                    }
+                    if (byRarity != null && !byRarity.isEmpty()) {
+                        for (String r : want) {
+                            val += byRarity.getIntValue(r);
+                        }
+                    } else if (cur != null && cur.getJSONObject("troop") != null
+                            && cur.getJSONObject("troop").getJSONObject("chars") != null) {
+                        JSONObject chars = cur.getJSONObject("troop").getJSONObject("chars");
+                        for (String k : chars.keySet()) {
+                            JSONObject c = chars.getJSONObject(k);
+                            int rIdx = c == null ? -1 : charRarityIndex(c.getString("charId"));
+                            if (rIdx >= 0 && want.contains(String.valueOf(rIdx))) {
+                                val++;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            case "ENEMY_ESCAPE":
+                val = missedEnemies;
+                break;
+            case "ENDING_PASS": {
+                boolean ok = brief != null && brief.getIntValue("success") == 1;
+                if (ok) {
+                    String ending = brief.getString("ending");
+                    if (p1 == null || p1.isEmpty() || ending == null || ending.isEmpty()) {
+                        val = 1;
+                    } else {
+                        for (String e : p1.split(",")) {
+                            if (ending.equals(e.trim())) {
+                                val = 1;
+                                break;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
+            case "ENDING_PROFESSION_PASS": {
+                boolean ok = brief != null && brief.getIntValue("success") == 1;
+                if (ok) {
+                    boolean endingMatch = true;
+                    String ending = brief.getString("ending");
+                    if (p1 != null && !p1.isEmpty() && ending != null && !ending.isEmpty()) {
+                        endingMatch = false;
+                        for (String e : p1.split(",")) {
+                            if (ending.equals(e.trim())) {
+                                endingMatch = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (endingMatch && p2 != null) {
+                        int needCnt = Math.max(1, intOrDefault(p3, 1));
+                        int haveProf = 0;
+                        if (cur != null && cur.getJSONObject("troop") != null
+                                && cur.getJSONObject("troop").getJSONObject("chars") != null) {
+                            JSONObject chars = cur.getJSONObject("troop").getJSONObject("chars");
+                            for (String k : chars.keySet()) {
+                                JSONObject c = chars.getJSONObject(k);
+                                String prof = c == null ? null : charProfession(c.getString("charId"));
+                                if (p2.trim().equals(prof)) {
+                                    haveProf++;
+                                }
+                            }
+                        }
+                        if (haveProf >= needCnt) {
+                            val = 1;
+                        }
+                    }
+                }
+                break;
+            }
+            case "LEVEL_REACH": {
+                JSONObject prop = cur == null || cur.getJSONObject("player") == null ? null
+                        : cur.getJSONObject("player").getJSONObject("property");
+                val = prop == null ? 1 : prop.getIntValue("level");
+                break;
+            }
+            case "VISION_REACH": {
+                int needVision = Math.max(1, intOrDefault(p1, 1));
+                int visionVal = 0;
+                JSONObject mod = cur == null ? null : cur.getJSONObject("module");
+                JSONObject vis = mod == null ? null : mod.getJSONObject("vision");
+                if (vis != null) {
+                    visionVal = vis.getIntValue("value");
+                }
+                val = visionVal >= needVision ? 1 : 0;
+                break;
+            }
+            case "ENEMY_KILL":
+                val = record.getIntValue("cntKillEnemy");
+                break;
+            case "TOTEM_USE":
+                val = record.getIntValue("cntUseTotem");
+                break;
+            case "BATTLE_STATE":
+                val = record.getIntValue("cntPerfectBattle");
+                break;
+            case "CERTAIN_ENEMY_KILL": {
+                JSONObject byEnemy = record.getJSONObject("cntKillByEnemy");
+                if (byEnemy != null && p1 != null) {
+                    for (String eid : p1.split(",")) {
+                        val += byEnemy.getIntValue(eid.trim());
+                    }
+                }
+                break;
+            }
+            case "ENEMY_KILL_EXCLUDE": {
+                int totalKill = record.getIntValue("cntKillEnemy");
+                int excluded = 0;
+                JSONObject byEnemy = record.getJSONObject("cntKillByEnemy");
+                if (byEnemy != null && p1 != null) {
+                    for (String eid : p1.split(",")) {
+                        excluded += byEnemy.getIntValue(eid.trim());
+                    }
+                }
+                val = Math.max(0, totalKill - excluded);
+                break;
+            }
+            case "SPZONE_NODE_UNLOCK":
+                val = Math.max(record.getIntValue("cntSpZoneNodeUnlock"), record.getIntValue("cntArrivedNode"));
+                break;
+            default:
+                val = 0;
+                break;
+        }
+        return new int[]{Math.max(0, val), target};
+    }
+
+    private static void unlockNextChallenges(JSONObject challengeOuter, String theme) {
+        if (challengeOuter == null || theme == null) {
+            return;
+        }
+        JSONObject details = themeDetails(theme);
+        JSONObject challenges = details == null ? null : details.getJSONObject("challenges");
+        JSONObject grade = challengeOuter.getJSONObject("grade");
+        if (challenges == null || grade == null) {
+            return;
+        }
+        java.util.Map<String, String> nameToCid = new java.util.HashMap<>();
+        java.util.Map<String, Integer> groupCompleted = new java.util.HashMap<>();
+        for (String cid : challenges.keySet()) {
+            JSONObject c = challenges.getJSONObject(cid);
+            if (c == null) {
+                continue;
+            }
+            String cName = c.getString("challengeName");
+            if (cName != null && !cName.isEmpty()) {
+                nameToCid.put(cName, cid);
+            }
+            String gName = c.getString("challengeGroupName");
+            if (gName != null && !gName.isEmpty() && "COMPLETE".equals(grade.getString(cid))) {
+                groupCompleted.put(gName, groupCompleted.getOrDefault(gName, 0) + 1);
+            }
+        }
+        for (String cid : challenges.keySet()) {
+            String curState = grade.getString(cid);
+            if ("COMPLETE".equals(curState) || "UNLOCKED".equals(curState)) {
+                continue;
+            }
+            JSONObject c = challenges.getJSONObject(cid);
+            if (c == null) {
+                continue;
+            }
+            String desc = c.getString("challengeUnlockDesc");
+            if (desc == null || desc.isEmpty()) {
+                grade.put(cid, "UNLOCKED");
+                continue;
+            }
+            int lt = desc.indexOf('<');
+            int gt = desc.indexOf('>', lt + 1);
+            if (lt >= 0 && gt > lt + 1) {
+                String ref = desc.substring(lt + 1, gt);
+                String preCid = nameToCid.get(ref);
+                if (preCid != null) {
+                    if ("COMPLETE".equals(grade.getString(preCid))) {
+                        grade.put(cid, "UNLOCKED");
+                        ArknightsApplication.LOGGER.info("[rlv2] 深入调查自动解锁 {}（前置 {} 已完成）", cid, preCid);
+                    }
+                } else if (groupCompleted.containsKey(ref)) {
+                    int need = (desc.contains("三个") || desc.contains("3")) ? 3 : 1;
+                    if (groupCompleted.get(ref) >= need) {
+                        grade.put(cid, "UNLOCKED");
+                        ArknightsApplication.LOGGER.info("[rlv2] 深入调查自动解锁 {}（前置组 {} 完成 {} >= {}）",
+                                cid, ref, groupCompleted.get(ref), need);
+                    }
+                }
+            }
+        }
+    }
+
+    // ─────────────────── 全 6 代 26 结局统一引擎与 Boss 关池分配 ───────────────────
+
+    private static java.util.Set<String> ownedRunRelics(JSONObject cur) {
+        java.util.Set<String> have = new java.util.HashSet<>();
+        if (cur == null) {
+            return have;
+        }
+        JSONObject inv = cur.getJSONObject("inventory");
+        JSONObject relic = inv == null ? null : inv.getJSONObject("relic");
+        if (relic != null) {
+            for (String k : relic.keySet()) {
+                JSONObject r = relic.getJSONObject(k);
+                String id = r == null ? null : r.getString("id");
+                if (id != null && !id.isEmpty()) {
+                    have.add(id);
+                }
+            }
+        }
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec != null) {
+            Object rl = rec.get("relicList");
+            if (rl instanceof JSONArray) {
+                JSONArray arr = (JSONArray) rl;
+                for (int i = 0; i < arr.size(); i++) {
+                    Object o = arr.get(i);
+                    if (o instanceof JSONObject) {
+                        String id = ((JSONObject) o).getString("id");
+                        if (id != null) {
+                            have.add(id);
+                        }
+                    } else if (o instanceof String) {
+                        have.add((String) o);
+                    }
+                }
+            } else if (rl instanceof JSONObject) {
+                JSONObject obj = (JSONObject) rl;
+                for (String k : obj.keySet()) {
+                    JSONObject one = obj.getJSONObject(k);
+                    String id = one == null ? null : one.getString("id");
+                    if (id != null) {
+                        have.add(id);
+                    }
+                }
+            }
+            JSONArray feats = rec.getJSONArray("endingFeatures");
+            if (feats != null) {
+                for (int i = 0; i < feats.size(); i++) {
+                    String f = feats.getString(i);
+                    if (f != null) {
+                        have.add(f);
+                    }
+                }
+            }
+        }
+        return have;
+    }
+
+    private static boolean hasAnyPrefix(java.util.Set<String> have, String... prefixes) {
+        for (String id : have) {
+            for (String p : prefixes) {
+                if (id.equals(p) || id.startsWith(p)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isEndingTriggerRelic(String relicId) {
+        if (relicId == null || relicId.isEmpty()) {
+            return false;
+        }
+        return relicId.contains("_relic_final_")
+                || relicId.contains("_relic_boss_")
+                || relicId.contains("_feature_ending_")
+                || relicId.contains("_end_2_change")
+                || "rogue_1_relic_m16".equals(relicId)
+                || "rogue_1_relic_m21".equals(relicId)
+                || "rogue_1_relic_n02".equals(relicId)
+                || "rogue_2_relic_grace_88".equals(relicId)
+                || "rogue_2_relic_grace_89".equals(relicId)
+                || "rogue_2_relic_grace_90".equals(relicId)
+                || "rogue_2_relic_curse_8".equals(relicId);
+    }
+
+    private static int targetMaxFloorForTheme(JSONObject cur, String theme) {
+        if (theme == null) {
+            return 5;
+        }
+        java.util.Set<String> have = ownedRunRelics(cur);
+        JSONObject eflags = endingFlags(cur);
+        switch (theme) {
+            case "rogue_1":
+                if (have.contains("rogue_1_relic_n02") || have.contains("rogue_1_relic_m21")) {
+                    return 6;
+                }
+                return 5;
+            case "rogue_2":
+                if (have.contains("rogue_2_relic_curse_8")
+                        || eflags.getBooleanValue("ro2_end3") || eflags.getBooleanValue("ro2_end4")) {
+                    return 6;
+                }
+                return 5;
+            case "rogue_3":
+                if (have.contains("rogue_3_relic_boss_4a") || have.contains("rogue_3_relic_boss_4b")) {
+                    return 7;
+                }
+                if (have.contains("rogue_3_relic_boss_2") || have.contains("rogue_3_relic_boss_2b")) {
+                    return 6;
+                }
+                return 5;
+            case "rogue_4":
+                if (have.contains("rogue_4_relic_final_11") || have.contains("rogue_4_relic_final_8")
+                        || have.contains("rogue_4_relic_final_9") || have.contains("rogue_4_relic_final_10")) {
+                    return 8;
+                }
+                if (have.contains("rogue_4_relic_final_6") || have.contains("rogue_4_relic_final_5")) {
+                    return 7;
+                }
+                if (have.contains("rogue_4_relic_final_4") || have.contains("rogue_4_relic_final_2")) {
+                    return 6;
+                }
+                return 5;
+            case "rogue_5":
+                if (hasAnyPrefix(have, "rogue_5_feature_ending_5") || eflags.getBooleanValue("ro5_end5")) {
+                    return 8;
+                }
+                if (have.contains("rogue_5_relic_final_7")) {
+                    return 7;
+                }
+                if (have.contains("rogue_5_relic_final_1") || have.contains("rogue_5_relic_final_2")
+                        || have.contains("rogue_5_relic_final_3") || have.contains("rogue_5_relic_final_6")
+                        || have.contains("rogue_5_feature_ending_3")) {
+                    return 6;
+                }
+                return 5;
+            case "rogue_6":
+                if (have.contains("rogue_6_relic_final_7") || have.contains("rogue_6_relic_final_8")
+                        || eflags.getBooleanValue("prayer")) {
+                    return 7;
+                }
+                if (have.contains("rogue_6_relic_final_3")) {
+                    return 6;
+                }
+                return 5;
+            default:
+                int official = com.hypergryph.arknights.core.function.RogueMapGen.officialZoneCount(theme);
+                return official > 0 ? Math.min(official, 5) : 5;
+        }
+    }
+
+    private static String resolveEndingAllThemes(JSONObject cur, String theme, int level, String fallback) {
+        if (theme == null) {
+            return fallback != null && !fallback.isEmpty() ? fallback : "ro_ending_1";
+        }
+        java.util.Set<String> have = ownedRunRelics(cur);
+        JSONObject eflags = endingFlags(cur);
+        switch (theme) {
+            case "rogue_1":
+                if (have.contains("rogue_1_relic_n02")) return "ro_ending_4";
+                if (have.contains("rogue_1_relic_m21")) return "ro_ending_3";
+                if (have.contains("rogue_1_relic_m16")) return "ro_ending_2";
+                return "ro_ending_1";
+            case "rogue_2":
+                if (eflags.getBooleanValue("ro2_end4")) return "ro2_ending_4";
+                if (have.contains("rogue_2_relic_curse_8") || eflags.getBooleanValue("ro2_end3")) return "ro2_ending_3";
+                if (have.contains("rogue_2_relic_grace_88") || have.contains("rogue_2_relic_grace_89")
+                        || have.contains("rogue_2_relic_grace_90")) return "ro2_ending_2";
+                return "ro2_ending_1";
+            case "rogue_3":
+                if (have.contains("rogue_3_relic_boss_4a") || have.contains("rogue_3_relic_boss_4b")) return "ro3_ending_4";
+                if (have.contains("rogue_3_relic_boss_2") || have.contains("rogue_3_relic_boss_2b")) return "ro3_ending_3";
+                if (have.contains("rogue_3_relic_boss_1") || hasAnyPrefix(have, "rogue_3_feature_ending_2")) return "ro3_ending_2";
+                return "ro3_ending_1";
+            case "rogue_4":
+                if (have.contains("rogue_4_relic_final_11") || have.contains("rogue_4_relic_final_8")
+                        || have.contains("rogue_4_relic_final_9") || have.contains("rogue_4_relic_final_10")) return "ro4_ending_5";
+                if (have.contains("rogue_4_relic_final_6") || have.contains("rogue_4_relic_final_5")) return "ro4_ending_4";
+                if (have.contains("rogue_4_relic_final_4") || have.contains("rogue_4_relic_final_2")) return "ro4_ending_3";
+                if (have.contains("rogue_4_relic_final_1") || hasAnyPrefix(have, "rogue_4_feature_ending_2")) return "ro4_ending_2";
+                return "ro4_ending_1";
+            case "rogue_5":
+                if (hasAnyPrefix(have, "rogue_5_feature_ending_5") || eflags.getBooleanValue("ro5_end5")) return "ro5_ending_5";
+                if (have.contains("rogue_5_relic_final_7")) return "ro5_ending_4";
+                if (have.contains("rogue_5_relic_final_1") || have.contains("rogue_5_relic_final_2")
+                        || have.contains("rogue_5_relic_final_3") || have.contains("rogue_5_relic_final_6")
+                        || have.contains("rogue_5_feature_ending_3")) return "ro5_ending_3";
+                if (have.contains("rogue_5_relic_final_4") || hasAnyPrefix(have, "rogue_5_feature_ending_2")) return "ro5_ending_2";
+                return "ro5_ending_1";
+            case "rogue_6":
+                if (have.contains("rogue_6_relic_final_7") || have.contains("rogue_6_relic_final_8")
+                        || eflags.getBooleanValue("prayer")) return "ro6_ending_4";
+                if (have.contains("rogue_6_relic_final_3")) return "ro6_ending_3";
+                if (have.contains("rogue_6_relic_final_1") && have.contains("rogue_6_relic_final_2")) return "ro6_ending_2";
+                return "ro6_ending_1";
+            default:
+                return fallback != null && !fallback.isEmpty() ? fallback : defaultEnding(theme);
+        }
+    }
+
+    private static boolean isEnding2Active(JSONObject cur, String theme) {
+        java.util.Set<String> have = ownedRunRelics(cur);
+        switch (theme == null ? "" : theme) {
+            case "rogue_1": return have.contains("rogue_1_relic_m16");
+            case "rogue_2": return have.contains("rogue_2_relic_grace_88") || have.contains("rogue_2_relic_grace_89") || have.contains("rogue_2_relic_grace_90");
+            case "rogue_3": return have.contains("rogue_3_relic_boss_1") || hasAnyPrefix(have, "rogue_3_feature_ending_2");
+            case "rogue_4": return have.contains("rogue_4_relic_final_1") || hasAnyPrefix(have, "rogue_4_feature_ending_2");
+            case "rogue_5": return have.contains("rogue_5_relic_final_4") || hasAnyPrefix(have, "rogue_5_feature_ending_2");
+            case "rogue_6": return have.contains("rogue_6_relic_final_1") && have.contains("rogue_6_relic_final_2");
+            default: return false;
+        }
+    }
+
+    private static String pickFirstExistingStage(JSONObject stages, String nodeKey, String... candidates) {
+        java.util.List<String> exact = new java.util.ArrayList<>();
+        for (String c : candidates) {
+            if (stages.containsKey(c)) {
+                exact.add(c);
+            } else {
+                for (String k : stages.keySet()) {
+                    if (k.startsWith(c)) {
+                        exact.add(k);
+                    }
+                }
+            }
+        }
+        if (exact.isEmpty()) {
+            return null;
+        }
+        java.util.Collections.sort(exact);
+        int h = nodeKey == null ? 0 : Math.abs(nodeKey.hashCode());
+        return exact.get(h % exact.size());
+    }
+
+    private static String pickBossStageForFloor(JSONObject cur, String theme, int floor,
+                                                JSONObject stages, String nodeKey, boolean isSavage) {
+        if (stages == null || theme == null) {
+            return null;
+        }
+        String prefix = themePrefix(theme);
+        java.util.Set<String> have = ownedRunRelics(cur);
+        JSONObject eflags = endingFlags(cur);
+        boolean end2 = isEnding2Active(cur, theme);
+
+        if (isSavage && "rogue_6".equals(theme) && floor <= 4 && stages.containsKey("ro6_s_1")) {
+            return "ro6_s_1";
+        }
+        if (floor <= 3) {
+            String picked = pickFirstExistingStage(stages, nodeKey,
+                    prefix + "_b_1", prefix + "_b_2", prefix + "_b_3");
+            if (picked != null) {
+                return picked;
+            }
+        } else if (floor == 4) {
+            if (isSavage && "rogue_6".equals(theme) && stages.containsKey("ro6_s_1")) {
+                return "ro6_s_1";
+            }
+            String picked = pickFirstExistingStage(stages, nodeKey,
+                    prefix + "_b_3", prefix + "_b_2", prefix + "_b_1");
+            if (picked != null) {
+                return picked;
+            }
+        } else if (floor == 5) {
+            if ("rogue_1".equals(theme)) {
+                return pickFirstExistingStage(stages, nodeKey, end2 ? "ro1_b_7" : "ro1_b_6");
+            }
+            return pickFirstExistingStage(stages, nodeKey, end2 ? prefix + "_b_5" : prefix + "_b_4");
+        } else if (floor == 6) {
+            if ("rogue_1".equals(theme)) {
+                return pickFirstExistingStage(stages, nodeKey, have.contains("rogue_1_relic_n02") ? "ro1_b_9" : "ro1_b_8");
+            }
+            if ("rogue_2".equals(theme)) {
+                return pickFirstExistingStage(stages, nodeKey, eflags.getBooleanValue("ro2_end4") ? "ro2_b_7" : "ro2_b_6");
+            }
+            return pickFirstExistingStage(stages, nodeKey, prefix + "_b_6");
+        } else if (floor == 7) {
+            return pickFirstExistingStage(stages, nodeKey, prefix + "_b_7");
+        } else if (floor >= 8) {
+            if ("rogue_4".equals(theme)) {
+                return pickFirstExistingStage(stages, nodeKey, "ro4_b_8", "ro4_b_9");
+            }
+            if ("rogue_5".equals(theme)) {
+                return pickFirstExistingStage(stages, nodeKey, "ro5_b_10", "ro5_b_9_a");
+            }
+        }
+        // 兜底：从该主题全部 isBoss==1 或 _b_ 关卡中确定性选取
+        java.util.List<String> allBoss = new java.util.ArrayList<>();
+        for (String id : stages.keySet()) {
+            JSONObject def = stages.getJSONObject(id);
+            if ((def != null && def.getIntValue("isBoss") == 1) || id.contains("_b_")) {
+                allBoss.add(id);
+            }
+        }
+        if (allBoss.isEmpty()) {
+            return null;
+        }
+        java.util.Collections.sort(allBoss);
+        int h = nodeKey == null ? 0 : Math.abs(nodeKey.hashCode());
+        return allBoss.get(h % allBoss.size());
+    }
+
+    private static void refreshBossStagesForEndingChange(JSONObject cur, String theme) {
+        if (cur == null || theme == null) {
+            return;
+        }
+        JSONObject details = themeDetails(theme);
+        JSONObject stages = details == null ? null : details.getJSONObject("stages");
+        JSONObject zones = cur.getJSONObject("map") == null ? null
+                : cur.getJSONObject("map").getJSONObject("zones");
+        if (stages == null || zones == null) {
+            return;
+        }
+        for (String zk : zones.keySet()) {
+            JSONObject zObj = zones.getJSONObject(zk);
+            int zLevel = currentLevel(cur);
+            String zoneIdStr = zObj == null ? null : zObj.getString("id");
+            if (zoneIdStr != null && !zoneIdStr.isEmpty()) {
+                java.util.regex.Matcher mStd = java.util.regex.Pattern.compile("^zone_(\\d+)$").matcher(zoneIdStr);
+                java.util.regex.Matcher mPortal = java.util.regex.Pattern.compile("^zone_portal_[^_]+_(\\d+)_").matcher(zoneIdStr);
+                if (mStd.find()) {
+                    zLevel = intOrDefault(mStd.group(1), zLevel);
+                } else if (mPortal.find()) {
+                    zLevel = intOrDefault(mPortal.group(1), zLevel);
+                }
+            }
+            if (zLevel < 5) {
+                continue;
+            }
+            JSONObject nodes = zObj == null ? null : zObj.getJSONObject("nodes");
+            if (nodes == null) {
+                continue;
+            }
+            for (String nk : nodes.keySet()) {
+                JSONObject n = nodes.getJSONObject(nk);
+                if (n == null) {
+                    continue;
+                }
+                int t = n.getIntValue("type");
+                if (t == 4 || t == 134217728) {
+                    String newStage = pickBossStageForFloor(cur, theme, zLevel, stages, nk, t == 134217728);
+                    if (newStage != null) {
+                        n.put("stage", newStage);
+                    }
+                }
+            }
+        }
+    }
+
+    private static String nextEndingChainScene(JSONObject cur, String theme, JSONObject scenes) {
+        if (cur == null || theme == null || scenes == null) {
+            return null;
+        }
+        java.util.Set<String> have = ownedRunRelics(cur);
+        String[] candidates;
+        switch (theme) {
+            case "rogue_1":
+                if (!have.contains("rogue_1_relic_m16")) candidates = new String[]{"scene_hidden1_enter", "scene_hidden2_enter"};
+                else if (!have.contains("rogue_1_relic_m21")) candidates = new String[]{"scene_hidden2_enter"};
+                else candidates = new String[0];
+                break;
+            case "rogue_2":
+                if (!have.contains("rogue_2_relic_curse_8")) candidates = new String[]{"scene_ro2_bossa1_enter", "scene_ro2_bossb1_enter", "scene_ro2_bossb2_enter", "scene_ro2_bossc2_enter"};
+                else candidates = new String[]{"scene_ro2_bossb3_enter", "scene_ro2_bossc3_enter"};
+                break;
+            case "rogue_3":
+                if (!have.contains("rogue_3_relic_boss_1")) candidates = new String[]{"scene_ro3_story1_enter"};
+                else candidates = new String[0];
+                break;
+            case "rogue_4":
+                if (!have.contains("rogue_4_relic_final_1")) candidates = new String[]{"scene_ro4_end1_enter", "scene_ro4_end2_enter"};
+                else candidates = new String[]{"scene_ro4_end2_enter"};
+                break;
+            case "rogue_5":
+                if (!have.contains("rogue_5_relic_final_4")) candidates = new String[]{"scene_ro5_end1_enter", "scene_ro5_portalboss_enter", "scene_ro5_end4_enter"};
+                else candidates = new String[]{"scene_ro5_portalboss_enter", "scene_ro5_end4_enter"};
+                break;
+            default:
+                candidates = new String[0];
+                break;
+        }
+        for (String s : candidates) {
+            if (scenes.containsKey(s)) {
+                return s;
+            }
+        }
+        return null;
+    }
+
+    // ─────────────────── 跨局银行双向同步 / 局外进度落盘 / 14 项肉鸽蚀刻章计数 ───────────────────
+
+    private static boolean hasThemeSpecCharInTroop(JSONObject cur, String theme) {
+        if (cur == null || theme == null) {
+            return false;
+        }
+        JSONObject troop = cur.getJSONObject("troop");
+        JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+        if (chars == null || chars.isEmpty()) {
+            return false;
+        }
+        for (String k : chars.keySet()) {
+            JSONObject c = chars.getJSONObject(k);
+            String cid = c == null ? null : c.getString("charId");
+            if (cid == null) {
+                continue;
+            }
+            if ("rogue_1".equals(theme) && ("char_512_aprot".equals(cid) || "char_4025_aprot2".equals(cid))) return true;
+            if ("rogue_2".equals(theme) && "char_4066_highmo".equals(cid)) return true;
+            if ("rogue_3".equals(theme) && "char_4102_threye".equals(cid)) return true;
+            if ("rogue_4".equals(theme) && "char_4151_tinman".equals(cid)) return true;
+        }
+        return false;
+    }
+
+    private static JSONObject syncOuterBank(JSONObject userData, String theme, int currentGold, int addPut) {
+        if (userData == null || theme == null || theme.isEmpty()) {
+            return null;
+        }
+        JSONObject themeOuter = Rlv2Helper.outerTheme(userData, theme);
+        if (themeOuter == null) {
+            return null;
+        }
+        JSONObject bank = themeOuter.getJSONObject("bank");
+        if (bank == null) {
+            bank = new JSONObject(true);
+            bank.put("show", true);
+            bank.put("current", 0);
+            bank.put("record", 0);
+            bank.put("totalPut", 0);
+            bank.put("reward", new JSONObject(true));
+            themeOuter.put("bank", bank);
+        }
+        bank.put("show", true);
+        int safeCur = Math.max(0, currentGold);
+        bank.put("current", safeCur);
+        int rec = Math.max(bank.getIntValue("record"), safeCur);
+        bank.put("record", rec);
+        int totalPut = bank.getIntValue("totalPut") + Math.max(0, addPut);
+        bank.put("totalPut", totalPut);
+        JSONObject rewardMap = bank.getJSONObject("reward");
+        if (rewardMap == null) {
+            rewardMap = new JSONObject(true);
+            bank.put("reward", rewardMap);
+        }
+        JSONObject details = themeDetails(theme);
+        JSONObject gameConst = details == null ? null : details.getJSONObject("gameConst");
+        String countType = gameConst == null ? "HIGHEST_RECORD" : gameConst.getString("bankRewardCountType");
+        int metric = "TOTAL_SUM".equals(countType) ? totalPut : Math.max(rec, safeCur);
+        JSONArray bankRewards = details == null ? null : details.getJSONArray("bankRewards");
+        if (bankRewards != null) {
+            for (int i = 0; i < bankRewards.size(); i++) {
+                JSONObject rw = bankRewards.getJSONObject(i);
+                if (rw == null) {
+                    continue;
+                }
+                String rwId = rw.getString("rewardId");
+                if (rwId == null || rwId.isEmpty()) {
+                    rwId = rw.getString("id");
+                }
+                int need = rw.getIntValue("unlockGoldCnt");
+                if (rwId != null && metric >= need && !rewardMap.containsKey(rwId)) {
+                    rewardMap.put(rwId, 1);
+                }
+            }
+        }
+        return bank;
+    }
+
+    private static void updateOuterProgressionOnSettle(JSONObject themeOuter, String theme, String runMode,
+                                                       int modeGrade, boolean success, String toEnding,
+                                                       String bandId, JSONObject record) {
+        if (themeOuter == null || theme == null) {
+            return;
+        }
+        JSONObject collect = themeOuter.getJSONObject("collect");
+        if (collect == null) {
+            collect = new JSONObject(true);
+            themeOuter.put("collect", collect);
+        }
+        JSONObject modeGradeMap = collect.getJSONObject("modeGrade");
+        if (modeGradeMap == null) {
+            modeGradeMap = new JSONObject(true);
+            collect.put("modeGrade", modeGradeMap);
+        }
+        // 首局探索/首通解锁 MONTH_TEAM.0 与 CHALLENGE.0
+        for (String specialMode : new String[]{"MONTH_TEAM", "CHALLENGE"}) {
+            JSONObject sm = modeGradeMap.getJSONObject(specialMode);
+            if (sm == null) {
+                sm = new JSONObject(true);
+                modeGradeMap.put(specialMode, sm);
+            }
+            JSONObject g0 = sm.getJSONObject("0");
+            if (g0 == null || g0.getIntValue("state") < 1) {
+                JSONObject u = new JSONObject(true);
+                u.put("state", 1);
+                sm.put("0", u);
+            }
+        }
+        if (bandId != null && !bandId.isEmpty()) {
+            JSONObject bandCol = collect.getJSONObject("band");
+            if (bandCol == null) {
+                bandCol = new JSONObject(true);
+                collect.put("band", bandCol);
+            }
+            JSONObject b = bandCol.getJSONObject(bandId);
+            if (b == null || b.getIntValue("state") < 1) {
+                JSONObject nb = new JSONObject(true);
+                nb.put("state", 1);
+                bandCol.put(bandId, nb);
+            }
+        }
+        JSONObject outerRec = themeOuter.getJSONObject("record");
+        if (outerRec == null) {
+            outerRec = new JSONObject(true);
+            themeOuter.put("record", outerRec);
+        }
+        if (runMode != null && !runMode.isEmpty()) {
+            JSONObject modeCnt = outerRec.getJSONObject("modeCnt");
+            if (modeCnt == null) {
+                modeCnt = new JSONObject(true);
+                outerRec.put("modeCnt", modeCnt);
+            }
+            modeCnt.put(runMode, modeCnt.getIntValue(runMode) + 1);
+        }
+        if (bandId != null && !bandId.isEmpty()) {
+            JSONObject bandCnt = outerRec.getJSONObject("bandCnt");
+            if (bandCnt == null) {
+                bandCnt = new JSONObject(true);
+                outerRec.put("bandCnt", bandCnt);
+            }
+            bandCnt.put(bandId, bandCnt.getIntValue(bandId) + 1);
+        }
+        JSONObject byStage = record == null ? null : record.getJSONObject("cntBattleByStage");
+        if (byStage != null && !byStage.isEmpty()) {
+            JSONObject stageCnt = outerRec.getJSONObject("stageCnt");
+            if (stageCnt == null) {
+                stageCnt = new JSONObject(true);
+                outerRec.put("stageCnt", stageCnt);
+            }
+            for (String sid : byStage.keySet()) {
+                stageCnt.put(sid, stageCnt.getIntValue(sid) + byStage.getIntValue(sid));
+            }
+        }
+        if (!success) {
+            return;
+        }
+        // 通关：当前难度置 state=2，并解锁 grade+1 为 state=1
+        String modeKey = (runMode == null || runMode.isEmpty()) ? "NORMAL" : runMode;
+        JSONObject mg = modeGradeMap.getJSONObject(modeKey);
+        if (mg == null) {
+            mg = new JSONObject(true);
+            modeGradeMap.put(modeKey, mg);
+        }
+        JSONObject curG = new JSONObject(true);
+        curG.put("state", 2);
+        mg.put(String.valueOf(modeGrade), curG);
+        String nextGradeKey = String.valueOf(modeGrade + 1);
+        JSONObject nextG = mg.getJSONObject(nextGradeKey);
+        if (nextG == null || nextG.getIntValue("state") < 1) {
+            JSONObject u = new JSONObject(true);
+            u.put("state", 1);
+            mg.put(nextGradeKey, u);
+        }
+        // 结局计数与结局书解锁
+        if (toEnding != null && !toEnding.isEmpty()) {
+            JSONObject endingCnt = outerRec.getJSONObject("endingCnt");
+            if (endingCnt == null) {
+                endingCnt = new JSONObject(true);
+                outerRec.put("endingCnt", endingCnt);
+            }
+            endingCnt.put(toEnding, endingCnt.getIntValue(toEnding) + 1);
+
+            JSONObject endBook = collect.getJSONObject("endBook");
+            if (endBook == null) {
+                endBook = new JSONObject(true);
+                collect.put("endBook", endBook);
+            }
+            int endIdx = 1;
+            int uIdx = toEnding.lastIndexOf('_');
+            if (uIdx >= 0 && uIdx + 1 < toEnding.length()) {
+                String tail = toEnding.substring(uIdx + 1).toLowerCase();
+                if ("a".equals(tail)) {
+                    endIdx = 1;
+                } else if ("b".equals(tail)) {
+                    endIdx = 2;
+                } else if ("c".equals(tail)) {
+                    endIdx = 3;
+                } else if ("d".equals(tail)) {
+                    endIdx = 4;
+                } else {
+                    endIdx = intOrDefault(tail, 1);
+                }
+            }
+            String ebPrefix = "endbook_" + theme + "_" + endIdx;
+            JSONObject details = themeDetails(theme);
+            JSONObject arch = details == null ? null : details.getJSONObject("archiveComp");
+            JSONObject ebGroup = arch == null || arch.getJSONObject("endbook") == null ? null
+                    : arch.getJSONObject("endbook").getJSONObject("endbook");
+            if (ebGroup != null) {
+                for (String ebId : ebGroup.keySet()) {
+                    if (ebId.startsWith(ebPrefix)) {
+                        JSONObject e = new JSONObject(true);
+                        e.put("state", 1);
+                        endBook.put(ebId, e);
+                    }
+                }
+            }
+        }
+    }
+
+    private static void accumulateOuterMedalCounts(JSONObject themeOuter, JSONObject cur, String theme,
+                                                   String runMode, int arrived, int level, JSONObject record) {
+        if (themeOuter == null || "CHALLENGE".equals(runMode)) {
+            return;
+        }
+        JSONObject outerRec = themeOuter.getJSONObject("record");
+        if (outerRec == null) {
+            outerRec = new JSONObject(true);
+            themeOuter.put("record", outerRec);
+        }
+        JSONObject mc = outerRec.getJSONObject("medalCnt");
+        if (mc == null) {
+            mc = new JSONObject(true);
+            outerRec.put("medalCnt", mc);
+        }
+        JSONObject curRec = cur == null ? null : cur.getJSONObject("record");
+        int nonEmpty = curRec == null ? arrived : Math.max(curRec.getIntValue("cntNodeNonEmpty"), 0);
+        if (nonEmpty == 0 && arrived > 0) {
+            nonEmpty = arrived;
+        }
+        addInt(mc, "passNode", arrived);
+        addInt(mc, "passNodeStrict", nonEmpty);
+        if (level >= 4) {
+            addInt(mc, "passZone3", 1);
+        }
+        addInt(mc, "recruit", record == null ? 0 : record.getIntValue("cntRecruitChar"));
+        addInt(mc, "specCharWin", curRec == null ? 0 : curRec.getIntValue("cntSpecCharWin"));
+        addInt(mc, "gainCapsule", record == null ? 0 : record.getIntValue("cntGainCapsule"));
+        addInt(mc, "completeMission", record == null ? 0 : record.getIntValue("cntCompleteNodeMission"));
+        addInt(mc, "totemResonance", curRec == null ? 0 : curRec.getIntValue("cntTotemResonance"));
+        addInt(mc, "permUpgrade", record == null ? 0 : record.getIntValue("cntTempUpgrade"));
+        addInt(mc, "useAlchemy", record == null ? 0 : record.getIntValue("cntUseAlchemy"));
+        addInt(mc, "copperDraw", record == null ? 0 : record.getIntValue("cntCopperDraw"));
+        addInt(mc, "specialZoneEnter", curRec == null ? 0 : curRec.getIntValue("cntSpecialZoneEnter"));
+        addInt(mc, "moveByScrap", record == null ? 0 : record.getIntValue("cntMoveByScrap"));
+        addInt(mc, "killWeather", curRec == null ? 0 : curRec.getIntValue("cntKillWeather"));
+    }
+
+    private static void addInt(JSONObject obj, String key, int delta) {
+        if (obj == null || key == null || delta <= 0) {
+            return;
+        }
+        obj.put(key, obj.getIntValue(key) + delta);
     }
 }
 

@@ -100,7 +100,7 @@ public class campaignV2 {
      * 额外任务专用的「单次作战最高歼灭数」：**不按当前 open 过滤**。
      *
      * <p>用 {@link #maxSingleStageKills}（带 open 过滤）会导致轮换切图后，
-     * 已经达标过的玩家丢失一次性里程碑资格（old5/03）。
+     * 已经达标过的玩家丢失一次性里程碑资格。
      */
     static int maxKillsAllStages(JSONObject userData) {
         JSONObject camp = stateOf(userData);
@@ -431,7 +431,7 @@ public class campaignV2 {
     /**
      * 剿灭轮换/训练场/周常同步（登录自愈链每次 syncData 都会跑）。
      *
-     * <p>关键点（对应 old5/02）：
+     * <p>关键点：
      * <ol>
      *   <li>统一用 {@link ArknightsApplication#getTimestamp()}，便于测试与时间基准切换</li>
      *   <li>按 {@code campaign_table.json} 的时间窗自动校准 {@code open.rotate/rGroup/tGroup/tAllOpen}，
@@ -626,7 +626,7 @@ public class campaignV2 {
         }
 
         // ⑦ 每周刷新（只清本周进度，不动上限）
-        //    old6/01 B3：对齐 Asia/Shanghai 每周一 04:00。原实现是「上次刷新时刻 + 7*86400」的滑动窗口，
+        //    对齐 Asia/Shanghai 每周一 04:00。原实现是「上次刷新时刻 + 7*86400」的滑动窗口，
         //    会随玩家首次登录时刻漂移；官服是周一 04:00 全服统一重置。复用 retro.weekStartTs 的周一 04:00 口径。
         long weekStart = com.hypergryph.arknights.game.retro.weekStartTs(now);
         long last = camp.getLongValue("lastRefreshTs");
@@ -817,6 +817,8 @@ public class campaignV2 {
 
         // 实时重算任务并把 mission/openServerV3 增量带给客户端
         com.hypergryph.arknights.core.function.MissionHelper.syncAndPutDelta(userData, modified, missionSnap);
+        JSONArray pmCamp = com.hypergryph.arknights.core.function.MedalHelper
+                .syncAndPutDelta(userData, modified, null);
         JSONObject delta = new JSONObject(true);
         delta.put("modified", modified);
         delta.put("deleted", new JSONObject(true));
@@ -833,6 +835,9 @@ public class campaignV2 {
         result.put("currentFeeAfter", after);
         result.put("unlockStages", unlocked);
         result.put("playerDataDelta", delta);
+        if (pmCamp != null && !pmCamp.isEmpty()) {
+            result.put("pushMessage", pmCamp);
+        }
         ArknightsApplication.LOGGER.info("[campaignV2] {} 结算 {} kills={} 档位={} 理智返还={} 合成玉 {}->{}",
                 sweep ? "扫荡" : "作战", stageId, kills, tier, apReturn, before, after);
         return result;
@@ -850,7 +855,7 @@ public class campaignV2 {
             return err;
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B3/B12：账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
+            // 账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts == null || accounts.isEmpty()) {
                 JSONObject err = new JSONObject(true);
@@ -920,7 +925,7 @@ public class campaignV2 {
             return err;
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B3/B12：账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
+            // 账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts == null || accounts.isEmpty()) {
                 JSONObject err = new JSONObject(true);
@@ -985,7 +990,7 @@ public class campaignV2 {
             return err;
         }
         synchronized (ArknightsApplication.userLock(accounts.get(0).getUid())) {
-            // old6/01 B3/B12：账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
+            // 账号锁 + 锁内重读（并发扫荡/开战会互相踩理智、周上限与代理卡库存）
             accounts = userDao.queryAccountBySecret(secret);
             if (accounts == null || accounts.isEmpty()) {
                 JSONObject err = new JSONObject(true);
@@ -1008,7 +1013,7 @@ public class campaignV2 {
                 err.put("playerDataDelta", emptyDelta());
                 return err;
             }
-            // ── old6/01 B3：扫荡必须消耗「剿灭代理卡」EXTERMINATION_AGENT，且过期槽位不可用 ──
+            // ── 扫荡必须消耗「剿灭代理卡」EXTERMINATION_AGENT，且过期槽位不可用 ──
             JSONObject consumable = userData.getJSONObject("consumable");
             if (consumable == null) {
                 consumable = new JSONObject(true);
@@ -1184,6 +1189,11 @@ public class campaignV2 {
             com.hypergryph.arknights.core.function.MissionHelper.addProgress(userData, "CompleteBreakReward", 1);
             ArknightsApplication.LOGGER.info("[campaignV2] {} 全部档位已领取，标记完成", stageId);
         }
+        JSONArray pmBreak = com.hypergryph.arknights.core.function.MedalHelper
+                .syncAndPutDelta(userData, modified, null);
+        if (pmBreak != null && !pmBreak.isEmpty()) {
+            result.put("pushMessage", pmBreak);
+        }
         userDao.setUserData(account.getUid(), userData);
         return result;
         }
@@ -1240,7 +1250,7 @@ public class campaignV2 {
                 camp.put("missions", missions);
             }
             // 官服存档里「已领取」是 2（0=未达成 / 1=可领取 / 2=已领取），兼容历史写成 1 的数据
-            // 0=未达成 1=可领取 2=已领取；只有 >=2 才是「已领取」（old5/03）
+            // 0=未达成 1=可领取 2=已领取；只有 >=2 才是「已领取」
             if (missions.getIntValue(missionId) >= 2) {
                 JSONObject err = new JSONObject(true);
                 err.put("result", 1);
@@ -1269,12 +1279,13 @@ public class campaignV2 {
             if (feeAdd > 0) {
                 camp.put("campaignTotalFee", camp.getIntValue("campaignTotalFee") + feeAdd);
             }
+            JSONObject modified = new JSONObject(true);
+            modified.put("campaignsV2", camp);
+            JSONArray pmEx = com.hypergryph.arknights.core.function.MedalHelper
+                    .syncAndPutDelta(userData, modified, null);
             userDao.setUserData(account.getUid(), userData);
             ArknightsApplication.LOGGER.info("[campaignV2] 额外任务 {} 领取：单图最高 {} / 门槛 {}，周上限 +{}",
                     missionId, best, need, feeAdd);
-
-            JSONObject modified = new JSONObject(true);
-            modified.put("campaignsV2", camp);
             JSONObject delta = new JSONObject(true);
             delta.put("modified", modified);
             delta.put("deleted", new JSONObject(true));
@@ -1282,6 +1293,9 @@ public class campaignV2 {
             result.put("result", 0);
             result.put("items", new JSONArray());
             result.put("playerDataDelta", delta);
+            if (pmEx != null && !pmEx.isEmpty()) {
+                result.put("pushMessage", pmEx);
+            }
             return result;
         }
     }

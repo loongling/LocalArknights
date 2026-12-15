@@ -71,7 +71,7 @@ public class userDao {
     }
 
     /**
-     * 助战干员检索（old6/01 第 3 项）。
+     * 助战干员检索。
      *
      * <p>原实现没有 {@code LIMIT}：该查询会把每行整份 {@code troop.chars}（上千干员的大 JSON）
      * 全部拉回 JVM 且没有任何上限，全服扫描时极易 OOM。这里固定 {@code LIMIT 50}，
@@ -139,7 +139,7 @@ public class userDao {
     }
 
     /**
-     * 按昵称精确查 UID（old6/01 第 3 项）。
+     * 按昵称精确查 UID。
      *
      * <p>原 SQL 用 {@code ->} 取 JSON 值，返回的是带双引号的 JSON 串（{@code "昵称"}），
      * 与参数（裸昵称）永远不相等 → 查不到任何普通昵称。改用 {@code ->>} 解包成纯文本比较。
@@ -174,8 +174,8 @@ public class userDao {
      * 用户可能输入：
      * <ul>
      *   <li>数字 UID：{@code 10000001}、{@code ID:10000001}、{@code UID:10000001}</li>
-     *   <li>完整标签：{@code 夢#0919}（兼容全角 ＃）</li>
-     *   <li>单独编号：{@code 0919}</li>
+     *   <li>完整标签：{@code Doctor#1234}（兼容全角 ＃）</li>
+     *   <li>单独编号：{@code 1234}</li>
      *   <li>昵称 + 编号两个输入框</li>
      * </ul>
      * 原实现只做 {@code user -> '$.status.nickName' LIKE ?}：既匹配不到 UID，也拆不开「昵称#编号」，

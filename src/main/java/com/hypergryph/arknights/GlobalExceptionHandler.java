@@ -20,7 +20,7 @@ public class GlobalExceptionHandler {
 
     /**
      * 客户端主动断连（拉图/切后台）会抛 ClientAbortException / Broken pipe / Connection reset，
-     * 这类异常不能再去写响应体，否则刷出 HttpMessageNotWritableException（old5/09 第 6 项）。
+     * 这类异常不能再去写响应体，否则刷出 HttpMessageNotWritableException。
      */
     private static boolean isClientAbort(Throwable t) {
         for (Throwable cur = t; cur != null; cur = cur.getCause()) {
@@ -64,7 +64,7 @@ public class GlobalExceptionHandler {
     ));
 
     /**
-     * 游戏业务侧的 {@code /user/*} 精确路由白名单（old6/01 第 2 项）。
+     * 游戏业务侧的 {@code /user/*} 精确路由白名单。
      *
      * <p><b>只能用精确路径，绝不能放开 {@code /user} 宽前缀</b>：同一前缀下还挂着 SDK 路由
      * {@code /user/auth*}、{@code /user/login*}、{@code /user/pay*}、{@code /user/register*}、
@@ -138,7 +138,7 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public JSONObject handleAny(HttpServletRequest request, HttpServletResponse response, Exception ex) {
-        // 客户端断连 / 响应已提交 / 非 JSON 响应：直接放弃写 body（old5/09 第 6 项）
+        // 客户端断连 / 响应已提交 / 非 JSON 响应：直接放弃写 body
         if (ex != null && isClientAbort(ex)) {
             LOGGER.debug("客户端已断开，忽略异常: {}", ex.toString());
             return null;

@@ -21,7 +21,7 @@ public class Admin {
     }
 
     /**
-     * old6/01：由 {@code ArknightsApplication.grantSpecialItem} 统一落库的奖励类型。
+     * 由 {@code ArknightsApplication.grantSpecialItem} 统一落库的奖励类型。
      * 这里只做判定，具体节点/槽位语义在 grantSpecialItem 里，保证 GM 发奖与游戏内发奖一致。
      */
     private static boolean isSpecialReward(String rewardType) {
@@ -115,7 +115,7 @@ public class Admin {
             UserSyncData.getJSONObject("inventory").put(reward_id, UserSyncData.getJSONObject("inventory").getIntValue(reward_id) + reward_count);
         }
 
-        // old6/01：记录修复代币（RETRO_COIN）官方存在 retro.coin 里，不在 inventory；
+        // 记录修复代币（RETRO_COIN）官方存在 retro.coin 里，不在 inventory；
         // 另外 18 类漏映射奖励（EXP_PLAYER/CRS_SHOP_COIN_V2/LIMITED_BUFF/UNI_COLLECTION/
         // FAVOR_ADD_ITEM/ACTIVITY_POTENTIAL/LINKAGE_TKT_GACHA/CLASSIC_FES_PICK/EPGS·LMTGS·REP_COIN）
         // 统一委托 grantSpecialItem，避免 GM 发奖与正常发奖两套语义漂移。

@@ -35,7 +35,7 @@ public class charRotation {
             return (JSONObject) holder.remove("__error");
         }
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -93,7 +93,7 @@ public class charRotation {
             return (JSONObject) userData.remove("__error");
         }
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -155,7 +155,7 @@ public class charRotation {
             return (JSONObject) holder.remove("__error");
         }
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -254,7 +254,7 @@ public class charRotation {
             return (JSONObject) userData.remove("__error");
         }
         Long uid = account.getUid();
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
@@ -622,7 +622,7 @@ public class charRotation {
     }
 
     /**
-     * 预设随机化（old6/01 新增，客户端路由 {@code /charRotation/setPresetRandom}）。
+     * 预设随机化（客户端路由 {@code /charRotation/setPresetRandom}）。
      *
      * <p>请求：{@code {"presetId":"1","random":true}}（兼容 {@code preset} / {@code randomEnable} 写法）。
      * 写入 {@code charRotation.preset[presetId].random}，回传该字段增量。

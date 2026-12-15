@@ -132,14 +132,14 @@ public class mail {
         }
         long uid = account.getUid();
 
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
             JSONObject UserSyncData = JSON.parseObject(latest.getUser());
             // 邮件列表必须在锁内读：否则并发两次 receiveMail 会各自看到「未领取」而重复发奖
             JSONArray mails = mailInstanceDao.listByUid(uid);
-            // 邮件附件可能推进任务，领奖前后拍快照并回传任务增量（old5/07 文档要求 mail 也接入）
+            // 邮件附件可能推进任务，领奖前后拍快照并回传任务增量（mail 也接入）
             String mailMissionSnap =
                     com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(UserSyncData);
             JSONObject applied = applyReceiveMail(mails, UserSyncData, mailId);
@@ -252,7 +252,7 @@ public class mail {
             collectMailIds(JsonBody.getJSONArray("mailIdList"), ids);
         }
 
-        // old6/01 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖
         synchronized (ArknightsApplication.userLock(uid)) {
             List<Account> fresh = userDao.queryAccountBySecret(secret);
             Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;

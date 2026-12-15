@@ -32,7 +32,7 @@ import org.springframework.web.bind.annotation.RestController;
  * reslock = {"inventory": {}, "consumable": {itemId: {instId: {count, ts}}}}
  * </pre>
  * <b>没有 {@code origin} 键</b> —— 旧版把「上锁前库存实例号」写进存档属于非官方字段，
- * 这里改为进程内 {@link #ORIGIN} 记录，并在每次读写时清掉存档里的历史残留（old5/07）。
+ * 这里改为进程内 {@link #ORIGIN} 记录，并在每次读写时清掉存档里的历史残留。
  */
 @RestController
 @RequestMapping({"/reslock"})
@@ -40,7 +40,7 @@ public class reslock {
 
     /**
      * HTTP 200 的业务早退分支也要带 {@code playerDataDelta}，否则客户端增量同步器拿不到它
-     * 会反序列化异常 / 状态机卡滞（old6/03：settleManufacture、deliveryBatchOrder、
+     * 会反序列化异常 / 状态机卡滞（settleManufacture、deliveryBatchOrder、
      * changeManufactureSolution 的早退分支原来只回 supplement/change）。
      */
     private static JSONObject withEmptyDelta(JSONObject result) {
@@ -193,11 +193,18 @@ public class reslock {
         reslockRoot.remove("origin");
         JSONObject lockedMap = ensureNodeStatic(reslockRoot, srcKey);
 
+        // 官方 reslock.inventory 是整数形态 {itemId: count}（客户端按 Dictionary<string,int> 读；
+        // 写成槽位对象会直接抛 JsonReaderException: Error reading integer ... reslock.inventory.<id>）。
+        // 旧存档可能残留槽位对象 → 进入业务前先归一成整数。
+        if ("inventory".equals(srcKey)) {
+            normalizeInventoryLock(UserSyncData);
+        }
+
         JSONObject fromMap = lock ? srcRoot : lockedMap;
         JSONObject toMap = lock ? lockedMap : srcRoot;
 
         // inventory 在官服存档里是「整数计数」({itemId: count})，consumable 才是 {itemId:{instId:{count,ts}}}。
-        // 这里两种形态都要支持（old5/07 实测：/reslock/lockInventory 对 30012/0 报「没有这个实例」）。
+        // 这里两种形态都要支持（实测：/reslock/lockInventory 对 30012/0 报「没有这个实例」）。
         Object fromRaw = fromMap.get(itemId);
         JSONObject fromItem = null;
         JSONObject fromSlot = null;
@@ -238,8 +245,10 @@ public class reslock {
             fromMap.put(itemId, left);      // 整数形态直接写回
         }
 
-        // 目标桶：inventory 是整数形态（{itemId: count}），reslock/consumable 是槽位形态
-        boolean targetIsIntForm = (toMap == srcRoot) && "inventory".equals(srcKey);
+        // 目标桶：inventory 一律整数形态（{itemId: count}）——无论上锁(user.inventory→reslock.inventory)
+        // 还是解锁(reslock.inventory→user.inventory)；只有 consumable 才是槽位形态。
+        // 原判断 (toMap == srcRoot) 只覆盖「解锁」，导致上锁时把 reslock.inventory 写成槽位对象。
+        boolean targetIsIntForm = "inventory".equals(srcKey);
         String targetInstId = null;
         JSONObject toSlot = null;
         int targetIntValue = 0;
@@ -279,7 +288,8 @@ public class reslock {
             toSlot.put("count", toSlot.getIntValue("count") + count);
         }
 
-        if (lock && origin != null) {
+        // inventory 整数形态没有实例号，origin（实例号还原表）只对 consumable 有意义
+        if (lock && origin != null && !targetIsIntForm) {
             JSONObject originItem = origin.getJSONObject(itemId);
             if (originItem == null) {
                 originItem = new JSONObject(true);
@@ -321,6 +331,59 @@ public class reslock {
         out.put("modified", modified);
         out.put("deleted", null);   // 官方从不回删除项
         return out;                 // 这里 out 本身就是 playerDataDelta，不能再包一层
+    }
+
+    /**
+     * 把 {@code reslock.inventory} 归一成官方整数形态 {@code {itemId: count}}。
+     *
+     * <p>历史 bug：上锁时把槽位对象写进了 {@code reslock.inventory}，客户端按
+     * {@code Dictionary<string,int>} 反序列化会在 {@code /account/syncData} 直接崩：
+     * {@code JsonReaderException: Error reading integer. Unexpected token: StartObject.
+     * Path 'reslock.inventory.30024'}。这里把残留对象按各实例 count 合计回整数，合计 0 则删键。
+     *
+     * @return 改动的 itemId 条数
+     */
+    public static int normalizeInventoryLock(JSONObject userData) {
+        if (userData == null) {
+            return 0;
+        }
+        JSONObject reslockRoot = userData.getJSONObject("reslock");
+        if (reslockRoot == null) {
+            return 0;
+        }
+        JSONObject inv = reslockRoot.getJSONObject("inventory");
+        if (inv == null) {
+            return 0;
+        }
+        int changed = 0;
+        for (String itemId : new java.util.ArrayList<>(inv.keySet())) {
+            Object v = inv.get(itemId);
+            if (v instanceof Number) {
+                continue;                       // 已是整数形态
+            }
+            int sum = 0;
+            if (v instanceof JSONObject) {
+                JSONObject item = (JSONObject) v;
+                for (String inst : new java.util.ArrayList<>(item.keySet())) {
+                    Object raw = item.get(inst);
+                    if (raw instanceof JSONObject) {
+                        sum += ((JSONObject) raw).getIntValue("count");
+                    } else if (raw instanceof Number) {
+                        sum += ((Number) raw).intValue();
+                    }
+                }
+            }
+            if (sum > 0) {
+                inv.put(itemId, sum);
+            } else {
+                inv.remove(itemId);
+            }
+            changed++;
+        }
+        if (changed > 0) {
+            ArknightsApplication.LOGGER.info("[reslock] reslock.inventory 非官方对象形态已归一为整数（{} 条）", changed);
+        }
+        return changed;
     }
 
     private static JSONObject ensureNodeStatic(JSONObject parent, String key) {

@@ -122,6 +122,38 @@ public final class RogueMapGen {
         ROGUE6_BITS.put("EMPTY", 268435456);
     }
 
+    /** 校验指定节点类型名是否在当前主题的 nodeTypeData 白名单内 */
+    public static boolean isAllowedNodeType(String theme, String typeName) {
+        if (typeName == null || typeName.isEmpty()) {
+            return false;
+        }
+        List<String> names = nodeTypeNames(theme);
+        return names != null && names.contains(typeName);
+    }
+
+    /** 若节点类型名不在当前主题白名单内，安全降级为 INCIDENT */
+    public static String sanitizeNodeType(String theme, String typeName) {
+        if (isAllowedNodeType(theme, typeName)) {
+            return typeName;
+        }
+        return "INCIDENT";
+    }
+
+    /** 校验指定节点位值是否在当前主题的 nodeTypeData 白名单内 */
+    public static boolean isAllowedNodeType(String theme, int bit) {
+        String name = BIT_TO_NAME.get(bit);
+        return isAllowedNodeType(theme, name);
+    }
+
+    /** 若节点位值不在当前主题白名单内，安全降级为 INCIDENT(32) */
+    public static int sanitizeNodeType(String theme, int bit) {
+        if (isAllowedNodeType(theme, bit)) {
+            return bit;
+        }
+        int inc = typeBit(theme, "INCIDENT");
+        return inc != 0 ? inc : 32;
+    }
+
     public static int typeBit(String theme, String typeName) {
         if (typeName == null) {
             return 0;
@@ -173,6 +205,14 @@ public final class RogueMapGen {
         ENUM_BITS.put("LIGHT", 67108864);
         ENUM_BITS.put("BATTLE_SAVAGE", 134217728);
         ENUM_BITS.put("EMPTY", 268435456);
+    }
+
+    /** 全局枚举位值 → 节点类型名反查表 */
+    private static final java.util.Map<Integer, String> BIT_TO_NAME = new java.util.HashMap<>();
+    static {
+        for (java.util.Map.Entry<String, Integer> e : ENUM_BITS.entrySet()) {
+            BIT_TO_NAME.put(e.getValue(), e.getKey());
+        }
     }
 
     /** 该主题的节点是否带 refresh（刷新）信息：目前只有萨米（rogue_4）观测到 */
@@ -723,8 +763,8 @@ public final class RogueMapGen {
     }
 
     /**
-     * 主题出口位值（官服抓包实证，各主题复用不同枚举值做出口伪节点）：
-     * 傀影=猩红宝箱三选一(64) / 水月=深蓝之树抉择(512) / 萨米=炼金(131072) /
+     * 主题出口位值（各主题复用不同合法枚举值做出口伪节点）：
+     * 傀影=猩红宝箱三选一(64) / 水月=深蓝之树抉择(512) / 萨米=故事(32768) /
      * 沙洲遗楼=首领(4) / 界园=特区(1048576)
      */
     private static int p15Exit(String theme) {
@@ -734,7 +774,7 @@ public final class RogueMapGen {
             case "rogue_2":
                 return 512;
             case "rogue_3":
-                return 131072;
+                return 32768;
             case "rogue_4":
                 return 4;
             case "rogue_5":
@@ -755,7 +795,7 @@ public final class RogueMapGen {
         }
     }
 
-    /** 主题类型池（全部来自该主题 nodeTypeData；rogue_3 的 DUEL 为抓包 z3 实证补充） */
+    /** 主题类型池（全部来自该主题 nodeTypeData 合法白名单） */
     private static String[] p15Pool(String theme) {
         switch (theme == null ? "" : theme) {
             case "rogue_1":
@@ -770,7 +810,7 @@ public final class RogueMapGen {
                 return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
                         "BATTLE_ELITE", "INCIDENT", "INCIDENT", "REST", "WISH",
                         "SACRIFICE", "EXPEDITION", "BATTLE_SHOP", "PORTAL",
-                        "ENTERTAINMENT", "DUEL"};
+                        "ENTERTAINMENT", "STORY"};
             case "rogue_4":
                 return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
                         "BATTLE_ELITE", "BATTLE_ELITE", "INCIDENT", "INCIDENT", "REST",
@@ -892,11 +932,11 @@ public final class RogueMapGen {
             if (c[0] == 0 || c[0] == cols - 1) {
                 continue;
             }
-            String name = pool[rnd.nextInt(pool.length)];
+            String name = sanitizeNodeType(theme, pool[rnd.nextInt(pool.length)]);
             if (gated != null && gated.containsKey(name) && !allowed.contains(name)) {
                 name = "INCIDENT";
             }
-            int bit = typeBit(theme, name);
+            int bit = sanitizeNodeType(theme, typeBit(theme, name));
             if (placed.getOrDefault(bit, 0) >= p15Cap(bit)) {
                 bit = typeBit(theme, "INCIDENT");
             }
@@ -1176,7 +1216,7 @@ public final class RogueMapGen {
                             new int[]{DOOR, LIGHT, BATTLE_SHOP}, BATTLE_BOSS, 1, 0,
                             new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_ELITE",
                                 "INCIDENT", "INCIDENT", "WISH", "SACRIFICE", "EXPEDITION",
-                                "PORTAL", "DUEL", "SCRAP_SHOP", "EMPLOY", "ALCHEMY", "REST"});
+                                "PORTAL", "DUEL", "SCRAP_SHOP", "EMPLOY", "REST"});
                 case 4:
                     return new Spec(8, 5, 28, 32, 5, 10, 8, 10,
                             new int[]{DOOR, LIGHT, REST}, FINAL, 3, 0,
@@ -1407,7 +1447,7 @@ public final class RogueMapGen {
             }
             // 剩余按池加权填充
             for (int[] c : free) {
-                String name = sp.pool[rnd.nextInt(sp.pool.length)];
+                String name = sanitizeNodeType("rogue_6", sp.pool[rnd.nextInt(sp.pool.length)]);
                 if ("PORTAL".equals(name) && !gateOpen(unlockedBuffs, GATE_PORTAL)) {
                     name = "INCIDENT";
                 }
@@ -1452,9 +1492,6 @@ public final class RogueMapGen {
             if ("BATTLE_BOSS".equals(name)) {
                 return BATTLE_BOSS;
             }
-            if ("SHOP".equals(name)) {
-                return SHOP;
-            }
             if ("REST".equals(name)) {
                 return REST;
             }
@@ -1479,9 +1516,6 @@ public final class RogueMapGen {
             if ("STORY_HIDDEN".equals(name)) {
                 return STORY_HIDDEN;
             }
-            if ("ALCHEMY".equals(name)) {
-                return ALCHEMY;
-            }
             if ("DUEL".equals(name)) {
                 return DUEL;
             }
@@ -1500,7 +1534,7 @@ public final class RogueMapGen {
                     || bit == DUEL || bit == EXPEDITION || bit == PORTAL) {
                 return 1;
             }
-            if (bit == BATTLE_SHOP || bit == SCRAP_SHOP || bit == ALCHEMY) {
+            if (bit == BATTLE_SHOP || bit == SCRAP_SHOP) {
                 return 2;
             }
             return Integer.MAX_VALUE;
@@ -1515,6 +1549,12 @@ public final class RogueMapGen {
         }
 
         private static JSONObject node(int x, int y, int type, int visibility, boolean zoneEnd) {
+            int safeVis = visibility;
+            if (type == EMPTY) {
+                safeVis = 0;
+            } else if (type == UNKNOWN) {
+                safeVis = (visibility == 1 || visibility == 2) ? visibility : 1;
+            }
             JSONObject n = new JSONObject(true);
             n.put("index", key(x, y));
             JSONObject pos = new JSONObject(true);
@@ -1523,7 +1563,7 @@ public final class RogueMapGen {
             n.put("pos", pos);
             n.put("next", new JSONArray());
             n.put("type", type);
-            n.put("visibility", visibility);
+            n.put("visibility", safeVis);
             if (zoneEnd) {
                 n.put("zone_end", true);
             }

@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * 主页背景（old6/01）。
+ * 主页背景。
  *
  * <p>客户端路由 {@code /background/setBackground}，请求字段是<b>大写的 {@code bgID}</b>
  * （IL2CPP dump：{@code Torappu.Network.ServiceCode::SET_BACK_GROUND = "/background/setBackground"}）。

@@ -22,7 +22,7 @@ public class processArray {
     }
 
     /**
-     * old6/02 二.2：带来源标记的干员发放重载。
+     * 带来源标记的干员发放重载。
      *
      * @param classicSource true = 中坚来源（中坚寻访 / 中坚凭证店 CLASSIC）。
      *                      首次与重复获得都按中坚规则发 {@code status.classicShard}
@@ -39,7 +39,7 @@ public class processArray {
         return out;
     }
 
-    /** 中坚通用凭证分级（官服 old5/04 口径）：6★=100 / 5★=25 / 4★=5 / ≤3★=1 */
+    /** 中坚通用凭证分级（官服口径）：6★=100 / 5★=25 / 4★=5 / ≤3★=1 */
     static int classicShardCountOf(int rarity) {
         switch (rarity) {
             case 5:
@@ -116,7 +116,7 @@ public class processArray {
             JSONObject existingChar = chars.getJSONObject(existInstId);
             int potentialRank = existingChar.getIntValue("potentialRank");
             int rarity = ArknightsApplication.getCharRarity(charId);
-            // old6/02 二.2/三.1：背包里未消耗的信物也算潜能进度，
+            // 背包里未消耗的信物也算潜能进度，
             // 官服 5★/6★「满潜后再获得」的高档黄票（8/15）按 (potentialRank + 持有信物数) 判定
             String tokenKey = (classicSource ? "class_p_" : "p_") + charId;
             int existingTokens = Math.max(0, user.getJSONObject("inventory").getIntValue(tokenKey));
@@ -139,7 +139,7 @@ public class processArray {
                 // 信物按稀有度折算。
                 // 官服抓包实测（parsed_1723/010_19~21、parsed_2_8_20261101/002_08）：
                 // 重复 4★（rarity==3）= LGG 30 + p_ 信物 ×1，**没有** +1 黄票；
-                // 文档 old6/02 第五条的「重复 4★ +1 黄票」与官服抓包冲突，这里以抓包为准不实现。
+                // 「重复 4★ +1 黄票」的旧口径与官服抓包冲突，这里以抓包为准不实现。
                 JSONObject shardItem = new JSONObject(true);
                 if (rarity <= 3) {
                     shardItem.put("type", "LGG_SHD");
@@ -238,7 +238,7 @@ public class processArray {
         charData.put("potentialRank", 0);
         charData.put("mainSkillLvl", 1);
         charData.put("skin", charId + "#1");
-        // old6/02 二.2：统一走服务器时间基准（config.json 的 timer 基线），不再用 JVM 时钟
+        // 统一走服务器时间基准（config.json 的 timer 基线），不再用 JVM 时钟
         charData.put("gainTime", ArknightsApplication.getTimestamp());
         charData.put("skills", skills);
         charData.put("currentEquip", null);
@@ -255,7 +255,7 @@ public class processArray {
     private static JSONObject createBuildingCharacter(String charId) {
         JSONObject buildingChar = new JSONObject(true);
         buildingChar.put("charId", charId);
-        // old6/02 二.2：与 gainTime 一致，统一使用服务器时间基准
+        // 与 gainTime 一致，统一使用服务器时间基准
         buildingChar.put("lastApAddTime", ArknightsApplication.getTimestamp());
         buildingChar.put("ap", 8640000);
         buildingChar.put("roomSlotId", "");
@@ -530,7 +530,7 @@ public class processArray {
         putDexNav(user, charId, charInstId, count, false);
     }
 
-    /** 图鉴入账；classicGain=true 时同时累加 classicCount（中坚来源，old6/02 二.2） */
+    /** 图鉴入账；classicGain=true 时同时累加 classicCount（中坚来源） */
     private static void putDexNav(JSONObject user, String charId, int charInstId, int count,
                                   boolean classicGain) {
         JSONObject dexNav = user.getJSONObject("dexNav");
@@ -577,9 +577,9 @@ public class processArray {
         String id = obj.getString("id");
         String type = obj.getString("type");
         int T = ArknightsApplication.checkCheckInItemType(type);
-        // old6/01 契约：T >= 18 的新增物品类型统一委托 ArknightsApplication.grantSpecialItem
+        // 契约：T >= 18 的新增物品类型统一委托 ArknightsApplication.grantSpecialItem
         // （编号与落库实现由 o601 在 ArknightsApplication 统一维护，这里只做路由，不自造编号）
-        // old6/02：第二批 T = 28..35（券/活动代币/蚀刻章/理智/见习积分/合约赏金/自走棋点/兜底）
+        // 第二批 T = 28..35（券/活动代币/蚀刻章/理智/见习积分/合约赏金/自走棋点/兜底）
         // 同样落在 T >= 18 的委托区间里，因此本文件不需要为新类型再加分支——链尾不再是丢弃点。
         if (T >= 18) {
             return ArknightsApplication.grantSpecialItem(user, modified, type, id, count);
@@ -777,7 +777,7 @@ public class processArray {
             return modified;
         }
         else if (T == 15) {
-            // 贴纸：gallery.stickerMap[id] = 秒级整数（old5/06）
+            // 贴纸：gallery.stickerMap[id] = 秒级整数
             long ts = putSticker(user, id);
             JSONObject map = new JSONObject(true);
             map.put(id, ts);
@@ -794,7 +794,7 @@ public class processArray {
             return modified;
         }
         else if (T == 17) {
-            // 特辑页：gallery.leafMap[id] = {leafId,charSkin,decorList,getTs,version}（old5/06）
+            // 特辑页：gallery.leafMap[id] = {leafId,charSkin,decorList,getTs,version}
             JSONObject one = putLeaf(user, id);
             JSONObject map = new JSONObject(true);
             map.put(id, one);
@@ -849,10 +849,10 @@ public class processArray {
         String id = obj.getString("id");
         String type = obj.getString("type");
         int T = ArknightsApplication.checkCheckInItemType(type);
-        // old6/01 契约：T >= 18 统一委托 ArknightsApplication.grantSpecialItem。
+        // 契约：T >= 18 统一委托 ArknightsApplication.grantSpecialItem。
         // 放在 T 计算之后、票券拦截（下面 T==3 分支里的 ticketStatusField）之前，
         // 两者编号互斥，不会影响票券归位逻辑。
-        // old6/02：第二批 T = 28..35 也在这一区间内，同样不会掉到链尾丢弃。
+        // 第二批 T = 28..35 也在这一区间内，同样不会掉到链尾丢弃。
         if (T >= 18) {
             ArknightsApplication.grantSpecialItem(user, null, type, id, count);
             return user;

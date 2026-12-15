@@ -90,7 +90,7 @@ public class ArknightsApplication {
     public static JSONObject storyTable;
     public static JSONObject CAMPAIGN_TABLE;
     /**
-     * item_table.json 整表（old6/01）：18 类奖励路由需要
+     * item_table.json 整表：18 类奖励路由需要
      * {@code uniCollectionInfo / favorCharacters / activityPotentialCharacters} 等子节点，
      * 原来的 {@link #itemTable} 只是 {@code items} 字典，拿不到这些。
      */
@@ -288,7 +288,7 @@ public class ArknightsApplication {
             case "STICKER" -> 15;          // 贴纸（gallery.stickerMap）
             case "NAME_CARD_SKIN" -> 16;   // 名片皮肤
             case "MAGAZINE_LEAF" -> 17;    // 特辑页（gallery.leafMap）
-            // ── old6/01：18 类漏映射奖励（T = 18..27），落库统一由 grantSpecialItem 实现 ──
+            // ── 18 类漏映射奖励（T = 18..27），落库统一由 grantSpecialItem 实现 ──
             // 18：各类代币（EPGS/LMTGS/REP）→ inventory[itemId]；
             //     CLASSIC_FES_PICK_TIER_5/6 → consumable 槽位；LINKAGE_TKT_GACHA(_10) → status 标量
             case "EPGS_COIN", "LMTGS_COIN", "REP_COIN",
@@ -305,7 +305,7 @@ public class ArknightsApplication {
             case "ACTIVITY_POTENTIAL" -> 27;  // → inventory["p_"+charId]
             // T=2 安全兜底：官方未抓到真实节点，先按材料进 inventory，绝不静默吞奖
             case "RL_COIN", "SANDBOX_TOKEN" -> 2;
-            // ── old6/02 第二批：T = 28..35（券/活动代币/蚀刻章/理智/见习积分/合约赏金/自走棋点/兜底）──
+            // ── 第二批：T = 28..35（券/活动代币/蚀刻章/理智/见习积分/合约赏金/自走棋点/兜底）──
             // 28：券类 → consumable[itemId][slot] = {count, ts:-1}
             //     官服 consumable 实测：voucher_skill_specialLevelMax_4/_5、voucher_levelmax_5、voucher_skin 都在消费券槽位；
             //     item_table 里这 8 种 classifyType 全是 CONSUME，与 consumable 落点一致。
@@ -341,14 +341,14 @@ public class ArknightsApplication {
      * 账号级并发锁：同一 uid 的写操作（抽卡 / 换玉 / 物品消耗…）串行化。
      *
      * <p>典型竞态：{@code /user/exchangeDiamondShard} 碎石换玉后立刻十连，
-     * 抽卡侧读到旧存档会把余额覆盖回去（old5/04）。
+     * 抽卡侧读到旧存档会把余额覆盖回去。
      */
     public static Object userLock(Long uid) {
         return USER_LOCKS.computeIfAbsent(uid == null ? Long.valueOf(-1L) : uid, k -> new Object());
     }
 
     /**
-     * 通用「锁内重读」工具（old6/01）：按 secret 查账号 → 取 uid 账号锁 → 在锁内执行 action。
+     * 通用「锁内重读」工具：按 secret 查账号 → 取 uid 账号锁 → 在锁内执行 action。
      *
      * <p>写法约定：{@code action} 里必须<b>重新</b> {@code queryAccountBySecret(secret)} 读档，
      * 不能复用锁外读到的那份 Account，否则锁等于白加。
@@ -369,7 +369,7 @@ public class ArknightsApplication {
         }
     }
 
-    // ─────────────────────── old6/01：18 类漏映射奖励统一落库 ───────────────────────
+    // ─────────────────────── 18 类漏映射奖励统一落库 ───────────────────────
 
     private static JSONObject ensureObject(JSONObject parent, String key) {
         JSONObject node = parent.getJSONObject(key);
@@ -632,7 +632,7 @@ public class ArknightsApplication {
         putNode(modified, "building", buildingDelta);
     }
 
-    // ─────────────────── old6/02：第二批物品类型落库（T = 28..35） ───────────────────
+    // ─────────────────── 第二批物品类型落库（T = 28..35） ───────────────────
 
     /**
      * itemId → {活动类型, actId}（T=29 活动代币用）。
@@ -902,7 +902,7 @@ public class ArknightsApplication {
     }
 
     /**
-     * 18 类漏映射奖励的统一落库入口（old6/01）。
+     * 18 类漏映射奖励的统一落库入口。
      *
      * <p>{@code processArray} 对 {@code T >= 18} 直接委托本方法（两条链各一处），
      * 这样"类型判定"（checkCheckInItemType）和"落库语义"只有一份实现，不会两处漂移。
@@ -960,7 +960,7 @@ public class ArknightsApplication {
             case "UNI_COLLECTION" -> grantUniCollection(user, modified, id, count);
             case "FAVOR_ADD_ITEM" -> grantFavor(user, modified, id, count);
             case "ACTIVITY_POTENTIAL" -> grantActivityPotential(user, modified, id, count);
-            // ── old6/02 第二批（T = 28..35）：落库语义同样只有这一份实现 ──
+            // ── 第二批（T = 28..35）：落库语义同样只有这一份实现 ──
             // 28：券类 → consumable 槽位（同 ts=-1 槽位复用，与 T=5 券类一致）
             case "VOUCHER_LEVELMAX_4", "VOUCHER_LEVELMAX_6",
                  "VOUCHER_SKILL_SPECIALLEVELMAX_4", "VOUCHER_SKILL_SPECIALLEVELMAX_5",
@@ -984,7 +984,7 @@ public class ArknightsApplication {
         return modified;
     }
 
-    // ─────────────────────── old6/01：领奖通用工具（15+ 常用接口共用） ───────────────────────
+    // ─────────────────────── 领奖通用工具（15+ 常用接口共用） ───────────────────────
 
     /** 领奖前快照：把指定节点的当前 JSON 串存下来，领奖后用 diffNodes 求差 */
     public static java.util.Map<String, String> snapshotNodes(JSONObject user, String... nodes) {
@@ -1509,7 +1509,7 @@ public class ArknightsApplication {
         roguelikeTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/roguelike_table.json");
         stageTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/stage_table.json").getJSONObject("stages");
         itemTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/item_table.json").getJSONObject("items");
-        // old6/01：18 类奖励路由要用的整表 / 常量表
+        // 18 类奖励路由要用的整表 / 常量表
         itemTableFull = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/item_table.json");
         gamedataConst = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/gamedata_const.json");
         charMetaTable = IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/excel/char_meta_table.json");
