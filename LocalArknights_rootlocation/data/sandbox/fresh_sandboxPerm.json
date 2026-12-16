@@ -1,0 +1,485 @@
+{
+ "template": {
+  "SANDBOX_V2": {
+   "sandbox_1": null
+  },
+  "SANDBOX_V3": {
+   "sandbox_2": {
+    "current": null,
+    "game": {
+     "modeId": "sandbox_2_mode_normal"
+    },
+    "map": {
+     "zone": {
+      "z_2_0": {
+       "defend": {
+        "main": -1,
+        "sub": []
+       }
+      },
+      "z_2_1": {
+       "defend": {
+        "main": -1,
+        "sub": []
+       }
+      },
+      "z_2_5": {
+       "defend": {
+        "main": -1,
+        "sub": []
+       }
+      }
+     },
+     "node": {
+      "sandbox_2_node_home": {
+       "state": 0
+      },
+      "sandbox_2_node_01": {
+       "state": 0
+      }
+     }
+    },
+    "quest": {
+     "pending": [
+      {
+       "id": "mainline1_1",
+       "state": 0,
+       "progress": [
+        [
+         0,
+         1
+        ]
+       ]
+      },
+      {
+       "id": "basenpcline_1",
+       "state": 0,
+       "progress": [
+        [
+         0,
+         1
+        ]
+       ]
+      }
+     ],
+     "complete": []
+    },
+    "npc": {
+     "normal": {
+      "sandbox_2_node_01": [
+       {
+        "instId": 1,
+        "id": "npc_main1_1",
+        "enable": true,
+        "dialog": [
+         1
+        ],
+        "badge": 1,
+        "src": {
+         "type": 1,
+         "id": "mainline1_1"
+        }
+       }
+      ]
+     },
+     "base": {
+      "trap": [],
+      "enemy": []
+     }
+    },
+    "base": {
+     "level": 1,
+     "cond": [],
+     "wonder": [],
+     "shop": {
+      "good": {}
+     },
+     "building": {},
+     "animal": [],
+     "debris": [],
+     "production": {
+      "unlock": false,
+      "rate": {},
+      "refreshTs": 0,
+      "harvestTs": 0
+     },
+     "score": 0
+    },
+    "dungeon": {
+     "difficulty": {
+      "difficulty_1": {
+       "state": 0,
+       "cond": [
+        false,
+        false
+       ]
+      },
+      "difficulty_2": {
+       "state": 0,
+       "cond": [
+        false,
+        false
+       ]
+      },
+      "difficulty_3": {
+       "state": 0,
+       "cond": [
+        false,
+        false
+       ]
+      },
+      "difficulty_4": {
+       "state": 0,
+       "cond": [
+        false,
+        false
+       ]
+      },
+      "difficulty_5": {
+       "state": 0,
+       "cond": [
+        false,
+        false
+       ]
+      },
+      "difficulty_0": {
+       "state": 1,
+       "cond": []
+      }
+     }
+    },
+    "band": {
+     "band_farmer": {
+      "level": 1,
+      "cond": [
+       0,
+       1
+      ],
+      "badge": false
+     },
+     "band_merchant": {
+      "level": 0,
+      "cond": [
+       0,
+       1
+      ],
+      "badge": false
+     },
+     "band_nomadic": {
+      "level": 0,
+      "cond": [
+       0,
+       100
+      ],
+      "badge": false
+     },
+     "band_tailor": {
+      "level": 0,
+      "cond": [
+       0,
+       100
+      ],
+      "badge": false
+     },
+     "band_slaveholder": {
+      "level": 0,
+      "cond": [
+       0,
+       1
+      ],
+      "badge": false
+     },
+     "band_urbanplanner": {
+      "level": 0,
+      "cond": [
+       0,
+       1
+      ],
+      "badge": false
+     }
+    },
+    "inventory": {
+     "coin": {},
+     "trap": {},
+     "cookbook": [
+      "sandbox_2_food_1",
+      "sandbox_2_food_2",
+      "sandbox_2_food_5",
+      "sandbox_2_food_21"
+     ]
+    },
+    "tech": {
+     "token": 0,
+     "unlock": []
+    },
+    "collect": {
+     "pending": {
+      "achievement": {
+       "achieve_1_1": [
+        0,
+        1
+       ],
+       "achieve_1_2": [
+        0,
+        1
+       ],
+       "achieve_1_3": [
+        0,
+        1
+       ],
+       "achieve_1_4": [
+        0,
+        1
+       ],
+       "achieve_1_5": [
+        0,
+        1
+       ],
+       "achieve_1_6": [
+        0,
+        1
+       ],
+       "achieve_1_7": [
+        0,
+        1
+       ],
+       "achieve_2_1": [
+        1,
+        8
+       ],
+       "achieve_2_2": [
+        1,
+        12
+       ],
+       "achieve_2_3": [
+        0,
+        4000
+       ],
+       "achieve_2_4": [
+        0,
+        15000
+       ],
+       "achieve_2_5": [
+        0,
+        30
+       ],
+       "achieve_2_6": [
+        0,
+        20
+       ],
+       "achieve_2_7": [
+        0,
+        5
+       ],
+       "achieve_2_8": [
+        0,
+        1
+       ],
+       "achieve_2_9": [
+        0,
+        10000
+       ],
+       "achieve_2_10": [
+        0,
+        10000
+       ],
+       "achieve_2_11": [
+        0,
+        120
+       ],
+       "achieve_2_12": [
+        4,
+        15
+       ],
+       "achieve_2_13": [
+        4,
+        21
+       ],
+       "achieve_2_14": [
+        0,
+        57
+       ],
+       "achieve_2_15": [
+        1,
+        10
+       ],
+       "achieve_2_16": [
+        1,
+        29
+       ],
+       "achieve_2_17": [
+        1,
+        58
+       ],
+       "achieve_3_2": [
+        0,
+        1
+       ],
+       "achieve_3_3": [
+        0,
+        1
+       ],
+       "achieve_3_4": [
+        0,
+        1
+       ],
+       "achieve_3_5": [
+        0,
+        1
+       ],
+       "achieve_3_6": [
+        0,
+        1
+       ],
+       "achieve_3_7": [
+        0,
+        1
+       ],
+       "achieve_3_8": [
+        0,
+        3
+       ],
+       "achieve_3_9": [
+        0,
+        1
+       ],
+       "achieve_3_10": [
+        0,
+        30
+       ],
+       "achieve_3_11": [
+        0,
+        20
+       ],
+       "achieve_3_12": [
+        0,
+        20
+       ],
+       "achieve_3_13": [
+        0,
+        1000
+       ],
+       "achieve_3_14": [
+        0,
+        1000
+       ],
+       "achieve_3_15": [
+        0,
+        1000
+       ],
+       "achieve_3_16": [
+        0,
+        1
+       ],
+       "achieve_3_17": [
+        0,
+        1
+       ],
+       "achieve_3_18": [
+        0,
+        1
+       ],
+       "achieve_3_19": [
+        0,
+        1
+       ],
+       "achieve_3_20": [
+        0,
+        1
+       ],
+       "achieve_3_21": [
+        0,
+        1
+       ],
+       "achieve_3_22": [
+        0,
+        1
+       ],
+       "achieve_3_23": [
+        0,
+        1
+       ],
+       "achieve_3_24": [
+        0,
+        1
+       ],
+       "achieve_3_25": [
+        1,
+        6
+       ],
+       "achieve_3_26": [
+        0,
+        50
+       ],
+       "achieve_3_27": [
+        0,
+        1000
+       ],
+       "achieve_3_28": [
+        0,
+        20
+       ],
+       "achieve_3_29": [
+        0,
+        10
+       ],
+       "achieve_3_30": [
+        0,
+        1
+       ],
+       "achieve_3_31": [
+        0,
+        1
+       ],
+       "achieve_3_32": [
+        0,
+        1
+       ],
+       "achieve_3_33": [
+        0,
+        1
+       ],
+       "achieve_3_34": [
+        0,
+        1
+       ],
+       "achieve_3_35": [
+        0,
+        1
+       ]
+      }
+     },
+     "complete": {
+      "achievement": [
+       "achieve_3_1"
+      ],
+      "quest": [],
+      "music": [
+       "music_sandbox_v3_1",
+       "music_sandbox_v3_6"
+      ]
+     }
+    }
+   }
+  }
+ },
+ "isClose": false,
+ "topic": "sandbox_2",
+ "loadTs": 0,
+ "pin": "",
+ "summary": {
+  "SANDBOX_V3": {
+   "sandbox_2": {
+    "baseLv": 1,
+    "inCurrent": false
+   }
+  },
+  "SANDBOX_V2": {
+   "sandbox_1": {
+    "day": 0,
+    "inChallenge": false,
+    "seasonType": 0
+   }
+  }
+ }
+}

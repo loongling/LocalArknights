@@ -1281,7 +1281,7 @@ public class RoomServer implements InitializingBean, DisposableBean {
         }
         // 对局服地址：模拟器里用 127.0.0.1（adb reverse 已把 6101 映射到主机），
         // 用 LAN IP 在 MuMu 的 NAT 下可能连不通
-        String addr = "127.0.0.1:" + AutoChessProtocol.port("multiServer", 6101);
+        String addr = ip + ":" + AutoChessProtocol.port("multiServer", 6101);
         // token = 64 位 hex + "-" + 时间戳（对齐官服 175/176 号样本）
         String token = java.util.UUID.randomUUID().toString().replace("-", "")
                 + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 32)

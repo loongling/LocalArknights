@@ -55715,6 +55715,7 @@
     "template": {
       "SANDBOX_V3": {
         "sandbox_2": {
+          "current": null,
           "game": {
             "modeId": "sandbox_2_mode_normal"
           },
@@ -56171,7 +56172,9 @@
           }
         }
       },
-      "SANDBOX_V2": {}
+      "SANDBOX_V2": {
+        "sandbox_1": null
+      }
     },
     "isClose": false
   },

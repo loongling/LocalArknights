@@ -165,7 +165,14 @@ public class templateShop {
 
     /**
      * 购买：{shopId, goodId, count} → {itemList, playerDataDelta}
-     * 扣活动代币（user.activity.&lt;类型&gt;.&lt;actId&gt;.coin），购买次数记 user.tshop.&lt;shopId&gt;
+     * <p>货币按 {@code templateShop.<shop>.price.type} 分流：
+     * <ul>
+     *   <li>{@code ACTIVITY_ITEM}：扣 {@code user.activity.<活动类型>.<actId>.coin}（活动商店）</li>
+     *   <li>{@code SANDBOX_TOKEN}：扣 {@code user.tshop.<shopId>.coin}（生息演算采购平台 sandbox_1 / sandbox_2；
+     *       该字段由 sandboxPerm 的 settleGame 写入，官方无 buyGood 抓包，按 ACTIVITY_ITEM 类比）</li>
+     *   <li>其它：兜底扣 {@code user.inventory[price.id]}</li>
+     * </ul>
+     * 购买次数记 {@code user.tshop.<shopId>.info[]}（{id, count}）。
      */
     @PostMapping(value = {"/buyGood"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject buyGood(@RequestHeader(value = "secret", required = false) String secret,
@@ -251,6 +258,16 @@ public class templateShop {
                 return error("代币不足：需要 " + totalCost + "，当前 " + coin);
             }
             actState.put("coin", coin - totalCost);
+        } else if ("SANDBOX_TOKEN".equals(currencyType)) {
+            // 生息演算模板商店（sandbox_1 / sandbox_2，采购平台）：
+            // 代币不在 activity/inventory，而在 user.tshop.<shopId>.coin
+            // （官方 settleGame 的 modified.tshop.sandbox_2.coin 即写这里）。
+            // 官方抓包没有 sandbox_2 的 buyGood，扣款/限购/记录按 ACTIVITY_ITEM 分支类比（UNKNOWN）。
+            int coin = tshopNode.getIntValue("coin");
+            if (coin < totalCost) {
+                return error("生息演算代币不足：需要 " + totalCost + "，当前 " + coin);
+            }
+            tshopNode.put("coin", coin - totalCost);
         } else if (currencyId != null) {
             JSONObject inventory = user.getJSONObject("inventory");
             int have = inventory == null ? 0 : inventory.getIntValue(currencyId);
@@ -277,6 +294,9 @@ public class templateShop {
             // 家具同理，直接写 building.furniture + solution.furnitureTs
             grantFurniture(user, itemId, grantCount);
         } else {
+            // 老存档兜底：HOME_BACKGROUND / PLAYER_AVATAR 的落库父节点（background.bgs / avatar.avatar_icon）
+            // 若缺失，processArray.handleUserDataChange(T=9) 会 NPE；sandbox_2 的 1/25 号商品就是这两类。
+            ensureItemContainers(user, itemType);
             JSONObject grant = new JSONObject(true);
             grant.put("id", itemId);
             grant.put("type", itemType);
@@ -294,15 +314,25 @@ public class templateShop {
 
         // ── 记录购买 + 代币余额 ──
         bumpPurchased(tshopNode, goodId, wantCount);
-        tshopNode.put("coin", actState != null ? actState.getIntValue("coin")
-                : (currencyId == null ? 0 : user.getJSONObject("inventory").getIntValue(currencyId)));
+        if (actState != null) {
+            // 活动代币：tshop.<shop>.coin 与 activity.<类型>.<actId>.coin 同步（官方 buyGood 实测）
+            tshopNode.put("coin", actState.getIntValue("coin"));
+        } else if (!"SANDBOX_TOKEN".equals(currencyType)) {
+            // inventory 货币：tshop.<shop>.coin 跟着 inventory 余额走
+            tshopNode.put("coin", currencyId == null ? 0 : user.getJSONObject("inventory").getIntValue(currencyId));
+        }
+        // SANDBOX_TOKEN：coin 已在扣款时写入 tshopNode（settleGame 写入的同一字段），这里不再覆盖
         if (tshopNode.getJSONObject("progressInfo") == null) {
             tshopNode.put("progressInfo", new JSONObject(true));
         }
 
         // ── 组装 delta ──
         JSONObject modified = new JSONObject(true);
-        modified.put("activity", activityDelta(user, actRef));
+        if (actRef != null) {
+            // 官方 ACTIVITY_ITEM 的 buyGood 会回 activity.<类型>.<actId>.coin；
+            // SANDBOX_TOKEN（sandbox_1/2）没有 activity 节点，官方抓包形状未知，不回空 activity。
+            modified.put("activity", activityDelta(user, actRef));
+        }
         JSONObject tshopMod = new JSONObject(true);
         tshopMod.put(shopId, tshopNode);
         modified.put("tshop", tshopMod);
@@ -509,6 +539,37 @@ public class templateShop {
         return out;
     }
 
+    /**
+     * 某些物品类型经 {@code processArray.handleUserDataChange} 落库前要求父节点存在：
+     * <ul>
+     *   <li>{@code HOME_BACKGROUND} → {@code user.background.bgs[bgId] = {unlock: ts}}</li>
+     *   <li>{@code PLAYER_AVATAR} → {@code user.avatar.avatar_icon[iconId] = {ts, src:"other"}}</li>
+     * </ul>
+     * 暗号：sandbox_2 采购平台的 1 号（再启，HOME_BACKGROUND）与 25 号（“不变生息”，PLAYER_AVATAR）。
+     * 老存档缺父节点时补建，避免 handleUserDataChange 里 NPE。
+     */
+    private static void ensureItemContainers(JSONObject user, String itemType) {
+        if ("HOME_BACKGROUND".equals(itemType)) {
+            JSONObject bg = user.getJSONObject("background");
+            if (bg == null) {
+                bg = new JSONObject(true);
+                user.put("background", bg);
+            }
+            if (bg.getJSONObject("bgs") == null) {
+                bg.put("bgs", new JSONObject(true));
+            }
+        } else if ("PLAYER_AVATAR".equals(itemType)) {
+            JSONObject avatar = user.getJSONObject("avatar");
+            if (avatar == null) {
+                avatar = new JSONObject(true);
+                user.put("avatar", avatar);
+            }
+            if (avatar.getJSONObject("avatar_icon") == null) {
+                avatar.put("avatar_icon", new JSONObject(true));
+            }
+        }
+    }
+
     /** 家具入账：building.furniture[furniId] + solution.furnitureTs[furniId] */
     private static void grantFurniture(JSONObject user, String furniId, int count) {
         JSONObject building = user.getJSONObject("building");
@@ -582,6 +643,13 @@ public class templateShop {
         JSONObject skin = user.getJSONObject("skin");
         JSONObject charSkins = skin == null ? null : skin.getJSONObject("characterSkins");
         snap.put("characterSkins", charSkins == null ? new JSONObject(true) : com.alibaba.fastjson.JSON.parseObject(charSkins.toJSONString()));
+        // sandbox_2 的 HOME_BACKGROUND / PLAYER_AVATAR 经 T=9 落 background.bgs / avatar.avatar_icon
+        JSONObject background = user.getJSONObject("background");
+        JSONObject bgs = background == null ? null : background.getJSONObject("bgs");
+        snap.put("backgroundBgs", bgs == null ? new JSONObject(true) : com.alibaba.fastjson.JSON.parseObject(bgs.toJSONString()));
+        JSONObject avatar = user.getJSONObject("avatar");
+        JSONObject avatarIcon = avatar == null ? null : avatar.getJSONObject("avatar_icon");
+        snap.put("avatarIcon", avatarIcon == null ? new JSONObject(true) : com.alibaba.fastjson.JSON.parseObject(avatarIcon.toJSONString()));
         return snap;
     }
 
@@ -687,6 +755,44 @@ public class templateShop {
                         }
                     }
                 }
+            }
+        }
+        // 背景：只回本次新增/变化的 bgs 条目（sandbox_2_1 = bg_sandboxv3_1）
+        JSONObject background = user.getJSONObject("background");
+        JSONObject bgsAfter = background == null ? null : background.getJSONObject("bgs");
+        JSONObject bgsBefore = snap.getJSONObject("backgroundBgs");
+        if (bgsAfter != null) {
+            JSONObject bgsMod = new JSONObject(true);
+            for (String k : bgsAfter.keySet()) {
+                Object a = bgsAfter.get(k);
+                Object b = bgsBefore == null ? null : bgsBefore.get(k);
+                if (b == null || !String.valueOf(a).equals(String.valueOf(b))) {
+                    bgsMod.put(k, a);
+                }
+            }
+            if (!bgsMod.isEmpty()) {
+                JSONObject bgMod = new JSONObject(true);
+                bgMod.put("bgs", bgsMod);
+                modified.put("background", bgMod);
+            }
+        }
+        // 头像图标：只回本次新增/变化的 avatar_icon 条目（sandbox_2_25 = avatar_activity_XB2_1）
+        JSONObject avatar = user.getJSONObject("avatar");
+        JSONObject iconsAfter = avatar == null ? null : avatar.getJSONObject("avatar_icon");
+        JSONObject iconsBefore = snap.getJSONObject("avatarIcon");
+        if (iconsAfter != null) {
+            JSONObject iconsMod = new JSONObject(true);
+            for (String k : iconsAfter.keySet()) {
+                Object a = iconsAfter.get(k);
+                Object b = iconsBefore == null ? null : iconsBefore.get(k);
+                if (b == null || !String.valueOf(a).equals(String.valueOf(b))) {
+                    iconsMod.put(k, a);
+                }
+            }
+            if (!iconsMod.isEmpty()) {
+                JSONObject avMod = new JSONObject(true);
+                avMod.put("avatar_icon", iconsMod);
+                modified.put("avatar", avMod);
             }
         }
         // 时装

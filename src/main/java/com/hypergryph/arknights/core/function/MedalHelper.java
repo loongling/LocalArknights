@@ -57,6 +57,11 @@ public final class MedalHelper {
     private static volatile Map<String, List<String>> STORY_GROUP_STORIES;
     private static volatile Map<String, int[]> TOWER_LEVEL_COUNTS;
     private static volatile Map<String, List<int[]>> RLV2_MILESTONES;
+    /** 生息演算 SANDBOX_V3：baseTrapData 的 itemId → trapType（装饰/产线/农业…）映射（按需加载）。 */
+    private static volatile Map<String, String> SBX3_TRAP_ITEM_TYPE;
+
+    /** 生息演算 SANDBOX_V3 13 枚蚀刻章 id 前缀（seed 与沙盒端点专用评估范围）。 */
+    public static final String SANDBOX_V3_MEDAL_PREFIX = "medal_sandbox_2_";
 
     private static void ensureLoaded() {
         if (ALL_MEDALS != null && !ALL_MEDALS.isEmpty()) {
@@ -170,6 +175,17 @@ public final class MedalHelper {
             case "CrisisV2NodeSome":
             case "CrisisV2UseAssist":
             case "RecalRuneStageScoreSome":
+            // ---- 生息演算 SANDBOX_V3（重启锚点 / sandbox_2）13 枚蚀刻章 ----
+            case "Sbv3BaseUpgrade":
+            case "Sbv3QuestFinish":
+            case "Sbv3BattleTaskCount":
+            case "Sbv3GainCookbook":
+            case "Sbv3ElectricScore":
+            case "Sbv3ClearDebris":
+            case "Sbv3PassDungeon":
+            case "Sbv3DeployBuilding":
+            case "Sbv3TechUnlock":
+            case "Sbv3DungeonKillEnemyType":
                 return true;
             default:
                 return false;
@@ -402,6 +418,9 @@ public final class MedalHelper {
         final JSONObject rlv2Outer;
         final JSONObject crisisV2Seasons;
         final JSONObject recalRuneSeasons;
+        /** 生息演算 SANDBOX_V3：userData.sandboxPerm 与引擎私有计数节点 sandboxPermMeta（bossKillsByDiff 等）。 */
+        final JSONObject sandboxPerm;
+        final JSONObject sandboxPermMeta;
 
         final Map<String, JSONObject> charByCharId = new HashMap<>();
         final int[] evolveGe = new int[4];
@@ -444,6 +463,8 @@ public final class MedalHelper {
             this.crisisV2Seasons = optObj(crisisV2, "seasons");
             JSONObject recalRune = optObj(userData, "recalRune");
             this.recalRuneSeasons = optObj(recalRune, "seasons");
+            this.sandboxPerm = optObj(userData, "sandboxPerm");
+            this.sandboxPermMeta = optObj(userData, "sandboxPermMeta");
 
             JSONObject chars = optObj(troop, "chars");
             if (chars != null) {
@@ -534,6 +555,17 @@ public final class MedalHelper {
             }
             skillSpecGeCache.put(needSpecLvl, cnt);
             return cnt;
+        }
+
+        /**
+         * 生息演算 SANDBOX_V3 主题节点：userData.sandboxPerm.template.SANDBOX_V3.&lt;topic&gt;
+         * （sandbox_2 = 重启锚点）；任意层级缺失返回 null（不抛异常）。
+         */
+        JSONObject sandboxV3(String topic) {
+            if (topic == null || topic.isEmpty() || sandboxPerm == null) return null;
+            JSONObject tpl = optObj(sandboxPerm, "template");
+            JSONObject v3 = optObj(tpl, "SANDBOX_V3");
+            return optObj(v3, topic);
         }
 
         int countFurnitureThemes() {
@@ -1033,9 +1065,234 @@ public final class MedalHelper {
                 int rec = optInt(st, "record");
                 return new int[]{Math.min(Math.max(0, rec), goal), goal};
             }
+            // ==================== 生息演算 SANDBOX_V3（sandbox_2）13 枚蚀刻章 ====================
+            case "Sbv3BaseUpgrade": {
+                // unlockParam = [topic, goal]；进度 = base.level
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 5));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                int cur = st == null ? 0 : optInt(optObj(st, "base"), "level");
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
+            case "Sbv3QuestFinish": {
+                // unlockParam = [topic, questId]；quest.pending 中 state>=1 或 quest.complete 含该 id → 1/1
+                if (p.length < 2) return null;
+                JSONObject st = ctx.sandboxV3(p[0]);
+                return new int[]{sbx3QuestDone(st, p[1]) ? 1 : 0, 1};
+            }
+            case "Sbv3BattleTaskCount": {
+                // unlockParam = [topic, goal]；进度 = collect.pending.achievement.achieve_3_26[0]（任务完成数）
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 20));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                return new int[]{sbx3AchievementProgress(st, "achieve_3_26", goal), goal};
+            }
+            case "Sbv3GainCookbook": {
+                // unlockParam = [topic, goal]；进度 = 食谱数 - 4（UNKNOWN：官方 4 个食谱时 val=0，基准 4 为抓包常量）
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 10));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                int cur = 0;
+                if (st != null) {
+                    JSONObject inv = optObj(st, "inventory");
+                    JSONArray cb = inv == null ? null : optArr(inv, "cookbook");
+                    cur = Math.max(0, (cb == null ? 0 : cb.size()) - 4);
+                }
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
+            case "Sbv3ElectricScore": {
+                // unlockParam = [topic, goal]；进度 = achieve_2_3[0]（能源产能累计；实测 101→1015、106→1060）
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 3000));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                return new int[]{sbx3AchievementProgress(st, "achieve_2_3", goal), goal};
+            }
+            case "Sbv3ClearDebris": {
+                // unlockParam = [topic, goal]；进度 = base.debris.size()（已清理地块数）
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 43));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                int cur = 0;
+                if (st != null) {
+                    JSONArray debris = optArr(optObj(st, "base"), "debris");
+                    cur = debris == null ? 0 : debris.size();
+                }
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
+            case "Sbv3PassDungeon": {
+                // unlockParam = [topic, goal, minDifficulty]；UNKNOWN：抓包 val 恒 0。
+                // 暂取 max(0, #{dungeon.difficulty.*.state>=1} - 1)（初始 difficulty_0.state=1 → 0）
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 3));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                int cur = 0;
+                if (st != null) {
+                    JSONObject dun = optObj(st, "dungeon");
+                    int built = countStateGe1(dun == null ? null : optObj(dun, "difficulty"));
+                    cur = Math.max(0, built - 1);
+                }
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
+            case "Sbv3DeployBuilding": {
+                // unlockParam = [topic, trapType, goal]；进度 = base.building 中该 trapType 的不同建筑数
+                if (p.length < 3) return null;
+                int goal = Math.max(1, parseInt(p[2], 3));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                int cur = sbx3DeployBuildingCount(st, p[1]);
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
+            case "Sbv3TechUnlock": {
+                // unlockParam = [topic, goal]；进度 = tech.unlock.size()
+                if (p.length < 2) return null;
+                int goal = Math.max(1, parseInt(p[1], 30));
+                JSONObject st = ctx.sandboxV3(p[0]);
+                int cur = 0;
+                if (st != null) {
+                    JSONArray unlock = optArr(optObj(st, "tech"), "unlock");
+                    cur = unlock == null ? 0 : unlock.size();
+                }
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
+            case "Sbv3DungeonKillEnemyType": {
+                // unlockParam = [topic, minDifficulty, enemyType, goal]；
+                // UNKNOWN：待开发区(dungeon)战斗未模拟 → 读 userData.sandboxPermMeta.bossKillsByDiff（difficulty → 累计 BOSS 击杀），缺省 0
+                if (p.length < 4) return null;
+                int goal = Math.max(1, parseInt(p[3], 3));
+                int minDiff = parseInt(p[1], 0);
+                int cur = sbx3BossKills(ctx.sandboxPermMeta, minDiff);
+                return new int[]{Math.min(Math.max(0, cur), goal), goal};
+            }
             default:
                 return null;
         }
+    }
+
+    // ==================== 生息演算 SANDBOX_V3 奖章评估辅助（null 安全，任何缺节点都不抛异常） ====================
+
+    /** 是否生息演算 SANDBOX_V3 奖章（medal_sandbox_2_ 前缀，共 13 枚）。 */
+    private static boolean isSandboxV3MedalId(String medalId) {
+        return medalId != null && medalId.startsWith(SANDBOX_V3_MEDAL_PREFIX);
+    }
+
+    /**
+     * 沙盒 V3 成就进度：collect.pending.achievement.&lt;id&gt; = [cur, goal]；若已在 complete.achievement 则视为达标。
+     * 返回 clamp 到 [0, goal] 的当前值；缺节点返回 0。
+     */
+    private static int sbx3AchievementProgress(JSONObject st, String achId, int goal) {
+        if (st == null || achId == null || achId.isEmpty()) return 0;
+        JSONObject collect = optObj(st, "collect");
+        if (collect == null) return 0;
+        JSONObject pending = optObj(collect, "pending");
+        JSONObject achPending = optObj(pending, "achievement");
+        JSONArray p = achPending == null ? null : optArr(achPending, achId);
+        if (p != null && !p.isEmpty()) {
+            return Math.min(goal, Math.max(0, optIntAt(p, 0)));
+        }
+        JSONObject complete = optObj(collect, "complete");
+        JSONArray completeAch = complete == null ? null : optArr(complete, "achievement");
+        if (completeAch != null && completeAch.contains(achId)) return goal;
+        return 0;
+    }
+
+    /** 沙盒 V3 任务是否完成：quest.pending 里 id 匹配且 state>=1，或 quest.complete 含该 id。 */
+    private static boolean sbx3QuestDone(JSONObject st, String questId) {
+        if (st == null || questId == null || questId.isEmpty()) return false;
+        JSONObject quest = optObj(st, "quest");
+        if (quest == null) return false;
+        JSONArray pending = optArr(quest, "pending");
+        if (pending != null) {
+            for (int i = 0; i < pending.size(); i++) {
+                Object raw = pending.get(i);
+                if (!(raw instanceof JSONObject)) continue;
+                JSONObject q = (JSONObject) raw;
+                if (questId.equals(q.getString("id")) && optInt(q, "state") >= 1) return true;
+            }
+        }
+        Object complete = quest.get("complete");
+        if (complete instanceof JSONArray) {
+            return ((JSONArray) complete).contains(questId);
+        }
+        if (complete instanceof JSONObject) {
+            return ((JSONObject) complete).containsKey(questId);
+        }
+        return false;
+    }
+
+    /** 沙盒 V3：base.building 中属于指定 trapType 的不同建筑（itemId）数量。 */
+    private static int sbx3DeployBuildingCount(JSONObject st, String trapType) {
+        if (st == null || trapType == null || trapType.isEmpty()) return 0;
+        JSONObject base = optObj(st, "base");
+        JSONObject building = base == null ? null : optObj(base, "building");
+        if (building == null || building.isEmpty()) return 0;
+        Map<String, String> itemToType = sandboxBaseTrapItemTypes();
+        int cnt = 0;
+        for (String itemId : building.keySet()) {
+            Object v = building.get(itemId);
+            int placed = 0;
+            if (v instanceof JSONArray) {
+                placed = ((JSONArray) v).size();
+            } else {
+                placed = safeInt(v);
+            }
+            if (placed <= 0) continue;
+            String type = itemToType.get(itemId);
+            // 未知 itemId 不计数（避免把非建筑物资算进装饰类）
+            if (type != null && trapType.equals(type)) {
+                cnt++;
+            }
+        }
+        return cnt;
+    }
+
+    /** baseTrapData：itemId → trapType（表缺失时返回空 map，安全降级为 0 进度）。 */
+    private static Map<String, String> sandboxBaseTrapItemTypes() {
+        Map<String, String> cached = SBX3_TRAP_ITEM_TYPE;
+        if (cached != null) return cached;
+        synchronized (MedalHelper.class) {
+            if (SBX3_TRAP_ITEM_TYPE != null) return SBX3_TRAP_ITEM_TYPE;
+            Map<String, String> map = new HashMap<>();
+            try {
+                JSONObject tbl = readExcelJson("sandbox_perm_table.json");
+                JSONObject detail = tbl == null ? null : optObj(tbl, "detail");
+                JSONObject v3 = detail == null ? null : optObj(detail, "SANDBOX_V3");
+                JSONObject s2 = v3 == null ? null : optObj(v3, "sandbox_2");
+                JSONObject baseTrap = s2 == null ? null : optObj(s2, "baseTrapData");
+                if (baseTrap != null) {
+                    for (String k : baseTrap.keySet()) {
+                        JSONObject t = optObj(baseTrap, k);
+                        if (t == null) continue;
+                        String itemId = t.getString("itemId");
+                        String trapType = t.getString("trapType");
+                        if (itemId != null && !itemId.isEmpty() && trapType != null && !trapType.isEmpty()) {
+                            map.put(itemId, trapType);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[MedalHelper] 读取 sandbox baseTrapData 失败: {}", e.toString());
+            }
+            SBX3_TRAP_ITEM_TYPE = map;
+            return map;
+        }
+    }
+
+    /**
+     * 沙盒 V3 待开发区 BOSS 击杀累计：userData.sandboxPermMeta.bossKillsByDiff = {difficulty: count}，
+     * 返回 difficulty >= minDifficulty 的累计数（缺省/节点缺失 = 0）。
+     * 注：待开发区战斗尚未在沙盒引擎中模拟，该字段当前不会被写入（UNKNOWN，留待 dungeon 实现）。
+     */
+    private static int sbx3BossKills(JSONObject meta, int minDifficulty) {
+        if (meta == null) return 0;
+        JSONObject byDiff = optObj(meta, "bossKillsByDiff");
+        if (byDiff == null || byDiff.isEmpty()) return 0;
+        int sum = 0;
+        for (String k : byDiff.keySet()) {
+            int d = parseInt(k, -1);
+            if (d >= 0 && d >= minDifficulty) {
+                sum += Math.max(0, safeInt(byDiff.get(k)));
+            }
+        }
+        return sum;
     }
 
     private static int[] evalRlv2MedalCnt(EvalContext ctx, String[] p, String cntKey, int goalIdx) {
@@ -1343,9 +1600,12 @@ public final class MedalHelper {
             newlyUnlocked.add(def.medalId);
             return;
         }
-        // 未达成：仅当进度 > 0 或节点已存在且进度变化时更新，避免写入大量 0/goal 噪声节点
+        // 未达成：仅当进度 > 0 或节点已存在且进度变化时更新，避免写入大量 0/goal 噪声节点。
+        // 例外：生息演算 SANDBOX_V3 奖章（medal_sandbox_2_ 前缀）即使进度 0 也要落节点 ——
+        // 官方 sync 初始 13 枚齐全（01 val=[]、其余 val=[[0,goal]]、fts/rts=-1）。
+        // 仅限该前缀，其它 ~1500 枚保持“0 不写”行为不变。
         int clamped = Math.min(Math.max(0, cur), goal);
-        if (clamped == 0 && existing == null) {
+        if (clamped == 0 && existing == null && !isSandboxV3MedalId(def.medalId)) {
             return;
         }
         if (existing != null && valEquals(existing.getJSONArray("val"), clamped, goal)) {
@@ -1362,11 +1622,14 @@ public final class MedalHelper {
 
     private static void propagateCompositeMedals(long nowTs, JSONObject medals,
                                                  Map<String, JSONObject> changed,
-                                                 List<String> newlyUnlocked) {
+                                                 List<String> newlyUnlocked,
+                                                 String medalIdPrefix) {
         if (COMPOSITE_MEDALS == null || COMPOSITE_MEDALS.isEmpty()) return;
         for (int round = 0; round < 10; round++) {
             boolean anyUnlocked = false;
             for (MedalDef def : COMPOSITE_MEDALS) {
+                // 前缀过滤：沙盒端点只评估/解锁 sandbox_2 合成章，避免误触发其它套组母章
+                if (medalIdPrefix != null && !def.medalId.startsWith(medalIdPrefix)) continue;
                 if (isUnlocked(medals, def.medalId)) continue;
                 if (def.originMedal != null && !isUnlocked(medals, def.originMedal)) continue;
                 boolean allPreOk = true;
@@ -1392,8 +1655,33 @@ public final class MedalHelper {
         }
     }
 
+    /**
+     * 生息演算 SANDBOX_V3 合成章（medal_sandbox_2_01）：前置未齐时也先落空 val 节点
+     * （官方 sync 初始：val=[]、fts/rts=-1）。只处理该前缀；若已解锁（fts&gt;0）或已有节点则不覆盖。
+     */
+    private static void seedSandboxCompositeMedals(JSONObject medals, Map<String, JSONObject> changed) {
+        if (medals == null || COMPOSITE_MEDALS == null || COMPOSITE_MEDALS.isEmpty()) return;
+        for (MedalDef def : COMPOSITE_MEDALS) {
+            if (!isSandboxV3MedalId(def.medalId)) continue;
+            if (medals.containsKey(def.medalId)) continue;
+            JSONObject entry = new JSONObject(true);
+            entry.put("id", def.medalId);
+            entry.put("val", new JSONArray());
+            entry.put("fts", -1);
+            entry.put("rts", -1);
+            medals.put(def.medalId, entry);
+            changed.put(def.medalId, entry);
+        }
+    }
+
+    /**
+     * 评估所有（或指定前缀的）A 类蚀刻章并回填进度 / 解锁。
+     *
+     * @param medalIdPrefix 非空时只评估 medalId 以该前缀开头的奖章（沙盒端点传 {@link #SANDBOX_V3_MEDAL_PREFIX}，
+     *                      只写 13 枚 sandbox_2 奖章，绝不动其它奖章）；null = 全部（登录回溯 / 通用业务）。
+     */
     private static void evaluateAllClassA(JSONObject userData, Map<String, JSONObject> changed,
-                                          List<String> newlyUnlocked) {
+                                          List<String> newlyUnlocked, String medalIdPrefix) {
         if (userData == null) return;
         ensureLoaded();
         if (ALL_MEDALS == null || ALL_MEDALS.isEmpty()) return;
@@ -1403,6 +1691,7 @@ public final class MedalHelper {
         EvalContext ctx = new EvalContext(userData, nowTs);
 
         for (MedalDef def : BASE_A_MEDALS) {
+            if (medalIdPrefix != null && !def.medalId.startsWith(medalIdPrefix)) continue;
             if (isUnlocked(medals, def.medalId)) continue;
             try {
                 int[] res = evalClassA(def, ctx);
@@ -1415,6 +1704,7 @@ public final class MedalHelper {
             }
         }
         for (MedalDef def : TRIMMED_A_MEDALS) {
+            if (medalIdPrefix != null && !def.medalId.startsWith(medalIdPrefix)) continue;
             if (isUnlocked(medals, def.medalId)) continue;
             try {
                 int[] res = evalClassA(def, ctx);
@@ -1426,7 +1716,9 @@ public final class MedalHelper {
                         def.medalId, def.template, ex.toString());
             }
         }
-        propagateCompositeMedals(nowTs, medals, changed, newlyUnlocked);
+        propagateCompositeMedals(nowTs, medals, changed, newlyUnlocked, medalIdPrefix);
+        // 沙盒合成章 seed（只对 medal_sandbox_2_ 前缀；登录回溯与沙盒端点都会补齐）
+        seedSandboxCompositeMedals(medals, changed);
     }
 
     private static void mergeMedalDelta(JSONObject modified, Map<String, JSONObject> changed) {
@@ -1491,7 +1783,7 @@ public final class MedalHelper {
         try {
             Map<String, JSONObject> changed = new LinkedHashMap<>();
             List<String> newlyUnlocked = new ArrayList<>();
-            evaluateAllClassA(userData, changed, newlyUnlocked);
+            evaluateAllClassA(userData, changed, newlyUnlocked, null);
             return !changed.isEmpty();
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("[MedalHelper] syncOnLogin 异常: {}", e.toString());
@@ -1504,14 +1796,25 @@ public final class MedalHelper {
      * 将增量写入 modified.medal.medals.<medalId>，并将本次新达成的 medalId 追加到 pushMessage。
      */
     public static JSONArray syncAndPutDelta(JSONObject userData, JSONObject modified, JSONArray existingPushMessage) {
+        return syncAndPutDelta(userData, modified, existingPushMessage, null);
+    }
+
+    /**
+     * 仅评估指定前缀的 A 类蚀刻章（medalIdPrefix=null 表示全部），其余与三参版本一致。
+     * 生息演算沙盒端点传 {@link #SANDBOX_V3_MEDAL_PREFIX}：只写 13 枚 sandbox_2 奖章。
+     * 原因：通用评估会在官方存档上改写 ~470 枚其它奖章的进度（MedalHelper 自身口径），
+     * 而官方沙盒响应只下发 sandbox_2 奖章；沙盒端点做前缀过滤可保证其它奖章零变化。
+     */
+    public static JSONArray syncAndPutDelta(JSONObject userData, JSONObject modified, JSONArray existingPushMessage,
+                                            String medalIdPrefix) {
         try {
             Map<String, JSONObject> changed = new LinkedHashMap<>();
             List<String> newlyUnlocked = new ArrayList<>();
-            evaluateAllClassA(userData, changed, newlyUnlocked);
+            evaluateAllClassA(userData, changed, newlyUnlocked, medalIdPrefix);
             mergeMedalDelta(modified, changed);
             return appendMedalFinishPush(existingPushMessage, newlyUnlocked);
         } catch (Exception e) {
-            ArknightsApplication.LOGGER.warn("[MedalHelper] syncAndPutDelta 异常: {}", e.toString());
+            ArknightsApplication.LOGGER.warn("[MedalHelper] syncAndPutDelta({}) 异常: {}", medalIdPrefix, e.toString());
             return existingPushMessage;
         }
     }
@@ -1545,7 +1848,7 @@ public final class MedalHelper {
                 applyEvalResult(def, next, goal, nowTs, medals, changed, newlyUnlocked);
             }
             if (!newlyUnlocked.isEmpty()) {
-                propagateCompositeMedals(nowTs, medals, changed, newlyUnlocked);
+                propagateCompositeMedals(nowTs, medals, changed, newlyUnlocked, null);
             }
             mergeMedalDelta(modified, changed);
             return appendMedalFinishPush(existingPushMessage, newlyUnlocked);
