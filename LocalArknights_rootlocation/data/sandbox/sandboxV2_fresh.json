@@ -1,0 +1,457 @@
+{
+ "status": {
+  "ver": 3,
+  "state": 0,
+  "ts": 0,
+  "isRift": false,
+  "isGuide": true,
+  "isChallenge": false,
+  "mode": 0
+ },
+ "base": {
+  "baseLv": 0,
+  "upgradeProgress": [],
+  "trapLimit": {},
+  "portableUnlock": false,
+  "outpostUnlock": false,
+  "repairDiscount": 0,
+  "bossKill": []
+ },
+ "main": {
+  "game": {
+   "mapId": "",
+   "day": 0,
+   "maxDay": 0,
+   "ap": 0,
+   "maxAp": 0
+  },
+  "map": {
+   "season": {
+    "type": 0,
+    "remain": 0,
+    "total": 0
+   },
+   "zone": {},
+   "node": {}
+  },
+  "stage": {
+   "node": {}
+  },
+  "enemy": {
+   "enemyRush": {},
+   "rareAnimal": {}
+  },
+  "npc": {
+   "node": {},
+   "favor": {}
+  },
+  "report": {
+   "settle": null,
+   "daily": null
+  },
+  "event": {
+   "node": {},
+   "effect": []
+  }
+ },
+ "rift": null,
+ "riftInfo": {
+  "isUnlocked": false,
+  "reserveTimes": {},
+  "difficultyLvMax": {},
+  "teamLv": 0,
+  "fixFinish": [],
+  "reservation": null,
+  "gameInfo": null,
+  "settleInfo": null
+ },
+ "quest": {
+  "pending": [],
+  "complete": []
+ },
+ "mission": {
+  "squad": []
+ },
+ "troop": {
+  "food": {},
+  "squad": [],
+  "usedChar": []
+ },
+ "cook": {
+  "drink": 0,
+  "extraDrink": 0,
+  "book": {},
+  "food": {}
+ },
+ "build": {
+  "book": {
+   "sandbox_1_building_10": 0,
+   "sandbox_1_building_13": 0,
+   "sandbox_1_tactical_14": 0,
+   "sandbox_1_tactical_15": 0,
+   "sandbox_1_tactical_50": 0
+  },
+  "building": {},
+  "tactical": {},
+  "animal": {}
+ },
+ "bag": {
+  "material": {},
+  "craft": []
+ },
+ "tech": {
+  "token": 0,
+  "cent": 0,
+  "unlock": []
+ },
+ "bank": {
+  "book": [],
+  "coin": {}
+ },
+ "buff": {
+  "rune": {
+   "global": [],
+   "node": {},
+   "char": {}
+  }
+ },
+ "archive": {
+  "save": [],
+  "nextLoadTs": 0,
+  "loadTimes": 0,
+  "loadTs": 0
+ },
+ "supply": {
+  "unlock": false,
+  "enable": false,
+  "slotCnt": 0,
+  "char": []
+ },
+ "shop": {
+  "unlock": false,
+  "day": 0,
+  "slots": []
+ },
+ "month": {
+  "rushPass": []
+ },
+ "racing": {
+  "unlock": false,
+  "token": 0,
+  "bag": {
+   "racer": {},
+   "cap": -1
+  },
+  "bagTmp": {
+   "racer": {},
+   "cap": -1
+  }
+ },
+ "challenge": {
+  "status": 0,
+  "unlock": {},
+  "hasSettleDayDoc": false,
+  "cur": null,
+  "best": null,
+  "last": null,
+  "reward": {},
+  "hasEnteredOnce": false
+ },
+ "collect": {
+  "pending": {
+   "achievement": {
+    "achieve_1_1": [
+     0,
+     1
+    ],
+    "achieve_1_2": [
+     0,
+     1
+    ],
+    "achieve_1_3": [
+     0,
+     1
+    ],
+    "achieve_1_4": [
+     0,
+     1
+    ],
+    "achieve_1_5": [
+     0,
+     1
+    ],
+    "achieve_1_6": [
+     0,
+     1
+    ],
+    "achieve_1_7": [
+     0,
+     1
+    ],
+    "achieve_1_8": [
+     0,
+     1
+    ],
+    "achieve_2_1": [
+     0,
+     3
+    ],
+    "achieve_2_2": [
+     0,
+     6
+    ],
+    "achieve_2_3": [
+     0,
+     8
+    ],
+    "achieve_2_4": [
+     0,
+     1
+    ],
+    "achieve_2_5": [
+     0,
+     1
+    ],
+    "achieve_2_6": [
+     0,
+     20
+    ],
+    "achieve_2_7": [
+     0,
+     20
+    ],
+    "achieve_2_8": [
+     0,
+     2
+    ],
+    "achieve_2_9": [
+     0,
+     6
+    ],
+    "achieve_2_10": [
+     0,
+     12
+    ],
+    "achieve_2_11": [
+     0,
+     20
+    ],
+    "achieve_2_12": [
+     0,
+     60
+    ],
+    "achieve_2_13": [
+     0,
+     1
+    ],
+    "achieve_2_14": [
+     0,
+     30
+    ],
+    "achieve_2_15": [
+     0,
+     43
+    ],
+    "achieve_2_16": [
+     0,
+     30
+    ],
+    "achieve_2_17": [
+     0,
+     60
+    ],
+    "achieve_2_18": [
+     0,
+     100
+    ],
+    "achieve_2_19": [
+     0,
+     150
+    ],
+    "achieve_3_1": [
+     0,
+     20
+    ],
+    "achieve_3_2": [
+     0,
+     50
+    ],
+    "achieve_3_3": [
+     0,
+     100
+    ],
+    "achieve_3_4": [
+     0,
+     1
+    ],
+    "achieve_3_5": [
+     0,
+     1
+    ],
+    "achieve_3_6": [
+     0,
+     1
+    ],
+    "achieve_3_7": [
+     0,
+     1
+    ],
+    "achieve_3_8": [
+     0,
+     3
+    ],
+    "achieve_3_9": [
+     0,
+     10
+    ],
+    "achieve_3_10": [
+     0,
+     1
+    ],
+    "achieve_3_11": [
+     0,
+     1
+    ],
+    "achieve_3_12": [
+     0,
+     1
+    ],
+    "achieve_3_13": [
+     0,
+     5
+    ],
+    "achieve_3_14": [
+     0,
+     20
+    ],
+    "achieve_3_15": [
+     0,
+     5
+    ],
+    "achieve_3_16": [
+     0,
+     1
+    ],
+    "achieve_3_17": [
+     0,
+     1
+    ],
+    "achieve_3_18": [
+     0,
+     100
+    ],
+    "achieve_3_19": [
+     0,
+     100
+    ],
+    "achieve_3_20": [
+     0,
+     100
+    ],
+    "achieve_3_21": [
+     0,
+     5000
+    ],
+    "achieve_3_22": [
+     0,
+     17
+    ],
+    "achieve_2_20": [
+     0,
+     7
+    ],
+    "achieve_3_23": [
+     0,
+     1
+    ],
+    "achieve_3_24": [
+     0,
+     18
+    ],
+    "achieve_3_25": [
+     0,
+     50
+    ],
+    "achieve_3_26": [
+     0,
+     7
+    ],
+    "achieve_3_27": [
+     0,
+     7
+    ],
+    "achieve_2_21": [
+     0,
+     1
+    ],
+    "achieve_2_22": [
+     0,
+     20
+    ],
+    "achieve_2_23": [
+     0,
+     10
+    ],
+    "achieve_2_24": [
+     0,
+     4
+    ],
+    "achieve_2_25": [
+     0,
+     100
+    ],
+    "achieve_2_26": [
+     0,
+     100
+    ],
+    "achieve_2_27": [
+     0,
+     100
+    ],
+    "achieve_2_28": [
+     0,
+     6
+    ],
+    "achieve_2_29": [
+     0,
+     20
+    ],
+    "achieve_3_28": [
+     0,
+     1
+    ],
+    "achieve_3_29": [
+     0,
+     10
+    ],
+    "achieve_3_30": [
+     0,
+     1
+    ],
+    "achieve_3_31": [
+     0,
+     10
+    ],
+    "achieve_3_32": [
+     0,
+     1
+    ],
+    "achieve_3_33": [
+     0,
+     1
+    ],
+    "achieve_3_34": [
+     0,
+     10
+    ]
+   }
+  },
+  "complete": {
+   "achievement": [],
+   "quest": [],
+   "music": [
+    "music_sandbox_v2_1"
+   ]
+  }
+ }
+}

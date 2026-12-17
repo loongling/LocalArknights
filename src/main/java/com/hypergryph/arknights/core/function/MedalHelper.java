@@ -1088,7 +1088,8 @@ public final class MedalHelper {
                 return new int[]{sbx3AchievementProgress(st, "achieve_3_26", goal), goal};
             }
             case "Sbv3GainCookbook": {
-                // unlockParam = [topic, goal]；进度 = 食谱数 - 4（UNKNOWN：官方 4 个食谱时 val=0，基准 4 为抓包常量）
+                // unlockParam = [topic, goal]；进度 = 食谱总数（S1 48/49/151/152/153/195 抓包：val=5/6/7/8/9/10 ==
+                // inventory.cookbook.size()）；初始 4 个基础食谱时 val 保持 0（官方起始 0、首个新食谱后直接跳到 5）。
                 if (p.length < 2) return null;
                 int goal = Math.max(1, parseInt(p[1], 10));
                 JSONObject st = ctx.sandboxV3(p[0]);
@@ -1096,7 +1097,8 @@ public final class MedalHelper {
                 if (st != null) {
                     JSONObject inv = optObj(st, "inventory");
                     JSONArray cb = inv == null ? null : optArr(inv, "cookbook");
-                    cur = Math.max(0, (cb == null ? 0 : cb.size()) - 4);
+                    int n = cb == null ? 0 : cb.size();
+                    cur = n <= 4 ? 0 : n;
                 }
                 return new int[]{Math.min(Math.max(0, cur), goal), goal};
             }

@@ -106,6 +106,50 @@ public class story {
                 kitGranted = com.hypergryph.arknights.game.building.grantTutorialKit(UserSyncData);
             } catch (Exception ignored) {
             }
+            // 生息演算结局故事：官方 /story/finishStory 对 Obt/SandboxPerm/sandbox_2/sandbox_2_ending_* 有 sandboxPerm 副作用
+            // （npc.normal.sandbox_2_node_home + quest.pending + pushMessage 两条）。沙盒结局走官方响应形状：
+            // top 无 result（items + playerDataDelta + pushMessage）；modified 仅 status.flags{storyId:1} + sandboxPerm
+            // （mission/openServerV3 仅在 MissionHelper 确有变化时附；官方该样本无变化）。入口/引导等其它故事保持原逻辑。
+            JSONObject sandboxHook = null;
+            try {
+                sandboxHook = com.hypergryph.arknights.game.sandbox.SandboxV3Engine
+                        .applyFinishStory(UserSyncData, storyId);
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[story] applyFinishStory 异常: {}", e.toString());
+            }
+            if (sandboxHook != null && sandboxHook.getJSONObject("modified") != null) {
+                JSONObject sbResult = new JSONObject(true);
+                sbResult.put("items", new JSONArray());
+                JSONObject sbModified = new JSONObject(true);
+                JSONObject statusDelta = new JSONObject(true);
+                JSONObject flagDelta = new JSONObject(true);
+                flagDelta.put(storyId, 1);
+                statusDelta.put("flags", flagDelta);
+                Integer sbSetProgress = storyDef == null ? null : storyDef.getInteger("setProgress");
+                if (sbSetProgress != null && sbSetProgress != -1) {
+                    statusDelta.put("progress", sbSetProgress);
+                }
+                sbModified.put("status", statusDelta);
+                JSONObject spModified = new JSONObject(true);
+                JSONObject tplDelta = new JSONObject(true);
+                JSONObject v3Delta = new JSONObject(true);
+                v3Delta.put("sandbox_2", sandboxHook.getJSONObject("modified"));
+                tplDelta.put("SANDBOX_V3", v3Delta);
+                spModified.put("template", tplDelta);
+                sbModified.put("sandboxPerm", spModified);
+                // 官方该结局样本 modified 仅 status+sandboxPerm（无 mission/openServerV3）：沙盒结局不跑 MissionHelper，
+                // 任务/引导增量留给下一次 syncData 或其它端点刷新（避免下发官方没有的模块键破坏形状）。
+                userDao.setUserData(uid, UserSyncData);
+                JSONObject sbPdd = new JSONObject(true);
+                sbPdd.put("modified", sbModified);
+                sbPdd.put("deleted", new JSONObject(true));
+                sbResult.put("playerDataDelta", sbPdd);
+                JSONArray sbPush = sandboxHook.getJSONArray("pushMessage");
+                if (sbPush != null && !sbPush.isEmpty()) {
+                    sbResult.put("pushMessage", sbPush);
+                }
+                return sbResult;
+            }
             JSONObject result = new JSONObject(true);
             result.put("result", 0);
             result.put("items", new JSONArray());

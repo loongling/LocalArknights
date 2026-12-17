@@ -698,6 +698,8 @@ public class account {
                 outboundUser.putAll(UserSyncData);
                 outboundUser.remove("_medalMeta");
                 outboundUser.remove("_crisisV2Snapshots");
+                // 生息演算引擎私有计数节点（sandboxPermMeta.bossKillsByDiff 等）：仅服务端持久化用，官方无此顶层键 → 不下发
+                outboundUser.remove("sandboxPermMeta");
 
                 JSONObject result = new JSONObject(true);
                 JSONObject playerDataDelta = new JSONObject(true);

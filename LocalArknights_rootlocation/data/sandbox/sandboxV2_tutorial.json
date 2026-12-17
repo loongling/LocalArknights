@@ -1,0 +1,3998 @@
+{
+ "version": 1,
+ "note": "沙洲遗闻(sandbox_1) 教学局配置。state = 官方 S2 createGame 后的 sandbox_1 运行态（collect/timestamps 已重置为账号无关值，运行时叠加当前账号 collect 与时间）；stageLayouts = battleFinish 解锁下一节点时写入的初始 stage；enemyRosters = 各关敌人图鉴新增项（官方 dexNav 增量观察）；randomRewards/eventRewards = 教学局固定随机值（官方加密 data 无法还原 RNG）；guideAchievements = guideLoad 每次下发的 35 项成就子集；createPush = createGame pushMessage。",
+ "state": {
+  "status": {
+   "ver": 3,
+   "state": 1,
+   "ts": 0,
+   "isRift": false,
+   "isGuide": true,
+   "isChallenge": false,
+   "mode": 0
+  },
+  "base": {
+   "baseLv": 1,
+   "upgradeProgress": [
+    [
+     0,
+     1
+    ]
+   ],
+   "trapLimit": {
+    "trap_444_xbexbi": 1,
+    "trap_427_xbprsh": 1,
+    "trap_428_xblrsh": 1,
+    "trap_456_xbfarmm": 2,
+    "trap_431_xbgldn": 1,
+    "trap_443_xbtent": 0,
+    "trap_445_xbfence": 0,
+    "trap_462_xbsighta": 0,
+    "trap_463_xbsightb": 0,
+    "trap_464_xbsightc": 0,
+    "trap_483_xbtrophy": 1,
+    "trap_488_xbtwod": 0,
+    "trap_489_xbtrok": 0,
+    "trap_490_xbtiro": 0,
+    "trap_487_xblfen": 0
+   },
+   "portableUnlock": false,
+   "outpostUnlock": false,
+   "repairDiscount": 0,
+   "bossKill": []
+  },
+  "main": {
+   "game": {
+    "mapId": "sandbox_1_tutorial",
+    "day": 1,
+    "maxDay": 3,
+    "ap": 2,
+    "maxAp": 2
+   },
+   "map": {
+    "season": {
+     "type": 0,
+     "remain": 18,
+     "total": 18
+    },
+    "zone": {
+     "z_1_tutorial": {
+      "state": 1,
+      "weather": 0
+     }
+    },
+    "node": {
+     "n3839": {
+      "zone": "z_1_tutorial",
+      "type": 1,
+      "state": 2,
+      "relate": {
+       "pos": [
+        -681,
+        -4
+       ],
+       "adj": [
+        "nF6AB"
+       ],
+       "depth": 0
+      },
+      "stageId": "sandbox_1_81",
+      "weatherLv": 0
+     },
+     "nF6AB": {
+      "zone": "z_1_tutorial",
+      "type": 6,
+      "state": 1,
+      "relate": {
+       "pos": [
+        -312,
+        -58.9999962
+       ],
+       "adj": [
+        "n3839",
+        "n6426"
+       ],
+       "depth": 1
+      },
+      "stageId": "sandbox_1_34",
+      "weatherLv": 0
+     },
+     "n9985": {
+      "zone": "z_1_tutorial",
+      "type": 5,
+      "state": 0,
+      "relate": {
+       "pos": [
+        95,
+        281
+       ],
+       "adj": [
+        "n6426",
+        "nE1BC"
+       ],
+       "depth": 3
+      },
+      "stageId": "sandbox_1_36",
+      "weatherLv": 0
+     },
+     "n6426": {
+      "zone": "z_1_tutorial",
+      "type": 5,
+      "state": 0,
+      "relate": {
+       "pos": [
+        12,
+        -125
+       ],
+       "adj": [
+        "nF6AB",
+        "n9985"
+       ],
+       "depth": 2
+      },
+      "stageId": "sandbox_1_35",
+      "weatherLv": 0
+     },
+     "nE1BC": {
+      "zone": "z_1_tutorial",
+      "type": 9,
+      "state": 0,
+      "relate": {
+       "pos": [
+        497,
+        160
+       ],
+       "adj": [
+        "n9985"
+       ],
+       "depth": 4
+      },
+      "stageId": "sandbox_1_69",
+      "weatherLv": 0
+     }
+    }
+   },
+   "stage": {
+    "node": {
+     "n3839": {
+      "id": "sandbox_1_81",
+      "state": 0,
+      "view": "",
+      "base": [
+       {
+        "key": "trap_446_xbfdtion",
+        "pos": [
+         12,
+         14
+        ],
+        "hpRatio": 10000,
+        "isDead": 0
+       }
+      ],
+      "trap": [
+       {
+        "key": "trap_423_bondtw",
+        "pos": [
+         4,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_423_bondtw",
+        "pos": [
+         5,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_423_bondtw",
+        "pos": [
+         6,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_423_bondtw",
+        "pos": [
+         5,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         13,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         13,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         12,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         12,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         11,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         11,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         10,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         10,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         9,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         9,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         8,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         8,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         7,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         7,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         6,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         6,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         7,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         8,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         9,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         10,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         6,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         8,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         7,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         6,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         9,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         8,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         7,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         9,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         8,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         7,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         6,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_448_xbmire",
+        "pos": [
+         5,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_448_xbmire",
+        "pos": [
+         5,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_448_xbmire",
+        "pos": [
+         5,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_448_xbmire",
+        "pos": [
+         5,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_448_xbmire",
+        "pos": [
+         5,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         9,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         12
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         13
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         15
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         16
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         3,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         6,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         13,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         12,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         11,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         10,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         9,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         8,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         6,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         7,
+         9
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         4,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         5,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         6,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         11,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         12,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         13,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         19
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         14,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         13,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         13,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         12,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         12,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         11,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         11,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         9,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         9,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         8,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         8,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         7,
+         10
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         7,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         6,
+         11
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         13,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         13,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         12,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         12,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         11,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         11,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         10,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         9,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         9,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         8,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         8,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         7,
+         17
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         7,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         6,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         5,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_458_xbbarir",
+        "pos": [
+         4,
+         18
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         15,
+         8
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         15,
+         20
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         16,
+         7
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_405_xbroadblock",
+        "pos": [
+         16,
+         21
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       },
+       {
+        "key": "trap_457_xbfort",
+        "pos": [
+         4,
+         14
+        ],
+        "hpRatio": 0,
+        "isDead": 1
+       }
+      ],
+      "building": [
+       {
+        "key": "sandbox_1_building_15",
+        "pos": [
+         4,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 3
+       },
+       {
+        "key": "sandbox_1_building_15",
+        "pos": [
+         5,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 3
+       },
+       {
+        "key": "sandbox_1_building_15",
+        "pos": [
+         6,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 3
+       },
+       {
+        "key": "sandbox_1_building_16",
+        "pos": [
+         5,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 3
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         13,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         13,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         12,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         12,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         11,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         11,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         10,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         10,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         9,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         9,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         8,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         8,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         7,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         7,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         6,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         6,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         7,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         8,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         9,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         10,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         6,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         8,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         7,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         6,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         9,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         8,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         7,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         9,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         8,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         7,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         6,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_24",
+        "pos": [
+         5,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_24",
+        "pos": [
+         5,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_24",
+        "pos": [
+         5,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_24",
+        "pos": [
+         5,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_24",
+        "pos": [
+         5,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         9,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         12
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         13
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         15
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         16
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         3,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         6,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         13,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         12,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         11,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         10,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         9,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         8,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         6,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         7,
+         9
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         4,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         5,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         6,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         11,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         12,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         13,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         19
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         14,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         13,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         13,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         12,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         12,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         11,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         11,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         9,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         9,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         8,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         8,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         7,
+         10
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         7,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         6,
+         11
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         13,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         13,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         12,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         12,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         11,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         11,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         10,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         9,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         9,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         8,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         8,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         7,
+         17
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         7,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         6,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         5,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_13",
+        "pos": [
+         4,
+         18
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         15,
+         8
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         15,
+         20
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         16,
+         7
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_8",
+        "pos": [
+         16,
+         21
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       },
+       {
+        "key": "sandbox_1_building_10",
+        "pos": [
+         4,
+         14
+        ],
+        "hpRatio": 10000,
+        "dir": 0
+       }
+      ],
+      "action": []
+     },
+     "nF6AB": {
+      "id": "sandbox_1_34",
+      "state": 0,
+      "view": "",
+      "hunt": [
+       {
+        "key": "enemy_7004_xbdeer",
+        "count": [
+         5,
+         5
+        ]
+       },
+       {
+        "key": "enemy_7006_xbcrab",
+        "count": [
+         3,
+         3
+        ]
+       }
+      ],
+      "action": []
+     }
+    }
+   },
+   "enemy": {
+    "enemyRush": {},
+    "rareAnimal": {}
+   },
+   "npc": {
+    "node": {},
+    "favor": {}
+   },
+   "report": {
+    "settle": null,
+    "daily": null
+   },
+   "event": {
+    "node": {},
+    "effect": []
+   }
+  },
+  "rift": null,
+  "riftInfo": {
+   "isUnlocked": false,
+   "reserveTimes": {},
+   "difficultyLvMax": {},
+   "teamLv": 1,
+   "fixFinish": [],
+   "reservation": null,
+   "gameInfo": null,
+   "settleInfo": null
+  },
+  "quest": {
+   "pending": [
+    {
+     "id": "training_1",
+     "state": 0,
+     "progress": [
+      [
+       0,
+       1
+      ]
+     ],
+     "progIdx": -1
+    }
+   ],
+   "complete": []
+  },
+  "mission": {
+   "squad": []
+  },
+  "troop": {
+   "food": {},
+   "squad": [
+    {
+     "slots": [
+      {
+       "charInstId": 10,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 16,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 4,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 1,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 3,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 2,
+       "skillIndex": -1
+      }
+     ],
+     "tools": []
+    },
+    {
+     "slots": [
+      {
+       "charInstId": 11,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 12,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 13,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 15,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 14,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 17,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 5,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 7,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 6,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 8,
+       "skillIndex": 0
+      }
+     ],
+     "tools": []
+    },
+    {
+     "slots": [
+      {
+       "charInstId": 15,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 1,
+       "skillIndex": -1
+      },
+      {
+       "charInstId": 2,
+       "skillIndex": -1
+      }
+     ],
+     "tools": [
+      "sandbox_1_tactical_16"
+     ]
+    },
+    {
+     "slots": [
+      {
+       "charInstId": 15,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 14,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 17,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 6,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 8,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 7,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 18,
+       "skillIndex": 1,
+       "currentEquip": "uniequip_001_zumama"
+      },
+      {
+       "charInstId": 19,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 20,
+       "skillIndex": 0
+      },
+      {
+       "charInstId": 21,
+       "skillIndex": 0
+      }
+     ],
+     "tools": []
+    },
+    {
+     "slots": [],
+     "tools": []
+    },
+    {
+     "slots": [],
+     "tools": []
+    },
+    {
+     "slots": [],
+     "tools": []
+    },
+    {
+     "slots": [],
+     "tools": []
+    }
+   ],
+   "usedChar": []
+  },
+  "cook": {
+   "drink": 540,
+   "extraDrink": 0,
+   "book": {},
+   "food": {}
+  },
+  "build": {
+   "book": {
+    "sandbox_1_building_10": 0,
+    "sandbox_1_building_13": 0,
+    "sandbox_1_tactical_14": 0,
+    "sandbox_1_tactical_15": 0,
+    "sandbox_1_tactical_50": 0,
+    "sandbox_1_tactical_36": 0
+   },
+   "building": {},
+   "tactical": {
+    "sandbox_1_tactical_16": 3
+   },
+   "animal": {}
+  },
+  "bag": {
+   "material": {
+    "sandbox_1_wood": 10,
+    "sandbox_1_crab": 10,
+    "sandbox_1_water": 5
+   },
+   "craft": []
+  },
+  "tech": {
+   "token": 0,
+   "cent": 0,
+   "unlock": []
+  },
+  "bank": {
+   "book": [],
+   "coin": {
+    "sandbox_1_gold": 100
+   }
+  },
+  "buff": {
+   "rune": {
+    "global": [],
+    "node": {},
+    "char": {}
+   }
+  },
+  "archive": {
+   "save": [],
+   "nextLoadTs": 0,
+   "loadTimes": 0,
+   "loadTs": 0
+  },
+  "supply": {
+   "unlock": false,
+   "enable": false,
+   "slotCnt": 0,
+   "char": []
+  },
+  "shop": {
+   "unlock": false,
+   "day": 0,
+   "slots": []
+  },
+  "month": {
+   "rushPass": []
+  },
+  "racing": {
+   "unlock": false,
+   "token": 0,
+   "bag": {
+    "racer": {},
+    "cap": -1
+   },
+   "bagTmp": {
+    "racer": {},
+    "cap": -1
+   }
+  },
+  "challenge": {
+   "status": 0,
+   "unlock": {
+    "challenge_unlock_1": [
+     0,
+     3
+    ],
+    "challenge_unlock_2": [
+     1,
+     6
+    ]
+   },
+   "hasSettleDayDoc": false,
+   "cur": null,
+   "best": null,
+   "last": null,
+   "reward": {},
+   "hasEnteredOnce": false
+  },
+  "collect": {
+   "pending": {
+    "achievement": {
+     "achieve_1_1": [
+      0,
+      1
+     ],
+     "achieve_1_2": [
+      0,
+      1
+     ],
+     "achieve_1_3": [
+      0,
+      1
+     ],
+     "achieve_1_4": [
+      0,
+      1
+     ],
+     "achieve_1_5": [
+      0,
+      1
+     ],
+     "achieve_1_6": [
+      0,
+      1
+     ],
+     "achieve_1_7": [
+      0,
+      1
+     ],
+     "achieve_1_8": [
+      0,
+      1
+     ],
+     "achieve_2_1": [
+      0,
+      3
+     ],
+     "achieve_2_2": [
+      0,
+      6
+     ],
+     "achieve_2_3": [
+      0,
+      8
+     ],
+     "achieve_2_4": [
+      0,
+      1
+     ],
+     "achieve_2_5": [
+      0,
+      1
+     ],
+     "achieve_2_6": [
+      0,
+      20
+     ],
+     "achieve_2_7": [
+      0,
+      20
+     ],
+     "achieve_2_8": [
+      0,
+      2
+     ],
+     "achieve_2_9": [
+      0,
+      6
+     ],
+     "achieve_2_10": [
+      0,
+      12
+     ],
+     "achieve_2_11": [
+      0,
+      20
+     ],
+     "achieve_2_12": [
+      0,
+      60
+     ],
+     "achieve_2_13": [
+      0,
+      1
+     ],
+     "achieve_2_14": [
+      0,
+      30
+     ],
+     "achieve_2_15": [
+      0,
+      43
+     ],
+     "achieve_2_16": [
+      0,
+      30
+     ],
+     "achieve_2_17": [
+      0,
+      60
+     ],
+     "achieve_2_18": [
+      0,
+      100
+     ],
+     "achieve_2_19": [
+      0,
+      150
+     ],
+     "achieve_3_1": [
+      0,
+      20
+     ],
+     "achieve_3_2": [
+      0,
+      50
+     ],
+     "achieve_3_3": [
+      0,
+      100
+     ],
+     "achieve_3_4": [
+      0,
+      1
+     ],
+     "achieve_3_5": [
+      0,
+      1
+     ],
+     "achieve_3_6": [
+      0,
+      1
+     ],
+     "achieve_3_7": [
+      0,
+      1
+     ],
+     "achieve_3_8": [
+      0,
+      3
+     ],
+     "achieve_3_9": [
+      0,
+      10
+     ],
+     "achieve_3_10": [
+      0,
+      1
+     ],
+     "achieve_3_11": [
+      0,
+      1
+     ],
+     "achieve_3_12": [
+      0,
+      1
+     ],
+     "achieve_3_13": [
+      0,
+      5
+     ],
+     "achieve_3_14": [
+      0,
+      20
+     ],
+     "achieve_3_15": [
+      0,
+      5
+     ],
+     "achieve_3_16": [
+      0,
+      1
+     ],
+     "achieve_3_17": [
+      0,
+      1
+     ],
+     "achieve_3_18": [
+      0,
+      100
+     ],
+     "achieve_3_19": [
+      0,
+      100
+     ],
+     "achieve_3_20": [
+      0,
+      100
+     ],
+     "achieve_3_21": [
+      0,
+      5000
+     ],
+     "achieve_3_22": [
+      0,
+      17
+     ],
+     "achieve_2_20": [
+      0,
+      7
+     ],
+     "achieve_3_23": [
+      0,
+      1
+     ],
+     "achieve_3_24": [
+      0,
+      18
+     ],
+     "achieve_3_25": [
+      0,
+      50
+     ],
+     "achieve_3_26": [
+      0,
+      7
+     ],
+     "achieve_3_27": [
+      0,
+      7
+     ],
+     "achieve_2_21": [
+      0,
+      1
+     ],
+     "achieve_2_22": [
+      0,
+      20
+     ],
+     "achieve_2_23": [
+      0,
+      10
+     ],
+     "achieve_2_24": [
+      0,
+      4
+     ],
+     "achieve_2_25": [
+      0,
+      100
+     ],
+     "achieve_2_26": [
+      0,
+      100
+     ],
+     "achieve_2_27": [
+      0,
+      100
+     ],
+     "achieve_2_28": [
+      0,
+      6
+     ],
+     "achieve_2_29": [
+      0,
+      20
+     ],
+     "achieve_3_28": [
+      0,
+      1
+     ],
+     "achieve_3_29": [
+      0,
+      10
+     ],
+     "achieve_3_30": [
+      0,
+      1
+     ],
+     "achieve_3_31": [
+      0,
+      10
+     ],
+     "achieve_3_32": [
+      0,
+      1
+     ],
+     "achieve_3_33": [
+      0,
+      1
+     ],
+     "achieve_3_34": [
+      0,
+      10
+     ]
+    }
+   },
+   "complete": {
+    "achievement": [],
+    "quest": [],
+    "music": [
+     "music_sandbox_v2_1"
+    ]
+   }
+  }
+ },
+ "mapNodes": {
+  "n3839": {
+   "zone": "z_1_tutorial",
+   "type": 1,
+   "state": 2,
+   "relate": {
+    "pos": [
+     -681,
+     -4
+    ],
+    "adj": [
+     "nF6AB"
+    ],
+    "depth": 0
+   },
+   "stageId": "sandbox_1_81",
+   "weatherLv": 0
+  },
+  "nF6AB": {
+   "zone": "z_1_tutorial",
+   "type": 6,
+   "state": 1,
+   "relate": {
+    "pos": [
+     -312,
+     -58.9999962
+    ],
+    "adj": [
+     "n3839",
+     "n6426"
+    ],
+    "depth": 1
+   },
+   "stageId": "sandbox_1_34",
+   "weatherLv": 0
+  },
+  "n9985": {
+   "zone": "z_1_tutorial",
+   "type": 5,
+   "state": 0,
+   "relate": {
+    "pos": [
+     95,
+     281
+    ],
+    "adj": [
+     "n6426",
+     "nE1BC"
+    ],
+    "depth": 3
+   },
+   "stageId": "sandbox_1_36",
+   "weatherLv": 0
+  },
+  "n6426": {
+   "zone": "z_1_tutorial",
+   "type": 5,
+   "state": 0,
+   "relate": {
+    "pos": [
+     12,
+     -125
+    ],
+    "adj": [
+     "nF6AB",
+     "n9985"
+    ],
+    "depth": 2
+   },
+   "stageId": "sandbox_1_35",
+   "weatherLv": 0
+  },
+  "nE1BC": {
+   "zone": "z_1_tutorial",
+   "type": 9,
+   "state": 0,
+   "relate": {
+    "pos": [
+     497,
+     160
+    ],
+    "adj": [
+     "n9985"
+    ],
+    "depth": 4
+   },
+   "stageId": "sandbox_1_69",
+   "weatherLv": 0
+  }
+ },
+ "stageLayouts": {
+  "n6426": {
+   "id": "sandbox_1_35",
+   "state": 0,
+   "view": "",
+   "collect": [
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      4,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      3,
+      3
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      3,
+      1
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      2,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      4,
+      11
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      3,
+      11
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      2,
+      11
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      2,
+      12
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    }
+   ],
+   "action": []
+  },
+  "n9985": {
+   "id": "sandbox_1_36",
+   "state": 0,
+   "view": "",
+   "collect": [
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      13,
+      4
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      13,
+      5
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      13,
+      6
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      13,
+      7
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      1
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      3
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      4
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      5
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      6
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      12,
+      7
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      1
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      3
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      4
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      5
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      6
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      11,
+      7
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      3
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      4
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      5
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      6
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      1
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      3
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      4
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      5
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      6
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      9,
+      7
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      8,
+      1
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      8,
+      2
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      8,
+      6
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      8,
+      7
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      1
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    },
+    {
+     "key": "trap_409_xbwood",
+     "pos": [
+      10,
+      7
+     ],
+     "count": [
+      6,
+      6
+     ],
+     "hpRatio": 10000,
+     "isDead": 0,
+     "extraParam": 0
+    }
+   ],
+   "action": []
+  },
+  "nE1BC": {
+   "id": "sandbox_1_69",
+   "state": 0,
+   "view": "",
+   "action": []
+  }
+ },
+ "eventNodes": {
+  "nE1BC": [
+   {
+    "instId": 1,
+    "id": "event_gold_1",
+    "scene": "scene_gold_1_enter",
+    "state": 0,
+    "badge": 0,
+    "src": {
+     "type": 0,
+     "id": ""
+    }
+   }
+  ]
+ },
+ "tutorialNpcs": {
+  "nF6AB": {
+   "npcId": "npc_tr01",
+   "instId": 1,
+   "questId": "training_1_dummy"
+  },
+  "n6426": {
+   "npcId": "npc_tr02",
+   "instId": 2,
+   "questId": "training_3_dummy"
+  },
+  "n9985": {
+   "npcId": "npc_tr03",
+   "instId": 4,
+   "questId": "training_5_dummy"
+  }
+ },
+ "nodeMusic": {
+  "nF6AB": "music_sandbox_v2_6",
+  "n6426": "music_sandbox_v2_5",
+  "n3839": "music_sandbox_v2_3"
+ },
+ "createMusic": [
+  "music_sandbox_v2_2",
+  "music_sandbox_v2_4"
+ ],
+ "createPush": [
+  {
+   "path": "sandboxV2Track",
+   "payload": {
+    "topicId": "sandbox_1",
+    "trackType": 6,
+    "extraInfos": [
+     "sandbox_1_tactical_36"
+    ]
+   }
+  },
+  {
+   "path": "sandboxV2Track",
+   "payload": {
+    "topicId": "sandbox_1",
+    "trackType": 9,
+    "extraInfos": []
+   }
+  },
+  {
+   "path": "sandboxV2ZoneUnlock",
+   "payload": {
+    "topicId": "sandbox_1",
+    "zoneId": "z_1_tutorial"
+   }
+  },
+  {
+   "path": "sandboxV2Track",
+   "payload": {
+    "topicId": "sandbox_1",
+    "trackType": 11,
+    "extraInfos": [
+     "music_sandbox_v2_2"
+    ]
+   }
+  },
+  {
+   "path": "sandboxV2Track",
+   "payload": {
+    "topicId": "sandbox_1",
+    "trackType": 11,
+    "extraInfos": [
+     "music_sandbox_v2_4"
+    ]
+   }
+  }
+ ],
+ "rushSpawn": {
+  "stageId": "sandbox_1_36",
+  "entryKey": "er_1",
+  "entry": {
+   "enemyRushType": 0,
+   "groupKey": "normal_tutorial",
+   "state": 0,
+   "day": 1,
+   "path": [
+    "nF6AB",
+    "n3839"
+   ],
+   "enemy": [
+    [
+     4,
+     4
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     4,
+     4
+    ],
+    [
+     3,
+     3
+    ],
+    [
+     6,
+     6
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     2,
+     2
+    ],
+    [
+     5,
+     5
+    ]
+   ],
+   "badge": 0,
+   "src": {
+    "type": 0,
+    "id": ""
+   }
+  }
+ },
+ "enemyRosters": {
+  "sandbox_1_34": [
+   "enemy_7004_xbdeer",
+   "enemy_7006_xbcrab"
+  ],
+  "sandbox_1_35": [
+   "enemy_1094_ccspm_2"
+  ],
+  "sandbox_1_36": [
+   "enemy_7008_wrkwrk"
+  ]
+ },
+ "guideAchievements": [
+  "achieve_1_1",
+  "achieve_1_2",
+  "achieve_1_3",
+  "achieve_1_4",
+  "achieve_1_5",
+  "achieve_1_6",
+  "achieve_1_7",
+  "achieve_2_1",
+  "achieve_2_10",
+  "achieve_2_13",
+  "achieve_2_15",
+  "achieve_2_16",
+  "achieve_2_17",
+  "achieve_2_18",
+  "achieve_2_19",
+  "achieve_2_2",
+  "achieve_2_20",
+  "achieve_2_3",
+  "achieve_2_4",
+  "achieve_2_5",
+  "achieve_2_6",
+  "achieve_2_7",
+  "achieve_2_9",
+  "achieve_3_15",
+  "achieve_3_16",
+  "achieve_3_22",
+  "achieve_3_23",
+  "achieve_3_24",
+  "achieve_3_25",
+  "achieve_3_26",
+  "achieve_3_27",
+  "achieve_3_4",
+  "achieve_3_5",
+  "achieve_3_6",
+  "achieve_3_7"
+ ],
+ "guideKeys": [
+  "status",
+  "base",
+  "main",
+  "buff",
+  "riftInfo",
+  "quest",
+  "mission",
+  "troop",
+  "cook",
+  "build",
+  "bag",
+  "tech",
+  "bank",
+  "supply",
+  "shop",
+  "challenge",
+  "racing"
+ ],
+ "eventRewards": {
+  "choice_gold_1_1": [
+   {
+    "id": "sandbox_1_gold",
+    "count": 59
+   }
+  ]
+ },
+ "randomRewards": {
+  "normal": [
+   {
+    "id": "sandbox_1_gold",
+    "count": 2
+   }
+  ],
+  "rush": [
+   {
+    "id": "sandbox_1_gold",
+    "count": 40
+   },
+   {
+    "id": "sandbox_1_beef",
+    "count": 2
+   }
+  ]
+ },
+ "marketNpc": {
+  "nodeKey": "null",
+  "id": "npc_market_zumama",
+  "day": 1,
+  "dialog": {
+   "2": {}
+  },
+  "fromDay": 2
+ },
+ "derivedAchievements": {
+  "achieve_2_1": {
+   "baseLvTarget": 3
+  },
+  "achieve_2_2": {
+   "baseLvTarget": 6
+  },
+  "achieve_2_20": {
+   "baseLvTarget": 7
+  },
+  "achieve_3_14": {
+   "target": 20
+  }
+ },
+ "eventFinishCounterAchievement": "achieve_3_14",
+ "trainingQuestList": [
+  "training_1",
+  "training_1_dummy",
+  "training_2",
+  "training_3",
+  "training_3_dummy",
+  "training_4",
+  "training_5",
+  "training_5_dummy",
+  "training_6",
+  "training_7",
+  "training_8",
+  "training_9",
+  "training_10",
+  "training_10_dummy",
+  "training_11"
+ ]
+}

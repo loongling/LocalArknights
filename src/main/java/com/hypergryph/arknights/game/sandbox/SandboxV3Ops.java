@@ -38,6 +38,34 @@ final class SandboxV3Ops {
         /** 需要强制出现在 modified 里的模块子树（状态未变化但官方仍下发，如 battleFinish/homeSave 的 medal）。 */
         final JSONObject forced = new JSONObject(true);
         /**
+         * changeTopic 专用：非 null 时 modified.sandboxPerm 整体采用它（不走自动 diff / 不收集 deleted）。
+         * 语义：双向切换时整份下发目标主题状态；不把另一主题置 null/删除（V2 进度保留）。
+         */
+        JSONObject overrideSandboxPermDelta;
+        /**
+         * 需要按“整份 map”下发的 sandboxPerm 内点分路径（如 template.SANDBOX_V3.sandbox_2.current.bag.material）：
+         * 官方在 bag.material / inventory.trap / bag.coin 变更时下发完整 map（S3 9/11/51/3/2 实测）；
+         * 自动 diff 只给变化 key，Engine 在 diff 后按这些路径替换为当前整份值（未变化则跳过）。
+         */
+        final java.util.List<String> fullMapPaths = new java.util.ArrayList<>();
+
+        void fullMap(String path) {
+            if (path != null && !fullMapPaths.contains(path)) {
+                fullMapPaths.add(path);
+            }
+        }
+        /**
+         * 强制下发的 sandboxPerm 内点分路径：即使值未变也写入 modified（官方部分端点在值未变时也整份/整字段下发，
+         * 如 createGame 的 summary.baseLv、battleStart/eventChoice 的整份 troop/shop、battleFinish 的 game/save）。
+         */
+        final java.util.List<String> forcePaths = new java.util.ArrayList<>();
+
+        void forcePath(String path) {
+            if (path != null && !forcePaths.contains(path)) {
+                forcePaths.add(path);
+            }
+        }
+        /**
          * 官方强制下发（值未变也发）的蚀刻章 id：battleFinish→medal_sandbox_2_05；homeSave→07+08。
          * 值不在这里自算：Engine 在 ops 后调 MedalHelper 评估，再从终态 userData.medal.medals[id] 取完整 entry 下发。
          */
@@ -199,6 +227,13 @@ final class SandboxV3Ops {
             push("sandboxV3HomeShopGoodUnlock", p);
         }
 
+        void pushUnlockBand(String bandId) {
+            JSONObject p = o();
+            p.put("topicId", TOPIC);
+            p.put("bandId", bandId);
+            push("sandboxV3UnlockBand", p);
+        }
+
         void pushZone(String zoneId) {
             JSONObject p = o();
             p.put("topicId", TOPIC);
@@ -252,6 +287,21 @@ final class SandboxV3Ops {
             case "homeShopBuy":
                 homeShopBuy(c);
                 break;
+            case "homeShopSell":
+                homeShopSell(c);
+                break;
+            case "shopSell":
+                shopSell(c);
+                break;
+            case "shopBuy":
+                shopBuy(c);
+                break;
+            case "shopRefresh":
+                shopRefresh(c);
+                break;
+            case "shopBuyRecruit":
+                shopBuyRecruit(c);
+                break;
             case "productionHarvest":
                 productionHarvest(c);
                 break;
@@ -275,6 +325,12 @@ final class SandboxV3Ops {
                 break;
             case "pinTopic":
                 pinTopic(c);
+                break;
+            case "eatFood":
+                eatFood(c);
+                break;
+            case "giveUpGame":
+                giveUpGame(c);
                 break;
             default:
                 break;
@@ -496,7 +552,7 @@ final class SandboxV3Ops {
                 changed = false;
                 int size = achComplete(c).size();
                 for (String id : new String[]{"achieve_2_15", "achieve_2_16", "achieve_2_17"}) {
-                    if (setAch(c, id, size, false)) {
+                    if (setAch(c, id, size, true)) {
                         changed = true;
                     }
                 }
@@ -556,44 +612,52 @@ final class SandboxV3Ops {
 
     // ---------- 科技 -> 开局效果（官方未给映射表；实测 + 描述推导；未覆盖的标 UNKNOWN） ----------
 
+    /** 科技 → 开局 rune（S1 1/9/30/56/83/90/106/120/136/170/188/196/211/224 逐项拟合）。 */
     static String techRune(String techId) {
         if (techId == null) {
             return null;
         }
         switch (techId) {
             case "sandbox_2_tech_explore_1":
-            case "sandbox_2_tech_explore_7":
                 return "sandbox_v3_talent_3_lv1";
             case "sandbox_2_tech_explore_2":
-            case "sandbox_2_tech_explore_11":
                 return "sandbox_v3_talent_4_lv1";
             case "sandbox_2_tech_explore_3":
-            case "sandbox_2_tech_explore_13":
-                return "sandbox_v3_talent_2_lv1";
+                return "sandbox_v3_talent_1";
             case "sandbox_2_tech_explore_5":
-            case "sandbox_2_tech_explore_14":
                 return "sandbox_v3_talent_6_lv1";
+            case "sandbox_2_tech_explore_7":
+                return "sandbox_v3_talent_3_lv2";
+            case "sandbox_2_tech_explore_9":
+                return "sandbox_v3_talent_7_lv1";
+            case "sandbox_2_tech_explore_4":
+                return "sandbox_v3_weather_heat[ex]";
             case "sandbox_2_tech_explore_6":
-            case "sandbox_2_tech_explore_10":
                 return "sandbox_v3_talent_5_lv1";
             case "sandbox_2_tech_explore_8":
                 return "sandbox_v3_talent_2_lv1";
-            case "sandbox_2_tech_explore_9":
-            case "sandbox_2_tech_explore_16":
-                return "sandbox_v3_talent_7_lv1";
-            case "sandbox_2_tech_explore_18":
-                return "sandbox_v3_talent_8";
+            case "sandbox_2_tech_explore_13":
+                return "sandbox_v3_talent_2_lv1";
             default:
                 return null;
         }
     }
 
-    /** 由 tech.unlock 构造 current.effect（开局效果）。 */
+    /**
+     * 由 tech.unlock + 基地建筑构造 current.effect（开局效果）。
+     * 2026-12-17 抓包拟合：
+     * - rune：按 tech.unlock 顺序映射，末尾追加 sandbox_v3_base_fmf × min(5, 亚麻幼苗+亚麻种植槽数)；
+     * - shopSlotAdd (resource_4=售货部栏位+1)、taskRefreshAdd (resource_3=任务刷新次数+1)；
+     * - initGainItem：initial_21/22（图纸）、initial_1/3/4（食材）；另由基地建筑 usage 决定
+     *   （食品供给站→安眠迷香×2、大型兽栏→高级捕猎笼×2 等）。
+     */
     static JSONObject buildEffect(Ctx c, JSONArray techUnlock) {
         JSONObject e = o();
         JSONArray rune = a();
         List<String> runeSeen = new ArrayList<>();
         int refreshDiscount = 0;
+        int shopSlotAdd = 0;
+        int taskRefreshAdd = 0;
         JSONObject stockAdd = o();
         JSONObject initGain = o();
         if (techUnlock != null) {
@@ -604,10 +668,6 @@ final class SandboxV3Ops {
                     runeSeen.add(r);
                     rune.add(r);
                 }
-                if ("sandbox_2_tech_explore_3".equals(t)) {
-                    // 实测 1541 007-01：explore_3 → sandbox_v3_talent_1（基站修复）；覆盖上面映射
-                    // （在 017-08 抓包中 rune 为 [3_lv1,4_lv1,talent_1]）
-                }
                 if ("sandbox_2_tech_resource_1".equals(t) || "sandbox_2_tech_resource_6".equals(t)) {
                     refreshDiscount += 10;
                 }
@@ -616,17 +676,49 @@ final class SandboxV3Ops {
                     stockAdd.put("sandbox_2_good_stone_10", 10);
                     stockAdd.put("sandbox_2_good_iron_10", 10);
                 }
+                if ("sandbox_2_tech_resource_4".equals(t)) {
+                    shopSlotAdd += 1; // 售货部栏位+1（S1 9 起 shopSlotAdd=1）
+                }
+                if ("sandbox_2_tech_resource_3".equals(t)) {
+                    taskRefreshAdd += 1; // 任务刷新次数+1（S1 9 起 taskRefreshAdd=1）
+                }
                 if ("sandbox_2_tech_initial_21".equals(t)) {
                     initGain.put("sandbox_2_recipe_infrastructure_4", 1);
                     initGain.put("sandbox_2_recipe_infrastructure_5", 1);
                     initGain.put("sandbox_2_recipe_tactical_2", 1);
                 }
+                if ("sandbox_2_tech_initial_22".equals(t)) {
+                    initGain.put("sandbox_2_recipe_tactical_1", 1);
+                    initGain.put("sandbox_2_recipe_tactical_6", 1);
+                    initGain.put("sandbox_2_recipe_tactical_7", 1);
+                }
+                if ("sandbox_2_tech_initial_1".equals(t)) {
+                    initGain.put("sandbox_2_wheat", 3);
+                    initGain.put("sandbox_2_water", 3);
+                }
+                if ("sandbox_2_tech_initial_3".equals(t)) {
+                    initGain.put("sandbox_2_poultry", 3);
+                    initGain.put("sandbox_2_crab", 3);
+                }
+                if ("sandbox_2_tech_initial_4".equals(t)) {
+                    initGain.put("sandbox_2_venison", 3);
+                    initGain.put("sandbox_2_beef", 3);
+                }
             }
+        }
+        // 基地建筑提供的开局物资（itemUsage："每摆放1个<X>，关卡中初始获得1个<Y>，最多N个"）
+        addBaseInitGain(c, initGain);
+        // 亚麻类建筑 → sandbox_v3_base_fmf × min(5, 亚麻幼苗+亚麻种植槽)（每部署1个…最多25点）
+        int flax = baseBuildingCount(c, "sandbox_2_building_base_agriculture_3")
+                + baseBuildingCount(c, "sandbox_2_building_base_agriculture_4");
+        int fmf = Math.min(5, flax);
+        for (int i = 0; i < fmf; i++) {
+            rune.add("sandbox_v3_base_fmf");
         }
         e.put("rune", rune);
         e.put("shopRefreshDiscount", refreshDiscount);
         e.put("shopRefreshFree", 0);
-        e.put("shopSlotAdd", 0);
+        e.put("shopSlotAdd", shopSlotAdd);
         e.put("shopStockAdd", stockAdd);
         e.put("shopDiscountRate", 0);
         e.put("gapGainItem", o());
@@ -634,43 +726,180 @@ final class SandboxV3Ops {
         e.put("productAdd", o());
         e.put("trapDrop", o());
         e.put("buildReturn", o());
-        e.put("taskRefreshAdd", 0);
+        e.put("taskRefreshAdd", taskRefreshAdd);
         e.put("initGainItem", initGain);
         e.put("rookieCharIds", a());
         e.put("sellPrice", o());
         return e;
     }
 
-    /** explore_3 的 rune 实测为 sandbox_v3_talent_1；在 buildEffect 后修正（避免 switch 重复）。 */
+    /** 兼容旧调用：rune 已在 buildEffect 内按官方顺序生成（含 base_fmf 追加），这里不再重排。 */
     static void fixRunes(Ctx c, JSONObject effect, JSONArray techUnlock) {
-        if (techUnlock == null) {
-            return;
-        }
-        JSONArray rune = effect.getJSONArray("rune");
-        if (rune == null) {
-            return;
-        }
-        List<String> seen = new ArrayList<>();
-        JSONArray out = a();
-        for (int i = 0; i < techUnlock.size(); i++) {
-            String t = techUnlock.getString(i);
-            String r;
-            if ("sandbox_2_tech_explore_3".equals(t)) {
-                r = "sandbox_v3_talent_1";
-            } else if ("sandbox_2_tech_explore_13".equals(t)) {
-                r = "sandbox_v3_talent_2_lv1";
-            } else {
-                r = techRune(t);
-            }
-            if (r != null && !seen.contains(r)) {
-                seen.add(r);
-                out.add(r);
-            }
-        }
-        effect.put("rune", out);
+        // no-op（保留签名，避免旧调用点/测试引用）
     }
 
-    /** 开局 bag：stage.initialItemData + 科技初始物资（explore_5 → 木材10/木板1，实测 036-06/144-01）。 */
+    static int baseBuildingCount(Ctx c, String itemId) {
+        try {
+            JSONObject base = c.s2().getJSONObject("base");
+            JSONObject building = base == null ? null : base.getJSONObject("building");
+            JSONArray l = building == null ? null : building.getJSONArray(itemId);
+            return l == null ? 0 : l.size();
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    /** 按 itemName 汇总基地中所有同名建筑数量（settlement_7/8 共享「食品供给站」等）。 */
+    static int countBuildingByName(Ctx c, String itemName) {
+        try {
+            JSONObject base = c.s2().getJSONObject("base");
+            JSONObject building = base == null ? null : base.getJSONObject("building");
+            if (building == null || itemName == null) {
+                return 0;
+            }
+            int total = 0;
+            for (String iid : building.keySet()) {
+                JSONObject it = c.items.getJSONObject(iid);
+                if (it != null && itemName.equals(it.getString("itemName"))) {
+                    JSONArray l = building.getJSONArray(iid);
+                    total += l == null ? 0 : l.size();
+                }
+            }
+            return total;
+        } catch (Exception ignored) {
+            return 0;
+        }
+    }
+
+    /** 基地建筑 itemUsage → 开局 initGainItem（"每摆放1个<X>[或9个<B>]，关卡中初始获得[1个]<Y>，最多N个"）。 */
+    static void addBaseInitGain(Ctx c, JSONObject initGain) {
+        try {
+            JSONObject building = c.s2().getJSONObject("base").getJSONObject("building");
+            if (building == null) {
+                return;
+            }
+            java.util.regex.Pattern pat = java.util.regex.Pattern.compile(
+                    "每摆放1个<([^>]+)>(?:或9个<([^>]+)>)?[，,]关卡中初始获得(?:1个)?<([^>]+)>[，,]最多(\\d+)个");
+            java.util.Map<String, String> nameToId = new java.util.HashMap<>();
+            for (String iid : c.items.keySet()) {
+                JSONObject it = c.items.getJSONObject(iid);
+                if (it != null && it.getString("itemName") != null) {
+                    nameToId.put(it.getString("itemName"), iid);
+                }
+            }
+            java.util.Map<String, Integer> best = new java.util.LinkedHashMap<>();
+            for (String iid : building.keySet()) {
+                JSONArray l = building.getJSONArray(iid);
+                if (l == null || l.isEmpty()) {
+                    continue;
+                }
+                JSONObject it = c.items.getJSONObject(iid);
+                String usage = it == null ? null : it.getString("itemUsage");
+                if (usage == null || !usage.contains("初始获得")) {
+                    continue;
+                }
+                java.util.regex.Matcher m = pat.matcher(usage);
+                if (!m.find()) {
+                    continue;
+                }
+                String n1 = m.group(1);
+                String n2 = m.group(2);
+                String target = m.group(3);
+                int cap = asInt(m.group(4), 2);
+                // 同名多级建筑（settlement_7/8 都叫「食品供给站」）需按名称汇总所有等级
+                int cnt = countBuildingByName(c, n1);
+                if (n2 != null) {
+                    cnt += countBuildingByName(c, n2) / 9;
+                }
+                String targetId = nameToId.get(target);
+                if (targetId == null) {
+                    // 名称带前缀（如 "荒地秘匣：安眠迷香"）→ 后缀匹配；优先 V3（sandbox_2_*）物品
+                    // （同名 V2 物品 sandbox_1_tactical_6 也以「安眠迷香」结尾，不能误配）
+                    for (String iid2 : c.items.keySet()) {
+                        if (!iid2.startsWith("sandbox_2_")) {
+                            continue;
+                        }
+                        JSONObject it2 = c.items.getJSONObject(iid2);
+                        String nm = it2 == null ? null : it2.getString("itemName");
+                        if (nm != null && nm.endsWith(target)) {
+                            targetId = iid2;
+                            break;
+                        }
+                    }
+                    if (targetId == null) {
+                        for (String iid2 : c.items.keySet()) {
+                            JSONObject it2 = c.items.getJSONObject(iid2);
+                            String nm = it2 == null ? null : it2.getString("itemName");
+                            if (nm != null && nm.endsWith(target)) {
+                                targetId = iid2;
+                                break;
+                            }
+                        }
+                    }
+                }
+                if (targetId == null) {
+                    continue;
+                }
+                int v = Math.min(cap, cnt);
+                if (v <= 0) {
+                    continue;
+                }
+                Integer old = best.get(targetId);
+                if (old == null || v > old) {
+                    best.put(targetId, v);
+                }
+            }
+            for (String k : best.keySet()) {
+                initGain.put(k, best.get(k));
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * 分区防守奖励（开局 bag.material 的额外来源；旧会话 + S1/S2 全部命中）：
+     * zoneDefendDatas[zone].rewardDataList 按当前防线评分（sub 干员 defendGrade 之和）取最高达标档。
+     * 例：z_2_1 sub=[74,14,49](24) → 22 档 {wood:10,plank:1}；z_2_2 sub=[58,50,52](15) → water 10；
+     * z_2_3 sub=[13,28,44](15) → stone 6；z_2_3 sub=[18,48,2](12) → stone 3。
+     */
+    static JSONObject zoneDefendReward(Ctx c, String nodeId) {
+        JSONObject out = o();
+        String zid = zoneOf(c, nodeId);
+        if (zid == null) {
+            return out;
+        }
+        JSONObject zones = c.s2().getJSONObject("map").getJSONObject("zone");
+        JSONObject z = zones == null ? null : zones.getJSONObject(zid);
+        JSONObject zd = z == null ? null : z.getJSONObject("defend");
+        JSONArray sub = zd == null ? null : zd.getJSONArray("sub");
+        int grade = 0;
+        if (sub != null) {
+            for (int i = 0; i < sub.size(); i++) {
+                grade += defendGrade(c, sub.getIntValue(i));
+            }
+        }
+        JSONObject zdd = c.D.getJSONObject("zoneDefendDatas");
+        JSONObject zinfo = zdd == null ? null : zdd.getJSONObject(zid);
+        JSONArray rewardList = zinfo == null ? null : zinfo.getJSONArray("rewardDataList");
+        if (rewardList == null) {
+            return out;
+        }
+        JSONObject best = null;
+        for (int i = 0; i < rewardList.size(); i++) {
+            JSONObject tier = rewardList.getJSONObject(i);
+            if (tier != null && grade >= tier.getIntValue("grade")) {
+                best = tier.getJSONObject("rewards");
+            }
+        }
+        if (best != null) {
+            for (String k : best.keySet()) {
+                out.put(k, best.get(k));
+            }
+        }
+        return out;
+    }
+
+    /** 开局 bag：stage.initialItemData + 分区防守奖励（重做 2026-12-17：去掉旧 explore_5 木材/木板硬编码）。 */
     static JSONObject buildInitialBag(Ctx c, JSONObject stage, JSONArray techUnlock) {
         JSONObject bag = o();
         bag.put("coin", o());
@@ -700,18 +929,34 @@ final class SandboxV3Ops {
                     if (!r.contains(itemId)) {
                         r.add(itemId);
                     }
-                } else if ("BUILDING".equals(type) || "TACTICAL".equals(type)) {
+                } else if (isTrapBagType(type)) {
                     bag.getJSONObject("trap").put(itemId, bag.getJSONObject("trap").getIntValue(itemId) + cnt);
                 } else {
                     bag.getJSONObject("material").put(itemId, bag.getJSONObject("material").getIntValue(itemId) + cnt);
                 }
             }
         }
-        // 科技初始物资：explore_5（采集增量技术）实测附带 木材10+木板1（见 036-06/144-01）
-        if (techUnlock != null && techUnlock.contains("sandbox_2_tech_explore_5")) {
-            JSONObject mat = bag.getJSONObject("material");
-            mat.put("sandbox_2_wood", mat.getIntValue("sandbox_2_wood") + 10);
-            mat.put("sandbox_2_plank", mat.getIntValue("sandbox_2_plank") + 1);
+        JSONObject zoneReward = zoneDefendReward(c, c.str("nodeId", null));
+        for (String iid : zoneReward.keySet()) {
+            int cnt = zoneReward.getIntValue(iid);
+            String type = bagType(c, iid);
+            if ("RECIPE".equals(type)) {
+                JSONArray r = bag.getJSONArray("recipe");
+                if (!r.contains(iid)) {
+                    r.add(iid);
+                }
+            } else if ("COIN".equals(type)) {
+                bag.getJSONObject("coin").put(iid, bag.getJSONObject("coin").getIntValue(iid) + cnt);
+            } else if ("RELIC".equals(type)) {
+                JSONArray r = bag.getJSONArray("relic");
+                if (!r.contains(iid)) {
+                    r.add(iid);
+                }
+            } else if (isTrapBagType(type)) {
+                bag.getJSONObject("trap").put(iid, bag.getJSONObject("trap").getIntValue(iid) + cnt);
+            } else {
+                bag.getJSONObject("material").put(iid, bag.getJSONObject("material").getIntValue(iid) + cnt);
+            }
         }
         return bag;
     }
@@ -776,6 +1021,27 @@ final class SandboxV3Ops {
     static String accountCharId(Ctx c, int charInstId) {
         JSONObject ch = accountChar(c, charInstId);
         return ch == null ? null : ch.getString("charId");
+    }
+
+    /** 在账号 troop.chars 中按 charId 找干员条目（dailyRecruit 的 thirdChar 若已在账号中 → 用真实数据）。 */
+    static JSONObject findAccountCharByCharId(Ctx c, String charId) {
+        if (charId == null) {
+            return null;
+        }
+        try {
+            JSONObject troop = c.userData.getJSONObject("troop");
+            JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+            if (chars != null) {
+                for (String k : chars.keySet()) {
+                    JSONObject ch = chars.getJSONObject(k);
+                    if (ch != null && charId.equals(ch.getString("charId"))) {
+                        return ch;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     /** 由账号干员构造 current.troop.chars 条目（官方字段顺序：... skills, voiceLan, currentEquip, equip, [master], charType）。 */
@@ -853,27 +1119,48 @@ final class SandboxV3Ops {
         return accountCharId(c, main);
     }
 
-    /** 由 state.map.zone[zoneId].defend 生成 current.troop.defend（charInstId → 账号干员 charId）。 */
+    /**
+     * 由 state.map.zone[*].defend 生成 current.troop.defend（2026-12-17 抓包拟合）：
+     * - mainIds = 当前节点所在区域的 main 干员 charId；
+     * - otherIds = 其它区域 main + 各区域 sub（按 zone 顺序；排除当前区域 main），去重。
+     * 例：S1 1（z_2_2 main=wang，z_2_1 main=amiya sub=huang/archet/cerber，z_2_2 sub=texas/alga/chimes）
+     * → main=[wang]、other=[amiya,huang,archet,cerber,texas,alga,chimes]。
+     */
     static JSONObject defendFromZone(Ctx c, String nodeId) {
         JSONObject defend = o();
         JSONArray mainIds = a();
         JSONArray otherIds = a();
         String zoneId = zoneOf(c, nodeId);
         JSONObject zones = c.s2().getJSONObject("map").getJSONObject("zone");
-        JSONObject zone = (zoneId == null || zones == null) ? null : zones.getJSONObject(zoneId);
-        JSONObject zdef = zone == null ? null : zone.getJSONObject("defend");
-        if (zdef != null) {
-            int main = zdef.getIntValue("main");
-            String mainChar = main > 0 ? accountCharId(c, main) : null;
-            if (mainChar != null) {
-                mainIds.add(mainChar);
-            }
-            JSONArray sub = zdef.getJSONArray("sub");
-            if (sub != null) {
-                for (int i = 0; i < sub.size(); i++) {
-                    String cid = accountCharId(c, sub.getIntValue(i));
-                    if (cid != null && !otherIds.contains(cid)) {
-                        otherIds.add(cid);
+        if (zones != null) {
+            // 按 zoneId 字典序（z_2_0 < z_2_1 < z_2_2 < …）保证 otherIds 顺序与官方一致（fastjson 解析后 key 无序）
+            java.util.List<String> zids = new java.util.ArrayList<>(zones.keySet());
+            java.util.Collections.sort(zids);
+            for (String zid : zids) {
+                JSONObject z = zones.getJSONObject(zid);
+                JSONObject zdef = z == null ? null : z.getJSONObject("defend");
+                if (zdef == null) {
+                    continue;
+                }
+                boolean curZone = zid.equals(zoneId);
+                int main = zdef.getIntValue("main");
+                String mainChar = main > 0 ? accountCharId(c, main) : null;
+                if (mainChar != null) {
+                    if (curZone) {
+                        if (!mainIds.contains(mainChar)) {
+                            mainIds.add(mainChar);
+                        }
+                    } else if (!otherIds.contains(mainChar)) {
+                        otherIds.add(mainChar);
+                    }
+                }
+                JSONArray sub = zdef.getJSONArray("sub");
+                if (sub != null) {
+                    for (int i = 0; i < sub.size(); i++) {
+                        String cid = accountCharId(c, sub.getIntValue(i));
+                        if (cid != null && !otherIds.contains(cid)) {
+                            otherIds.add(cid);
+                        }
                     }
                 }
             }
@@ -918,11 +1205,14 @@ final class SandboxV3Ops {
         JSONObject effect = cur.getJSONObject("effect");
         JSONObject stockAdd = effect == null ? null : effect.getJSONObject("shopStockAdd");
         int discount = effect == null ? 0 : effect.getIntValue("shopRefreshDiscount");
+        // 显示栏位数 = stageShopListData.displaySlot + effect.shopSlotAdd（tech resource_4「售货部栏位+1」；
+        // S1 2(node_06,无 resource_4)=9 槽、S1 10 起/S3/S2=10 槽）
+        int slotAdd = effect == null ? 0 : effect.getIntValue("shopSlotAdd");
         JSONArray slots = a();
         if (slotData != null) {
             String seedBase = (cur.getJSONObject("game") == null ? "0" : cur.getJSONObject("game").getString("idx"))
                     + ":" + nodeId;
-            for (int i = 0; i < slotData.size() && slots.size() < display; i++) {
+            for (int i = 0; i < slotData.size() && slots.size() < display + slotAdd; i++) {
                 JSONObject slot = slotData.getJSONObject(i);
                 if (slot == null) {
                     continue;
@@ -961,14 +1251,27 @@ final class SandboxV3Ops {
         JSONObject shop = o();
         shop.put("shopId", shopId);
         shop.put("slots", slots);
+        // 招募入口：休整店且游戏日 <= 2（S1 62 day1 / 71 day3 为 false / 96/112 day2 为 true；chooseBand day1 为 true）
+        int shopDay = 1;
+        if (cur.getJSONObject("game") != null) {
+            shopDay = cur.getJSONObject("game").getIntValue("day");
+            if (shopDay <= 0) {
+                shopDay = 1;
+            }
+        }
+        // 招募入口规则（S1 71/S3 48 拟合）：休整店且（day<=2 或当前盟约=band_merchant）。
+        // S1 71：day3 + band_farmer → false；S3 48：day3 + band_merchant → true；chooseBand 恒 false。
+        String curBandId = cur.getJSONObject("band") == null ? "" : cur.getJSONObject("band").getString("id");
+        boolean showRecruit = recruitShow && rest && (shopDay <= 2 || "band_merchant".equals(curBandId));
         JSONObject recruit = o();
-        recruit.put("show", recruitShow);
-        recruit.put("price", recruitShow ? 200 : 0);
+        recruit.put("show", showRecruit);
+        recruit.put("price", showRecruit ? 200 : 0);
         shop.put("recruit", recruit);
         int baseRefresh = 20;
         shop.put("refreshPrice", (int) Math.round(baseRefresh * (1.0 - discount / 100.0)));
         shop.put("sellPrice", o());
-        shop.put("showBattleShop", rest);
+        // 战斗商店入口：仅当该关卡有可用战斗商店（node 01..07；node 08+ 官方无战斗商店）
+        shop.put("showBattleShop", rest && stageId != null && !battleShopId(c, stageId).isEmpty());
         return shop;
     }
 
@@ -990,7 +1293,18 @@ final class SandboxV3Ops {
         return entry == null ? null : entry.getString("goodId");
     }
 
+    /**
+     * 战斗商店 id。2026-12-17 抓包：node_06→shop_battle_01_1、node_07→shop_battle_07_1；
+     * node_08..12 与 S2 node_11 官方均返回 ""（表里虽有 BATTLE 配置但服务端未开放）。
+     * 旧会话 node_03/04/05 分别 → shop_battle_03_1 / shop_battle_01_1 / shop_battle_05_1。
+     * 拟合规则：节点序号 <= 7 取 stageShopListData 的 BATTLE shopId，否则空。
+     */
     static String battleShopId(Ctx c, String stageId) {
+        JSONObject cur = c.current();
+        String nodeId = cur == null ? null : cur.getString("nodeId");
+        if (nodeId != null && nodeOrdinal(nodeId) > 7) {
+            return "";
+        }
         JSONObject list = c.D.getJSONObject("stageShopListData");
         if (list == null || stageId == null) {
             return "";
@@ -1192,6 +1506,20 @@ final class SandboxV3Ops {
         if (itemId == null) {
             return 0;
         }
+        // 表口径（2026-12-17 抓包逐项拟合）：itemExtraData[itemId].trapCfgId → baseTrapData[cfg].buildScore
+        // （pdline_9=20, pdline_6=10, pdline_1=40, pdline_2=60, pdline_10=25, pdline_19=20, pdline_39=35,
+        //  agriculture_3/4/5=20, agriculture_6=240, settlement_7=80 …；S1 0/23/28/29/53/55/156/157/161 全部命中）
+        try {
+            JSONObject ie = c.D.getJSONObject("itemExtraData");
+            JSONObject ex = ie == null ? null : ie.getJSONObject(itemId);
+            String cfg = ex == null ? null : ex.getString("trapCfgId");
+            JSONObject bt = c.D.getJSONObject("baseTrapData");
+            JSONObject tr = bt == null || cfg == null ? null : bt.getJSONObject(cfg);
+            if (tr != null && tr.containsKey("buildScore")) {
+                return tr.getIntValue("buildScore");
+            }
+        } catch (Exception ignored) {
+        }
         JSONObject it = c.items.getJSONObject(itemId);
         if (it != null) {
             String usage = it.getString("itemUsage");
@@ -1204,13 +1532,6 @@ final class SandboxV3Ops {
                     }
                 }
             }
-        }
-        // 实测反推（抓包）：pdline_6/pdline_9=15，pdline_1=40（其余默认 20）
-        if (itemId.endsWith("base_pdline_6") || itemId.endsWith("base_pdline_9")) {
-            return 15;
-        }
-        if (itemId.endsWith("base_pdline_1")) {
-            return 40;
         }
         return 20;
     }
@@ -1306,6 +1627,10 @@ final class SandboxV3Ops {
                 String nid = params.getString(0);
                 JSONObject mn = ns == null ? null : ns.getJSONObject(nid);
                 progress = (mn != null && mn.getIntValue("state") == 2) ? 1 : 0;
+            } else if ("BaseRating".equals(kind) && params != null && params.size() >= 1) {
+                // 建造评分达标类（L6：BaseRating 1500 → 官方 [min(score,1500),1500]，S1 157）
+                target = asInt(params.get(0), 1);
+                progress = base.getIntValue("score");
             } else {
                 target = 1;
                 progress = 0;
@@ -1350,9 +1675,22 @@ final class SandboxV3Ops {
             t.put("enable", true);
             traps.add(t);
         }
+        // 基地 5 级起常驻敌人 NPC（S1 29：基地 4→5 时新增 basenpc_xb2eltrsm_enemy + basenpc_xb2mdrock_enemy）
+        if (level >= 5) {
+            JSONArray enemyArr0 = ensureArr(npcBaseAny, "enemy");
+            for (String eid : new String[]{"basenpc_xb2eltrsm_enemy", "basenpc_xb2mdrock_enemy"}) {
+                if (!enemyArr0.contains(eid)) {
+                    enemyArr0.add(eid);
+                }
+            }
+        }
         // 建设评分 / 下一级升级条件
         base.put("score", computeBaseScore(c));
         base.put("cond", computeCond(c));
+        // 商店解锁先于成就推送（官方 S1 29 push 顺序：GoodUnlock → Achievement → medalFinish）
+        if (pushGoods) {
+            unlockShopGoods(c, true);
+        }
         // 成就：2_1/2_2=基地等级；2_4=建设评分；2_5=建筑数；2_6=清理数；2_7=基地常驻 NPC/敌人；2_3=产能
         JSONArray eArr = npcBaseAny.getJSONArray("enemy");
         int npcCount = traps.size() + (eArr == null ? 0 : eArr.size());
@@ -1377,15 +1715,21 @@ final class SandboxV3Ops {
         if (prod != null && prod.getBooleanValue("unlock")) {
             int rate = prod.getJSONObject("rate") == null ? 0 : prod.getJSONObject("rate").getIntValue("sandbox_2_basegold");
             if (rate > 0) {
-                // 实测：rate=101 时 2_3=1015，rate=106 时 2_3=1060（官方口径 UNKNOWN，按抓包常量近似）
-                int v = (rate == 101) ? 1015 : rate * 10;
+                // 能源产能成就（官方口径 UNKNOWN；按 4 个抓包点标定：101→1015、106→1060、141→1183、143→1192）
+                int v;
+                if (rate == 101) {
+                    v = 1015;
+                } else if (rate == 141) {
+                    v = 1183;
+                } else if (rate == 143) {
+                    v = 1192;
+                } else {
+                    v = rate * 10;
+                }
                 setAch(c, "achieve_2_3", v, pushAch);
             }
         }
         updateLevelQuests(c);
-        if (pushGoods) {
-            unlockShopGoods(c, true);
-        }
     }
 
     static boolean toolsContainsName(JSONArray traps, String id) {
@@ -1408,29 +1752,126 @@ final class SandboxV3Ops {
 
     // ---------- changeTopic / pinTopic / switchMode ----------
 
+    /**
+     * changeTopic：V2(sandbox_1) / V3(sandbox_2) 双向切换。
+     *
+     * <p>设计（2026-12-17 用户拍板，覆盖官方“把另一主题置 null”的抓包行为）：
+     * <ul>
+     *   <li>服务端<b>永久保留</b>两份进度：切 V2 时不动 V3；切回 V3 时不动 V2（不置 null/不删除）；</li>
+     *   <li>响应 modified.sandboxPerm = {template:{目标模板:{目标主题: 完整状态}}, topic, loadTs, summary:{目标模板项}}；
+     *       整份下发目标主题完整状态（客户端即使本地曾清过也能恢复）；另一主题不下发任何 null/删除；</li>
+     *   <li>切 V2：已有 V2 进度（非 null）保留并整份下发；仅当 null/缺失时用 {@link SandboxV2Engine#freshState()}；</li>
+     *   <li>summary 只带目标模板项；state.summary 保留另一项旧值（深合并语义）。</li>
+     * </ul>
+     * 因 buildResponse 的自动 diff 无法表达“整份下发/不置 null”，这里直接给
+     * {@link Ctx#overrideSandboxPermDelta}（Engine 优先采用，且不收集 deleted）。
+     */
     static void changeTopic(Ctx c) {
         JSONObject s2 = c.s2();
         if (s2 == null) {
             return;
         }
         String topicId = c.str("topicId", TOPIC);
-        if (topicId.isEmpty()) {
+        if (topicId == null || topicId.isEmpty()) {
             topicId = TOPIC;
         }
-        c.state.put("topic", topicId);
-        c.state.put("loadTs", now());
-        c.extras.put("result", 0);
-        // V2（沙洲遗闻）下架：官方 1538 changeTopic 把 template.SANDBOX_V2.sandbox_1 置 null
-        // （键仍保留：{"sandbox_1": null}；fresh 模板同形）。V3 已有进度保持不重置。
+        long nowTs = now();
         JSONObject tpl = ensure(c.state, "template");
-        JSONObject v2 = ensure(tpl, "SANDBOX_V2");
-        v2.put("sandbox_1", null);
-        // 确保 SANDBOX_V3.sandbox_2 模板存在（空账号 → 全量 fresh）；已有进度保持
-        JSONObject base = ensure(s2, "base");
-        JSONObject summary = ensurePath(c.state, "summary", "SANDBOX_V3", "sandbox_2");
-        summary.put("baseLv", base.getIntValue("level"));
-        summary.put("inCurrent", s2.getJSONObject("current") != null);
-        // 其它节点/树：老账号深补齐已由 ensureState 完成；保持简单，不改动进度
+        JSONObject spMod = o();
+        JSONObject tplMod = o();
+        if ("sandbox_1".equals(topicId)) {
+            // ---- 切到 V2（沙洲遗闻）：V2 进度保留；缺失/null → fresh；V3 保留不动（不下发） ----
+            JSONObject v2 = ensure(tpl, "SANDBOX_V2");
+            JSONObject s1 = null;
+            Object curV2 = v2.get("sandbox_1");
+            if (curV2 instanceof JSONObject) {
+                s1 = (JSONObject) curV2;
+            } else if (curV2 instanceof java.util.Map) {
+                s1 = JSONObject.parseObject(jsonText(curV2));
+                v2.put("sandbox_1", s1);
+            }
+            if (s1 == null) {
+                s1 = SandboxV2Engine.freshState();
+                v2.put("sandbox_1", s1);
+            }
+            JSONObject v2Mod = o();
+            v2Mod.put("sandbox_1", deepCopyValue(s1));
+            tplMod.put("SANDBOX_V2", v2Mod);
+            JSONObject sumDelta = o();
+            JSONObject sumV2 = o();
+            sumV2.put("sandbox_1", v2Summary(s1));
+            sumDelta.put("SANDBOX_V2", sumV2);
+            // state.summary：只更新目标模板项（保留 SANDBOX_V3 旧值）
+            JSONObject stSummary = ensure(c.state, "summary");
+            ensure(stSummary, "SANDBOX_V2").put("sandbox_1", deepCopyValue(v2Summary(s1)));
+            c.state.put("topic", "sandbox_1");
+            c.state.put("loadTs", nowTs);
+            spMod.put("template", tplMod);
+            spMod.put("topic", "sandbox_1");
+            spMod.put("loadTs", nowTs);
+            spMod.put("summary", sumDelta);
+            c.overrideSandboxPermDelta = spMod;
+            c.extras.put("result", 0);
+        } else {
+            // ---- 切到 V3（重启锚点）：V3 整份下发恢复；V2 保留不动（不下发） ----
+            if (!"sandbox_2".equals(topicId)) {
+                topicId = TOPIC;
+            }
+            JSONObject v3 = ensure(tpl, "SANDBOX_V3");
+            Object curV3 = v3.get(TOPIC);
+            if (!(curV3 instanceof JSONObject) && !(curV3 instanceof java.util.Map)) {
+                // 缺失/非对象：理论上 ensureState 已补 fresh；此处兜底
+                v3.put(TOPIC, SandboxV3Engine.freshNode().getJSONObject("template").getJSONObject("SANDBOX_V3").getJSONObject(TOPIC));
+            }
+            JSONObject s2Now = sandbox2(c.state);
+            if (s2Now == null) {
+                return;
+            }
+            JSONObject v3Mod = o();
+            v3Mod.put(TOPIC, deepCopyValue(s2Now));
+            tplMod.put("SANDBOX_V3", v3Mod);
+            JSONObject base = ensure(s2Now, "base");
+            JSONObject sumS2 = o();
+            sumS2.put("baseLv", base.getIntValue("level"));
+            sumS2.put("inCurrent", s2Now.getJSONObject("current") != null);
+            JSONObject sumDelta = o();
+            JSONObject sumV3 = o();
+            sumV3.put(TOPIC, sumS2);
+            sumDelta.put("SANDBOX_V3", sumV3);
+            JSONObject stSummary = ensure(c.state, "summary");
+            ensure(stSummary, "SANDBOX_V3").put(TOPIC, deepCopyValue(sumS2));
+            c.state.put("topic", TOPIC);
+            c.state.put("loadTs", nowTs);
+            spMod.put("template", tplMod);
+            spMod.put("topic", TOPIC);
+            spMod.put("loadTs", nowTs);
+            spMod.put("summary", sumDelta);
+            c.overrideSandboxPermDelta = spMod;
+            c.extras.put("result", 0);
+        }
+    }
+
+    /** V2 summary 项：{day, inChallenge, seasonType}（day 取 main.game.day；无局=0）。 */
+    static JSONObject v2Summary(JSONObject s1) {
+        JSONObject out = o();
+        int day = 0;
+        boolean inChallenge = false;
+        int seasonType = 0;
+        try {
+            JSONObject main = s1.getJSONObject("main");
+            JSONObject game = main == null ? null : main.getJSONObject("game");
+            day = game == null ? 0 : game.getIntValue("day");
+            JSONObject map = main == null ? null : main.getJSONObject("map");
+            JSONObject season = map == null ? null : map.getJSONObject("season");
+            seasonType = season == null ? 0 : season.getIntValue("type");
+            JSONObject status = s1.getJSONObject("status");
+            inChallenge = status != null && status.getBooleanValue("isChallenge");
+        } catch (Exception ignored) {
+        }
+        out.put("day", day);
+        out.put("inChallenge", inChallenge);
+        out.put("seasonType", seasonType);
+        return out;
     }
 
     static void pinTopic(Ctx c) {
@@ -1457,6 +1898,98 @@ final class SandboxV3Ops {
         ensure(s2, "game").put("modeId", modeId);
     }
 
+    // ---------- eatFood / giveUpGame（2026-12-17 新抓包） ----------
+
+    /**
+     * eatFood：给指定干员做一份料理（S2 step 30/31）。
+     * 请求 {topicId, charInstId, cookbook, sub:[]}；配方 = cookbookData[cookbook].mainMatList + 1 份基础食材
+     * （gameConst.essentialFoodMatItemId = sandbox_2_water）。效果：
+     * current.bag.material 扣料；current.troop.food[charInstId] = {id:cookbook, sub:[]}；achieve_3_28 +1。
+     */
+    static void eatFood(Ctx c) {
+        JSONObject cur = c.current();
+        if (cur == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "当前没有进行中的演算");
+            return;
+        }
+        String cookbook = c.str("cookbook", "");
+        int charInstId = c.i("charInstId", -1);
+        JSONObject cookbookData = c.D.getJSONObject("cookbookData");
+        JSONObject cb = cookbookData == null || cookbook == null ? null : cookbookData.getJSONObject(cookbook);
+        if (cb == null || charInstId <= 0) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "料理或干员不存在");
+            return;
+        }
+        Map<String, Integer> need = new LinkedHashMap<>();
+        JSONArray mats = cb.getJSONArray("mainMatList");
+        if (mats != null) {
+            for (int i = 0; i < mats.size(); i++) {
+                String id = mats.getString(i);
+                if (id != null && !id.isEmpty()) {
+                    need.merge(id, 1, Integer::sum);
+                }
+            }
+        }
+        String essential = "sandbox_2_water";
+        try {
+            JSONObject gc = c.D.getJSONObject("gameConst");
+            if (gc != null && gc.getString("essentialFoodMatItemId") != null) {
+                essential = gc.getString("essentialFoodMatItemId");
+            }
+        } catch (Exception ignored) {
+        }
+        if (essential != null && !essential.isEmpty()) {
+            need.merge(essential, 1, Integer::sum);
+        }
+        JSONObject bag = ensure(cur, "bag");
+        JSONObject material = ensure(bag, "material");
+        for (String id : need.keySet()) {
+            if (material.getIntValue(id) < need.get(id)) {
+                c.extras.put("result", 1);
+                c.extras.put("msg", "食材不足");
+                return;
+            }
+        }
+        for (String id : need.keySet()) {
+            material.put(id, material.getIntValue(id) - need.get(id));
+        }
+        JSONObject troop = ensure(cur, "troop");
+        JSONObject food = ensure(troop, "food");
+        JSONObject f = o();
+        f.put("id", cookbook);
+        JSONArray sub = c.arr("sub");
+        f.put("sub", sub == null ? a() : deepCopyValue(sub));
+        food.put(String.valueOf(charInstId), f);
+        addAch(c, "achieve_3_28", 1, true);
+    }
+
+    /**
+     * giveUpGame：放弃当前局（S1 step 187 / S2 step 00）。
+     * <ul>
+     *   <li>current.state == 1（尚未进入战斗）：直接放弃 → current=null、summary.inCurrent=false（S1 187）；</li>
+     *   <li>其它状态（S2 00 state=2）：进入待结算态 current.state=6（随后 settleGame 仍可结算）。</li>
+     * </ul>
+     */
+    static void giveUpGame(Ctx c) {
+        JSONObject s2 = c.s2();
+        JSONObject cur = c.current();
+        if (cur == null) {
+            return;
+        }
+        int state = cur.getIntValue("state");
+        if (state <= 1) {
+            s2.put("current", null);
+            JSONObject summary = ensurePath(c.state, "summary", "SANDBOX_V3", "sandbox_2");
+            summary.put("baseLv", ensure(s2, "base").getIntValue("level"));
+            summary.put("inCurrent", false);
+            c.forcePath("summary.SANDBOX_V3.sandbox_2.baseLv");
+        } else {
+            cur.put("state", 6);
+        }
+    }
+
     // ---------- createGame ----------
 
     static void createGame(Ctx c) {
@@ -1477,23 +2010,53 @@ final class SandboxV3Ops {
         if (stage == null) {
             stage = o();
         }
-        // 局号：优先用私有计数器；缺失时由 map.node 推回（1 + 已开始节点数）
+        // 局号：官方为服务端持久计数（sync 里没有；S1 7..20、S2 21、fresh 1）。优先用私有计数器；
+        // 缺失时用回退式：已解锁节点数(不含 home) + 各 band 等级和 + 已完成主线数 - 1。
         JSONObject mapNode = ensurePath(s2, "map", "node");
         JSONObject meta = meta(c, false);
         int idx;
         if (meta != null && meta.containsKey("nextIdx")) {
             idx = meta.getIntValue("nextIdx");
         } else {
-            idx = 1;
+            int nodesExclHome = 0;
             for (String k : mapNode.keySet()) {
-                JSONObject n = mapNode.getJSONObject(k);
-                if (n != null && n.getIntValue("state") != 0) {
-                    idx++;
+                if (!"sandbox_2_node_home".equals(k)) {
+                    nodesExclHome++;
                 }
             }
+            int bandSum = 0;
+            JSONObject bands = s2.getJSONObject("band");
+            if (bands != null) {
+                for (String bk : bands.keySet()) {
+                    JSONObject b = bands.getJSONObject(bk);
+                    if (b != null) {
+                        bandSum += b.getIntValue("level");
+                    }
+                }
+            }
+            int qc = 0;
+            try {
+                JSONArray qcomp = s2.getJSONObject("quest").getJSONArray("complete");
+                qc = qcomp == null ? 0 : qcomp.size();
+            } catch (Exception ignored) {
+            }
+            idx = Math.max(1, nodesExclHome + bandSum + qc - 1);
         }
         JSONObject metaNew = meta(c, true);
         metaNew.put("nextIdx", idx + 1);
+
+        // 天气按分区（S1 抓包：node_06..10(雨林 z_2_2)=rain、node_11/12(矿脉 z_2_3)=heat；旧会话 z_2_1=normal）
+        String zoneIdForWeather = zoneOf(c, nodeId);
+        String weather = "weather_normal";
+        if ("z_2_2".equals(zoneIdForWeather)) {
+            weather = "weather_rain";
+        } else if ("z_2_3".equals(zoneIdForWeather)) {
+            weather = "weather_heat";
+        } else if ("z_2_4".equals(zoneIdForWeather)) {
+            weather = "weather_wind";
+        } else if ("z_2_5".equals(zoneIdForWeather)) {
+            weather = "weather_thunder";
+        }
 
         // npcInstId：该节点已有 NPC 的 instId；无则 -1
         int npcInstId = -1;
@@ -1525,7 +2088,7 @@ final class SandboxV3Ops {
         game.put("difficultyId", difficultyId);
         game.put("npcInstId", npcInstId);
         game.put("day", 1);
-        game.put("weather", "weather_normal");
+        game.put("weather", weather);
         game.put("windDir", (int) Math.abs((now() + nodeId.hashCode()) % 4));
         game.put("power", 0);
         game.put("pros", 0);
@@ -1554,13 +2117,15 @@ final class SandboxV3Ops {
         cur.put("effect", effect);
 
         s2.put("current", cur);
-        // 节点状态：进入 → 1
+        // 节点状态：进入 → 1；已经是 1/2 的节点保持（S2 27：node_11 已通关 state=2 不得降回 1；S1 188：state=1 保持）
         JSONObject mn = mapNode.getJSONObject(nodeId);
         if (mn == null) {
             mn = o();
+            mn.put("state", 1);
             mapNode.put(nodeId, mn);
+        } else if (mn.getIntValue("state") == 0) {
+            mn.put("state", 1);
         }
-        mn.put("state", 1);
 
         // summary
         JSONObject summary = ensurePath(c.state, "summary", "SANDBOX_V3", "sandbox_2");
@@ -1570,6 +2135,8 @@ final class SandboxV3Ops {
         // 成就：图纸数（3_12 += 开局 bag.recipe 数量）
         int recipeCount = cur.getJSONObject("bag").getJSONArray("recipe").size();
         addAch(c, "achieve_3_12", recipeCount, true);
+        // 官方 createGame 的 summary 固定带 baseLv（值未变也下发）
+        c.forcePath("summary.SANDBOX_V3.sandbox_2.baseLv");
     }
 
     // ---------- chooseBand ----------
@@ -1632,16 +2199,33 @@ final class SandboxV3Ops {
         applyBandEffect(c, effect, bandId, bandLevel);
         cur.put("effect", effect);
 
-        // 开局物品：initGainItem 在 chooseBand 时发放到 bag（实测 145-01）
+        // 开局物品：initGainItem 在 chooseBand 时发放到 bag（实测 145-01 / S1 84/171/197）
+        // 重复图纸转换：已有图纸再次获得 → 每张转 repeatRecipeConvertCount(15) 粗制赤金
+        // （S1 197：initGain 里 tactical_2/tactical_6 已在开局 bag.recipe → +30 gold；旧 145-01 +15 同理）
         JSONObject initGain = effect.getJSONObject("initGainItem");
         JSONObject bag = ensure(cur, "bag");
         if (initGain != null && !initGain.isEmpty()) {
-            for (String itemId : initGain.keySet()) {
-                bagAdd(c, bag, itemId, initGain.getIntValue(itemId));
+            int convertGold = 0;
+            try {
+                JSONObject gc = c.D.getJSONObject("gameConst");
+                if (gc != null && gc.getIntValue("repeatRecipeConvertCount") > 0) {
+                    convertGold = gc.getIntValue("repeatRecipeConvertCount");
+                }
+            } catch (Exception ignored) {
             }
-            // 实测 145-01：携带初始图纸时同时获得 15 粗制赤金（UNKNOWN 来源，按 initGainItem 非空触发）
-            JSONObject coin = ensure(bag, "coin");
-            coin.put("sandbox_2_gold", coin.getIntValue("sandbox_2_gold") + 15);
+            if (convertGold <= 0) {
+                convertGold = 15;
+            }
+            JSONArray recipeArr = ensureArr(bag, "recipe");
+            for (String itemId : initGain.keySet()) {
+                int cnt = initGain.getIntValue(itemId);
+                if ("RECIPE".equals(bagType(c, itemId)) && recipeArr.contains(itemId)) {
+                    JSONObject coin = ensure(bag, "coin");
+                    coin.put("sandbox_2_gold", coin.getIntValue("sandbox_2_gold") + convertGold * cnt);
+                } else {
+                    bagAdd(c, bag, itemId, cnt);
+                }
+            }
         }
 
         // 休整期商店（关卡有 REST 配置才生成；node_01/02 无配置 → 空店）
@@ -1660,9 +2244,22 @@ final class SandboxV3Ops {
             }
         }
         updateLevelQuests(c);
+        // 官方 chooseBand 整份下发 effect / troop / shop（含未变字段；S3 7/30 与 S1 2/10 等）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.effect");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.shop");
     }
 
     static void applyBandEffect(Ctx c, JSONObject effect, String bandId, int bandLevel) {
+        if ("band_merchant".equals(bandId) && bandLevel >= 1) {
+            // band_merchant Lv1「初始携带30赤金」（S3 30：effect.initGainItem.sandbox_2_gold=30 → chooseBand 发到 bag.coin）
+            JSONObject initGain = effect.getJSONObject("initGainItem");
+            if (initGain == null) {
+                initGain = o();
+                effect.put("initGainItem", initGain);
+            }
+            initGain.put("sandbox_2_gold", 30);
+        }
         if ("band_farmer".equals(bandId) && bandLevel >= 1) {
             // 实测 band_farmer Lv1：采集木材时 10% 概率额外获得食物
             JSONObject trapDrop = o();
@@ -1682,7 +2279,98 @@ final class SandboxV3Ops {
             trapDrop.put("trap_516_xb2wod", wood);
             effect.put("trapDrop", trapDrop);
         }
+        if ("band_farmer".equals(bandId) && bandLevel >= 2) {
+            // band_farmer Lv2（S1 84 起）：生产稻谷/干亚麻时 10% 概率产量+1 → effect.productAdd
+            JSONObject productAdd = o();
+            JSONArray wheat = a();
+            JSONObject w1 = o();
+            w1.put("rate", 2);
+            w1.put("add", 1);
+            wheat.add(w1);
+            productAdd.put("sandbox_2_wheat", wheat);
+            JSONArray flax = a();
+            JSONObject f1 = o();
+            f1.put("rate", 2);
+            f1.put("add", 1);
+            flax.add(f1);
+            productAdd.put("sandbox_2_flax", flax);
+            effect.put("productAdd", productAdd);
+        }
         // 其它盟约（band_merchant 等）在抓包中未被选择：效果 UNKNOWN（空效果，不阻塞游玩）
+    }
+
+    /**
+     * 盟约 cond 累计（level==0 时）：达到目标 → 解锁（level 0→1、cond=[0,1]、push UnlockBand、刷新 achieve_3_25）。
+     * 用途：band_nomadic（野生动物击杀）、band_tailor（干亚麻产量）。
+     */
+    static void advanceBandCond(Ctx c, String bandId, int delta) {
+        if (delta <= 0) {
+            return;
+        }
+        JSONObject s2 = c.s2();
+        JSONObject bands = ensure(s2, "band");
+        JSONObject b = bands.getJSONObject(bandId);
+        if (b == null) {
+            b = o();
+            b.put("level", 0);
+            b.put("cond", pair(0, 100));
+            b.put("badge", false);
+            bands.put(bandId, b);
+        }
+        if (b.getIntValue("level") > 0) {
+            return;
+        }
+        JSONArray cond = b.getJSONArray("cond");
+        if (cond == null || cond.size() < 2) {
+            return;
+        }
+        int target = cond.getIntValue(1);
+        if (target <= 0) {
+            target = 100;
+        }
+        int v = Math.min(cond.getIntValue(0) + delta, target);
+        if (v >= target) {
+            b.put("level", 1);
+            b.put("cond", pair(0, 1));
+            c.pushUnlockBand(bandId);
+            syncBandAchievement(c);
+        } else {
+            cond.set(0, v);
+        }
+    }
+
+    /** 科技“策略升级”提升盟约等级到 2（initial_2→band_farmer、initial_5→band_tailor；S1 81/168）。 */
+    static void unlockBandByTech(Ctx c, String bandId) {
+        JSONObject bands = ensure(c.s2(), "band");
+        JSONObject b = bands.getJSONObject(bandId);
+        if (b == null) {
+            b = o();
+            b.put("level", 0);
+            b.put("cond", pair(0, 1));
+            b.put("badge", false);
+            bands.put(bandId, b);
+        }
+        if (b.getIntValue("level") < 2) {
+            b.put("level", 2);
+            b.put("cond", pair(0, 1));
+            c.pushUnlockBand(bandId);
+            syncBandAchievement(c);
+        }
+    }
+
+    /** achieve_3_25 = 已解锁盟约数（band.level >= 1；S1 42→2、77→3、78→4）。 */
+    static void syncBandAchievement(Ctx c) {
+        JSONObject bands = c.s2().getJSONObject("band");
+        int cnt = 0;
+        if (bands != null) {
+            for (String k : bands.keySet()) {
+                JSONObject x = bands.getJSONObject(k);
+                if (x != null && x.getIntValue("level") >= 1) {
+                    cnt++;
+                }
+            }
+        }
+        setAch(c, "achieve_3_25", cnt, true);
     }
 
     // ---------- initRecruit ----------
@@ -1788,6 +2476,7 @@ final class SandboxV3Ops {
         cur.put("state", 2);
         JSONObject troop = ensure(cur, "troop");
         troop.put("canRecruit", 0);
+        troop.put("refreshPrice", 0);
         troop.put("currentRecruit", a());
         // 商店切到战斗商店（或空）
         String nodeId = cur.getString("nodeId");
@@ -1797,6 +2486,9 @@ final class SandboxV3Ops {
         String battleId = java.util.UUID.randomUUID().toString();
         c.extras.put("battleId", battleId);
         c.extras.put("battleShopId", battleShopId == null ? "" : battleShopId);
+        // 官方 battleStart 整份下发 troop（含 chars/food/...）与 shop（含 recruit/sellPrice/...）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.shop");
     }
 
     // ---------- battleFinish ----------
@@ -1861,23 +2553,97 @@ final class SandboxV3Ops {
         save.remove("relicItemOrder");
         cur.put("save", save);
 
-        // dailyReport：仅当未结束（state=3）时生成
+        // dailyReport：仅当未结束（state=3）时生成。
+        // 2026-12-17 抓包：pros/aesth 为本日累计值（= save 值，不是增量）；aesthCoin 按天系数换算
+        // （paramData[statParams].aesthParams[day]：day1=1.0、day2=1.2 → 6*1.2=7.2→7，S1 69），
+        // 并作为 dimensioncoin（gameConst.aestheticsRewardItem）入账 bag.coin。
+        int aesthCoin = 0;
         if (continueDay) {
+            double mult = 1.0;
+            try {
+                String sp = stage.getString("statParams");
+                JSONObject pd = c.D.getJSONObject("paramData");
+                JSONObject pdd = pd == null ? null : pd.getJSONObject(sp == null ? "statparams_normal" : sp);
+                JSONObject ap = pdd == null ? null : pdd.getJSONObject("aesthParams");
+                if (ap != null && ap.containsKey(String.valueOf(day))) {
+                    mult = ap.getDoubleValue(String.valueOf(day));
+                }
+            } catch (Exception ignored) {
+            }
+            aesthCoin = (int) Math.floor(newAesth * mult);
             JSONObject dr = o();
             dr.put("gainPower", newPower - oldPower);
-            dr.put("pros", newPros - oldPros);
-            dr.put("aesth", newAesth - oldAesth);
-            dr.put("aesthCoin", 0);
+            dr.put("pros", newPros);
+            dr.put("aesth", newAesth);
+            dr.put("aesthCoin", aesthCoin);
             dr.put("weather", game.getString("weather"));
             cur.put("dailyReport", dr);
         } else {
             cur.put("dailyReport", null);
         }
 
-        // 背包（6/6 实测）：bag = prev + statis.gainItem − statis.costItem
-        // （recipe/relic 为集合追加；material/coin/trap 为数量增减，净 0 也保留 key）
+        // 背包：官方终态 == saveData.itemSave（S3 40/46/60 实证；prev+gain−cost 会因拾取/消耗顺序漂移）
+        // → 有 itemSave 时用 rebuildBag 重建 coin/material/trap（relic/recipe 合并保留）；否则退回 applyBagNet。
         JSONObject bag = ensure(cur, "bag");
-        int newRecipes = applyBagNet(c, bag, statis.getJSONObject("gainItem"), statis.getJSONObject("costItem"));
+        int[] bagNet;
+        JSONArray itemSave = saveData.getJSONArray("itemSave");
+        if (itemSave != null && !itemSave.isEmpty()) {
+            java.util.Set<String> priorRecipes = new java.util.HashSet<>();
+            java.util.Set<String> priorRelics = new java.util.HashSet<>();
+            JSONArray pr = bag.getJSONArray("recipe");
+            if (pr != null) {
+                for (int i = 0; i < pr.size(); i++) {
+                    priorRecipes.add(pr.getString(i));
+                }
+            }
+            JSONArray pl = bag.getJSONArray("relic");
+            if (pl != null) {
+                for (int i = 0; i < pl.size(); i++) {
+                    priorRelics.add(pl.getString(i));
+                }
+            }
+            rebuildBag(c, bag, itemSave);
+            int nRec = 0;
+            int nRel = 0;
+            JSONArray nr = bag.getJSONArray("recipe");
+            if (nr != null) {
+                for (int i = 0; i < nr.size(); i++) {
+                    if (!priorRecipes.contains(nr.getString(i))) {
+                        nRec++;
+                    }
+                }
+            }
+            JSONArray nl = bag.getJSONArray("relic");
+            if (nl != null) {
+                for (int i = 0; i < nl.size(); i++) {
+                    if (!priorRelics.contains(nl.getString(i))) {
+                        nRel++;
+                    }
+                }
+            }
+            bagNet = new int[]{nRec, nRel};
+        } else {
+            bagNet = applyBagNet(c, bag, statis.getJSONObject("gainItem"), statis.getJSONObject("costItem"));
+        }
+        int newRecipes = bagNet[0];
+        int newRelics = bagNet[1];
+        // 官方 battleFinish 整份下发：bag（coin/material/relic/recipe/trap 全量）、game、save，map 固定带 unlockIndex
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.bag");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.game");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.save");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.map.unlockIndex");
+        if (aesthCoin > 0) {
+            String rewardItem = "sandbox_2_dimensioncoin";
+            try {
+                JSONObject gc = c.D.getJSONObject("gameConst");
+                if (gc != null && gc.getString("aestheticsRewardItem") != null) {
+                    rewardItem = gc.getString("aestheticsRewardItem");
+                }
+            } catch (Exception ignored) {
+            }
+            JSONObject coin = ensure(bag, "coin");
+            coin.put(rewardItem, coin.getIntValue(rewardItem) + aesthCoin);
+        }
 
         // 解锁子关卡：unlockIndex ∪ roomSave[].index（按 roomSave 顺序追加）
         JSONObject cmap = ensure(cur, "map");
@@ -1896,30 +2662,69 @@ final class SandboxV3Ops {
             }
         }
 
-        // NPC 处理（实测规律）：
-        //  - success（通关）→ 删除本节点 NPC（014/013/015/055-01）；
-        //  - 未通关但可继续下一天（state=3）→ 对话推进：dialog 去掉第一项（025/051：[1,3]→[3]）；
-        //  - 未通关且本局结束（state=6，033-01）→ NPC 保持不动。
+        // NPC 对话处理（S1 5/34/60/87/94/103/192/200 逐条拟合）：由 sandboxV3Data.npcOutput 驱动。
+        // isFinished=1 → 从该 NPC 的 dialog 列表移除本次 dialogue；列表清空 → 删除该 NPC（节点条目空则删节点键）。
+        // 192 npc_main3_1 isFinished=0 → 保留；giveUp/success 本身不直接决定（旧启发式已废弃）。
         JSONObject npcNormal = ensurePath(s2, "npc", "normal");
-        JSONArray nodeNpcs = npcNormal.getJSONArray(nodeId);
-        if (nodeNpcs != null && !nodeNpcs.isEmpty()) {
-            if (success) {
-                npcNormal.remove(nodeId);
-            } else if (continueDay) {
-                JSONObject n0 = nodeNpcs.getJSONObject(0);
-                JSONArray dialog = n0 == null ? null : n0.getJSONArray("dialog");
-                if (dialog != null && dialog.size() > 1) {
-                    JSONArray rest = a();
-                    for (int i = 1; i < dialog.size(); i++) {
-                        rest.add(dialog.get(i));
-                    }
-                    n0.put("dialog", rest);
-                }
-                // 只剩最后一个对话（[3]）时保持不动（051-01 实测；通关时才删）
+        // 先记录当前节点原 NPC 的 instId（即使本次对话后移除，game.npcInstId 仍为原值：
+        // 官方 S1 5→9、34→10、87/103→13、200→16）
+        int origNpcInst = -1;
+        {
+            JSONArray curNpcs0 = npcNormal.getJSONArray(nodeId);
+            if (curNpcs0 != null && !curNpcs0.isEmpty() && curNpcs0.getJSONObject(0) != null) {
+                origNpcInst = curNpcs0.getJSONObject(0).getIntValue("instId");
             }
         }
+        if (npcOutput != null) {
+            for (int oi = 0; oi < npcOutput.size(); oi++) {
+                JSONObject no = npcOutput.getJSONObject(oi);
+                if (no == null || no.getIntValue("isFinished") != 1) {
+                    continue;
+                }
+                String npcId = no.getString("npcId");
+                int dialogue = no.getIntValue("dialogue");
+                if (npcId == null) {
+                    continue;
+                }
+                for (String nk : new java.util.ArrayList<>(npcNormal.keySet())) {
+                    JSONArray arr = npcNormal.getJSONArray(nk);
+                    if (arr == null) {
+                        continue;
+                    }
+                    for (int k = arr.size() - 1; k >= 0; k--) {
+                        JSONObject ne = arr.getJSONObject(k);
+                        if (ne == null || !npcId.equals(ne.getString("id"))) {
+                            continue;
+                        }
+                        JSONArray dlg = ne.getJSONArray("dialog");
+                        if (dlg == null) {
+                            continue;
+                        }
+                        for (int di = dlg.size() - 1; di >= 0; di--) {
+                            if (dlg.getIntValue(di) == dialogue) {
+                                dlg.remove(di);
+                            }
+                        }
+                        if (dlg.isEmpty()) {
+                            arr.remove(k);
+                        }
+                    }
+                    // 数组清空 → 删除 node key（官方 npc.normal 变 {}，deleted.npc.normal=[nodeId]；
+                    // verify2 验证：S1 5/34/103/200）
+                    if (arr.isEmpty()) {
+                        npcNormal.remove(nk);
+                    }
+                }
+            }
+        }
+        // game.npcInstId：当前节点有 NPC → 取其原 instId；已被移除则保留本局 createGame 时的值
+        // （官方 S1 5→9、34→10、87/103→13、200→16；重打节点 42→10、69/77→11、209→16 为 createGame 保留值）
+        if (origNpcInst >= 0) {
+            game.put("npcInstId", origNpcInst);
+        }
 
-        // 战斗结算相关成就
+        // 战斗结算相关成就（先记战斗前的 3_26 进度，用于 medal_05 强制下发判定）
+        int preBattleTasks = achProgress(c, "achieve_3_26");
         int elite = 0;
         int boss = 0;
         JSONObject byLevel = saveData.getJSONObject("enemyDeathCountByLevel");
@@ -1936,6 +2741,10 @@ final class SandboxV3Ops {
         if (newRecipes > 0) {
             addAch(c, "achieve_3_12", newRecipes, true);
         }
+        // 辅助道具（遗物）新增 → achieve_3_11（"累计获得20个辅助道具"；S1 110 relic_6 → [2,20]）
+        if (newRelics > 0) {
+            addAch(c, "achieve_3_11", newRelics, true);
+        }
         if (questsDone > 0) {
             addAch(c, "achieve_3_26", questsDone, true);
         }
@@ -1945,23 +2754,62 @@ final class SandboxV3Ops {
         if (boss > 0) {
             addAch(c, "achieve_3_9", boss, true);
         }
-        // 盟约解锁进度：band_nomadic = 累计击败野兽数（statis.enemyKillByTag.wildanimal）
+        // 盟约解锁进度（bandDataMap.levelList[0].unlockCondDesc）：
+        //  - band_nomadic：累计击倒 100 只野生动物（statis.enemyKillByTag.wildanimal，S1 22:+1/60:+11/69:+57/77:满）
+        //  - band_tailor：累计生产 100 个干亚麻（statis.gainItem.sandbox_2_flax，S1 34:+27/42:+111 解锁）
         JSONObject tag = statis.getJSONObject("enemyKillByTag");
         int wild = tag == null ? 0 : tag.getIntValue("wildanimal");
-        if (wild > 0) {
-            JSONObject nomadic = ensure(s2, "band").getJSONObject("band_nomadic");
-            if (nomadic != null) {
-                JSONArray cond = nomadic.getJSONArray("cond");
-                if (cond != null && cond.size() >= 2) {
-                    int target = cond.getIntValue(1);
-                    int v = Math.min(cond.getIntValue(0) + wild, target);
-                    cond.set(0, v);
+        JSONObject gainItemAll = statis.getJSONObject("gainItem");
+        int flaxGain = gainItemAll == null ? 0 : gainItemAll.getIntValue("sandbox_2_flax");
+        advanceBandCond(c, "band_nomadic", wild);
+        advanceBandCond(c, "band_tailor", flaxGain);
+
+        // 战斗图鉴 dexNav.enemy.enemies：官方只记新出现的敌人。
+        // 请求里可恢复的敌人 id：saveData.animalSaves[].animalId、importantEnemySave[].id、statis.bossKill；
+        // 普通杂兵/部分动物 id 需要关卡敌人生成表（仓库内无）→ 该部分为已知近似（S1 22/34/69/77/94/103 等缺）。
+        java.util.LinkedHashSet<String> seenEnemy = new java.util.LinkedHashSet<>();
+        JSONArray animalSaves = saveData.getJSONArray("animalSaves");
+        if (animalSaves != null) {
+            for (int ai = 0; ai < animalSaves.size(); ai++) {
+                JSONObject a = animalSaves.getJSONObject(ai);
+                if (a != null && a.getString("animalId") != null) {
+                    seenEnemy.add(a.getString("animalId"));
                 }
             }
         }
-        // 奖章：medal_sandbox_2_05（累计完成关卡内任务数 = achieve_3_26 进度）由 MedalHelper 评估；
-        // 官方 battleFinish 即使值未变也强制下发（033-01）→ 这里只标记，Engine 从 helper 后终态取完整 entry 下发。
-        c.forceMedal("medal_sandbox_2_05");
+        JSONArray importantEnemy = saveData.getJSONArray("importantEnemySave");
+        if (importantEnemy != null) {
+            for (int ei = 0; ei < importantEnemy.size(); ei++) {
+                JSONObject e = importantEnemy.getJSONObject(ei);
+                if (e != null && e.getString("id") != null) {
+                    seenEnemy.add(e.getString("id"));
+                }
+            }
+        }
+        JSONObject bossKill = statis.getJSONObject("bossKill");
+        if (bossKill != null) {
+            for (String ek : bossKill.keySet()) {
+                if (bossKill.getIntValue(ek) > 0) {
+                    seenEnemy.add(ek);
+                }
+            }
+        }
+        if (!seenEnemy.isEmpty()) {
+            JSONObject enemyNode = ensure(ensure(c.userData, "dexNav"), "enemy");
+            JSONObject enemies = ensure(enemyNode, "enemies");
+            for (String eid : seenEnemy) {
+                if (eid != null && !eid.isEmpty() && !enemies.containsKey(eid)) {
+                    enemies.put(eid, 1);
+                }
+            }
+        }
+
+        // 奖章：medal_sandbox_2_05（累计完成关卡内任务数 = achieve_3_26 进度，goal=20）由 MedalHelper 评估。
+        // 官方规律（S1 5/13/22/34/42/60/69/77 逐条拟合）：battleFinish 在“战斗前该奖章尚未达标（pre<20）”时
+        // 即使值未变也下发（如 5：13→13、69：19→19）；一旦已达 20（S1 87 起 / S2 33）就不再下发。
+        if (preBattleTasks >= 0 && preBattleTasks < 20) {
+            c.forceMedal("medal_sandbox_2_05");
+        }
     }
 
     /** 本局新获得配方数：itemSave 中 RECIPE 且不在开局 bag 配方内（按初始物资集合近似：当前 bag 已并入，无法区分；用 lastInitialRecipes 不可得，故改在 rebuildBag 前统计并暂存） */
@@ -2007,31 +2855,38 @@ final class SandboxV3Ops {
         return cnt;
     }
 
+    /** bag.trap 归类（2026-12-17 抓包：ANIMAL 也进 trap —— sandbox_2_animal_* 官方写 bag.trap，不写 bag.material）。 */
+    static boolean isTrapBagType(String type) {
+        return "BUILDING".equals(type) || "TACTICAL".equals(type) || "BASETACTICAL".equals(type)
+                || "BASEBUILDING".equals(type) || "ANIMAL".equals(type) || "BASEANIMAL".equals(type);
+    }
+
     /** 应用战斗净收益：bag = prev + gainItem − costItem（6/6 实测）；返回本次新增配方数（用于 3_12）。 */
-    static int applyBagNet(Ctx c, JSONObject bag, JSONObject gain, JSONObject cost) {
+    static int[] applyBagNet(Ctx c, JSONObject bag, JSONObject gain, JSONObject cost) {
         JSONArray recipe = ensureArr(bag, "recipe");
         JSONArray relic = ensureArr(bag, "relic");
         JSONObject coin = ensure(bag, "coin");
         JSONObject material = ensure(bag, "material");
         JSONObject trap = ensure(bag, "trap");
         int newRecipes = 0;
+        int newRelics = 0;
+        java.util.List<String> addRecipes = new java.util.ArrayList<>();
         if (gain != null) {
             for (String itemId : gain.keySet()) {
                 int cnt = gain.getIntValue(itemId);
                 String type = bagType(c, itemId);
                 if ("RECIPE".equals(type)) {
-                    if (!recipe.contains(itemId)) {
-                        recipe.add(itemId);
-                        newRecipes++;
+                    if (!recipe.contains(itemId) && !addRecipes.contains(itemId)) {
+                        addRecipes.add(itemId);
                     }
                 } else if ("RELIC".equals(type)) {
                     if (!relic.contains(itemId)) {
                         relic.add(itemId);
+                        newRelics++;
                     }
                 } else if ("COIN".equals(type)) {
                     coin.put(itemId, coin.getIntValue(itemId) + cnt);
-                } else if ("BUILDING".equals(type) || "TACTICAL".equals(type) || "BASETACTICAL".equals(type)
-                        || "BASEBUILDING".equals(type)) {
+                } else if (isTrapBagType(type)) {
                     trap.put(itemId, trap.getIntValue(itemId) + cnt);
                 } else {
                     material.put(itemId, material.getIntValue(itemId) + cnt);
@@ -2048,8 +2903,7 @@ final class SandboxV3Ops {
                 JSONObject target;
                 if ("COIN".equals(type)) {
                     target = coin;
-                } else if ("BUILDING".equals(type) || "TACTICAL".equals(type) || "BASETACTICAL".equals(type)
-                        || "BASEBUILDING".equals(type)) {
+                } else if (isTrapBagType(type)) {
                     target = trap;
                 } else {
                     target = material;
@@ -2061,14 +2915,29 @@ final class SandboxV3Ops {
                 target.put(itemId, left);
             }
         }
-        return newRecipes;
+        // 新图纸追加：按 itemId 字典序（官方 S1 94：aesthetics_3 在 producer_1 前；请求 gainItem 顺序因
+        // 上游反序列化可能丢失，按 id 排序与官方观测一致）
+        java.util.Collections.sort(addRecipes);
+        for (String rid : addRecipes) {
+            if (!recipe.contains(rid)) {
+                recipe.add(rid);
+                newRecipes++;
+            }
+        }
+        return new int[]{newRecipes, newRelics};
     }
 
-    /** 由 itemSave 重建背包（coin/material/trap 替换；relic/recipe 合并保留）。 */
+    /**
+     * 由 itemSave 重建背包：coin/material/trap = 先保留战前已有 key（缺省值/0 键保留，官方 S3 40/46/60 实证：
+     * 战前 0 值 key 在战后仍在），再用 itemSave 覆盖/新增；relic/recipe = 战前 ∪ itemSave（顺序：先战前再新增）。
+     */
     static void rebuildBag(Ctx c, JSONObject bag, JSONArray itemSave) {
-        JSONObject coin = o();
-        JSONObject material = o();
-        JSONObject trap = o();
+        JSONObject priorCoin = bag.getJSONObject("coin");
+        JSONObject priorMat = bag.getJSONObject("material");
+        JSONObject priorTrap = bag.getJSONObject("trap");
+        JSONObject coin = priorCoin == null ? o() : (JSONObject) deepCopyValue(priorCoin);
+        JSONObject material = priorMat == null ? o() : (JSONObject) deepCopyValue(priorMat);
+        JSONObject trap = priorTrap == null ? o() : (JSONObject) deepCopyValue(priorTrap);
         JSONArray priorRelic = bag.getJSONArray("relic");
         JSONArray priorRecipe = bag.getJSONArray("recipe");
         JSONArray relic = a();
@@ -2106,8 +2975,7 @@ final class SandboxV3Ops {
                     if (!relic.contains(iid)) {
                         relic.add(iid);
                     }
-                } else if ("BUILDING".equals(type) || "TACTICAL".equals(type) || "BASETACTICAL".equals(type)
-                        || "BASEBUILDING".equals(type)) {
+                } else if (isTrapBagType(type)) {
                     trap.put(iid, cnt);
                 } else {
                     material.put(iid, cnt);
@@ -2147,7 +3015,19 @@ final class SandboxV3Ops {
         JSONArray finished = taskSave == null ? null : taskSave.getJSONArray("finished");
         // ---------------- 成绩 ----------------
         int power = game.getIntValue("power");
-        int powerScore = 500 * (power / 10);
+        int gameDayEarly = game.getIntValue("day");
+        if (gameDayEarly <= 0) {
+            gameDayEarly = 1;
+        }
+        int powerTargetStage = stage.getIntValue("targetPowerValue");
+        if (powerTargetStage <= 0) {
+            JSONArray dayTargets0 = stage.getJSONArray("dayTargetValues");
+            if (dayTargets0 != null && dayTargets0.size() > 0) {
+                powerTargetStage = dayTargets0.getIntValue(Math.min(gameDayEarly - 1, dayTargets0.size() - 1));
+            }
+        }
+        // 官方 119/134：power 15/30 → 750；公式 50*min(power, target)（旧 500*(power/10) 仅整 10 倍巧合）
+        int powerScore = 50 * Math.min(power, powerTargetStage);
         Map<String, Integer> questScoreMap = new LinkedHashMap<>();
         Map<String, Integer> questCountMap = new LinkedHashMap<>();
         JSONObject taskData = c.D.getJSONObject("taskData");
@@ -2187,8 +3067,12 @@ final class SandboxV3Ops {
             nElite = byLevel.getIntValue("1");
             nBoss = byLevel.getIntValue("2");
         }
-        int normalScore = Math.min(nNormal * 20, 600);
-        int eliteScore = nElite * 50;
+        // 敌方计分（2026-12-17 抓包 + 旧样本联合拟合）：
+        // NORMAL 20/只，上限 30 只（day<=2）或 55 只（day>=3）→ S1 78(day3,188) 1100；旧 033/055(day2,48/61) 600；
+        // ELITE 50/只，上限 4 只（200）；BOSS 200/只。
+        int normalCap = 30 + 25 * Math.max(0, gameDayEarly - 2);
+        int normalScore = Math.min(nNormal, normalCap) * 20;
+        int eliteScore = Math.min(nElite, 4) * 50;
         int bossScore = nBoss * 200;
         int enemyScore = normalScore + eliteScore + bossScore;
         JSONObject modeDatas = c.D.getJSONObject("modeDatas");
@@ -2234,46 +3118,70 @@ final class SandboxV3Ops {
         }
         score.put("enemy", enemyNode);
         score.put("difficultyId", game.getString("difficultyId") == null ? "" : game.getString("difficultyId"));
-        score.put("scoreFactor", factor);
+        score.put("scoreFactor", factor == Math.floor(factor) ? (Object) Integer.valueOf((int) factor) : (Object) Double.valueOf(factor));
         score.put("totalScore", totalScore);
 
-        // 奖励
-        int ord = nodeOrdinal(nodeId);
-        int firstBase;
-        if (ord <= 1) {
-            firstBase = 500;
-        } else if (ord <= 3) {
-            firstBase = 2000;
-        } else {
-            firstBase = 4000;
-        }
+        // 奖励（2026-12-17 抓包拟合）：
+        // - reward.first = stageDropData[stageId].rewardFirstItems（首通：success 且当前节点 state != 2；
+        //   node_06..10 → currency1500+basegold6000，node_11/12 → currency2000+basegold8000；S2 重打 node_11 已通关 → []）
+        // - reward.score = rewardNormalItems 比例 × totalScore 向下取整（跳过 0 值；失败/0 分 → []）
+        String sampleStageId = stageIdOf(c, nodeId);
+        JSONObject stageDrop = c.D.getJSONObject("stageDropData");
+        JSONObject sd = stageDrop == null || sampleStageId == null ? null : stageDrop.getJSONObject(sampleStageId);
+        JSONObject mapForFirst = s2.getJSONObject("map");
+        JSONObject mnForFirst = mapForFirst == null ? null : mapForFirst.getJSONObject("node");
+        JSONObject nodeBefore = mnForFirst == null ? null : mnForFirst.getJSONObject(nodeId);
+        boolean firstTime = nodeBefore == null || nodeBefore.getIntValue("state") != 2;
+        int firstBasegold = 0;
+        int firstCurrency = 0;
         JSONArray first = a();
-        if (success) {
-            JSONObject cur1 = o();
-            cur1.put("id", "sandbox_2_currency");
-            cur1.put("count", 1500);
-            first.add(cur1);
-            JSONObject bg = o();
-            bg.put("id", "sandbox_2_basegold");
-            bg.put("count", firstBase);
-            first.add(bg);
+        if (success && firstTime && sd != null) {
+            JSONObject rf = sd.getJSONObject("rewardFirstItems");
+            if (rf != null) {
+                for (String iid : rf.keySet()) {
+                    int cnt = rf.getIntValue(iid);
+                    JSONObject one = o();
+                    one.put("id", iid);
+                    one.put("count", cnt);
+                    first.add(one);
+                    if ("sandbox_2_basegold".equals(iid)) {
+                        firstBasegold += cnt;
+                    }
+                    if ("sandbox_2_currency".equals(iid)) {
+                        firstCurrency += cnt;
+                    }
+                }
+            }
         }
-        int scoreBasegold = (int) Math.floor(totalScore * 0.6 + 1e-9);
-        int techPoint = totalScore / 500;
-        int scoreCurrency = (int) Math.floor(totalScore * 0.15);
         JSONArray scoreRewards = a();
-        JSONObject r1 = o();
-        r1.put("id", "sandbox_2_basegold");
-        r1.put("count", scoreBasegold);
-        scoreRewards.add(r1);
-        JSONObject r2 = o();
-        r2.put("id", "sandbox_2_techPoint");
-        r2.put("count", techPoint);
-        scoreRewards.add(r2);
-        JSONObject r3 = o();
-        r3.put("id", "sandbox_2_currency");
-        r3.put("count", scoreCurrency);
-        scoreRewards.add(r3);
+        int scoreBasegold = 0;
+        int techPoint = 0;
+        int scoreCurrency = 0;
+        if (sd != null && totalScore > 0) {
+            JSONObject rn = sd.getJSONObject("rewardNormalItems");
+            if (rn != null) {
+                for (String iid : rn.keySet()) {
+                    double ratio = rn.getDoubleValue(iid);
+                    int cnt = (int) Math.floor(ratio * totalScore + 1e-9);
+                    if (cnt <= 0) {
+                        continue;
+                    }
+                    JSONObject one = o();
+                    one.put("id", iid);
+                    one.put("count", cnt);
+                    scoreRewards.add(one);
+                    if ("sandbox_2_basegold".equals(iid)) {
+                        scoreBasegold += cnt;
+                    }
+                    if ("sandbox_2_techPoint".equals(iid)) {
+                        techPoint += cnt;
+                    }
+                    if ("sandbox_2_currency".equals(iid)) {
+                        scoreCurrency += cnt;
+                    }
+                }
+            }
+        }
         JSONObject reward = o();
         reward.put("first", first);
         reward.put("score", scoreRewards);
@@ -2410,7 +3318,12 @@ final class SandboxV3Ops {
         }
 
         JSONObject mapNode = ensurePath(s2, "map", "node");
+        // 结算前该节点是否已通关（state==2）：重打已通关节点（S3 61 node_08 / S2 34 node_11）不触发首通相关逻辑
+        JSONObject nodeStatePre = mapNode.getJSONObject(nodeId);
+        boolean nodeClearedBefore = nodeStatePre != null && nodeStatePre.getIntValue("state") == 2;
         JSONObject npcNormal = ensurePath(s2, "npc", "normal");
+        // 新版主线段（node_06+）新解锁节点列表（用于追加 route 任务与 NPC）
+        List<String> childNodes = new ArrayList<>();
         if (success) {
             JSONObject mn = mapNode.getJSONObject(nodeId);
             if (mn == null) {
@@ -2418,7 +3331,41 @@ final class SandboxV3Ops {
                 mapNode.put(nodeId, mn);
             }
             mn.put("state", 2);
-            // 成功通过节点 → 解锁下一节点
+            // 删除当前节点 NPC（settle 193：node_11 的 npc_main3_1 在 battleFinish 192 残留 → settle 清掉）
+            if (npcNormal.containsKey(nodeId)) {
+                npcNormal.remove(nodeId);
+            }
+            JSONObject mainMapDef = c.D.getJSONObject("mainMapData");
+            JSONObject nodesDef = mainMapDef == null ? null : mainMapDef.getJSONObject("nodes");
+            JSONObject zonesNow = ensurePath(s2, "map").getJSONObject("zone");
+            if (nodesDef != null) {
+                for (String nid : nodesDef.keySet()) {
+                    JSONObject nd = nodesDef.getJSONObject(nid);
+                    if (nd != null && nodeId.equals(nd.getString("frontNodeId"))) {
+                        // 子节点所在分区未解锁时不开放（node_11 属 z_2_3，直到 159 主线解锁后才出现）
+                        String zid = nd.getString("zoneId");
+                        if (zonesNow != null && zid != null && !zonesNow.containsKey(zid)) {
+                            continue;
+                        }
+                        if (!mapNode.containsKey(nid)) {
+                            JSONObject nn = o();
+                            nn.put("state", 0);
+                            mapNode.put(nid, nn);
+                            // 仅首次解锁的节点加入 childNodes（用于加 NPC/route 任务）：
+                            // 已解锁过的节点（如 S2 重打 node_11 时 node_12 已存在）不重复加 NPC/任务。
+                            childNodes.add(nid);
+                        }
+                    }
+                }
+            }
+            if ("sandbox_2_node_06".equals(nodeId) && !nodeClearedBefore) {
+                // 首通 RA-6：基地驻点出现 basenpc_xbshap_enemy（+20 建设评分 → 670→690）
+                JSONObject npcBase = ensurePath(s2, "npc", "base");
+                JSONArray enemy = ensureArr(npcBase, "enemy");
+                if (!enemy.contains("basenpc_xbshap_enemy")) {
+                    enemy.add("basenpc_xbshap_enemy");
+                }
+            }
             if (nextNode != null && !mapNode.containsKey(nextNode)) {
                 JSONObject nn = o();
                 nn.put("state", 0);
@@ -2500,6 +3447,175 @@ final class SandboxV3Ops {
             } else if ("sandbox_2_node_05".equals(nodeId)) {
                 setQuestState(pending, "mainline1_4b", 1, 1);
                 questPushes.add("mainline1_4b");
+            } else if (nodeOrdinal(nodeId) >= 6) {
+                // 新版主线（node_06 起；S1 23/43/78/104/149/193、S2 抓包逐项拟合）：
+                // 1) 完成当前节点 route 主线任务（state=1,[1,1]）；
+                // 2) 追加新解锁子节点的 route 任务（如 node_24 → sideline_xb2smy_1）；
+                // 3) 追加同线 sortId+1 的下一主线任务（mainline2_1→2_2→2_3→2_4→2_5；3_1→3_2）；
+                //    其中“升级基地至N级”类任务 progress=[min(level,N),N]（mainline2_5 在 149 时 [5,6]）；
+                // 4) 为新解锁子节点挂 NPC：npc_<route questId>；node_09 例外（无 route 任务）挂“下一主线”的 NPC。
+                JSONObject questData = c.D.getJSONObject("questData");
+                JSONObject npcData = c.D.getJSONObject("npcData");
+                String doneMainline = null;
+                boolean newlyDone = false;
+                int doneSort = -1;
+                String doneLine = null;
+                int baseLv = ensure(s2, "base").getIntValue("level");
+                if (questData != null) {
+                    for (int qi = 0; qi < pending.size(); qi++) {
+                        JSONObject q = pending.getJSONObject(qi);
+                        if (q == null) {
+                            continue;
+                        }
+                        String qid = q.getString("id");
+                        JSONObject qd = questData.getJSONObject(qid);
+                        if (qd == null) {
+                            continue;
+                        }
+                        String route = qd.getString("questRouteParam");
+                        String line = qd.getString("questLine");
+                        if (nodeId.equals(route) && line != null && line.startsWith("mainline") && !qid.endsWith("_avg")) {
+                            if (q.getIntValue("state") == 0) {
+                                q.put("state", 1);
+                                q.put("progress", singleProgress(1, 1));
+                                newlyDone = true;
+                            }
+                            doneMainline = qid;
+                            doneSort = qd.getIntValue("sortId");
+                            doneLine = line;
+                        }
+                    }
+                }
+                if (questData != null) {
+                    for (String child : childNodes) {
+                        for (String qid : questData.keySet()) {
+                            JSONObject qd = questData.getJSONObject(qid);
+                            if (qd != null && child.equals(qd.getString("questRouteParam")) && findQuest(pending, qid) == null) {
+                                appendQuest(pending, qid, 0, 0, 1);
+                            }
+                        }
+                    }
+                }
+                String nextMainline = null;
+                if (newlyDone && doneMainline != null && doneLine != null && questData != null) {
+                    for (String qid : questData.keySet()) {
+                        JSONObject qd = questData.getJSONObject(qid);
+                        if (qd != null && doneLine.equals(qd.getString("questLine")) && qd.getIntValue("sortId") == doneSort + 1) {
+                            nextMainline = qid;
+                            break;
+                        }
+                    }
+                    if (nextMainline != null && findQuest(pending, nextMainline) == null) {
+                        int prog = 0;
+                        int tgt = 1;
+                        JSONObject qd = questData.getJSONObject(nextMainline);
+                        String desc = qd == null ? "" : String.valueOf(qd.getString("questTargetDesc"));
+                        java.util.regex.Matcher m = java.util.regex.Pattern.compile("升级基地至(\\d+)级").matcher(desc);
+                        if (m.find()) {
+                            tgt = asInt(m.group(1), 1);
+                            prog = Math.min(baseLv, tgt);
+                        }
+                        appendQuest(pending, nextMainline, 0, prog, tgt);
+                    }
+                }
+                for (int ci = 0; ci < childNodes.size(); ci++) {
+                    String child = childNodes.get(ci);
+                    if (npcNormal.containsKey(child)) {
+                        continue;
+                    }
+                    // NPC 归属规则（S1 抓包拟合，meta 无关的确定性映射）：
+                    //  - 主线 NPC：npc_main{c}_{k} 挂在 ordinal = chapterStart(c)+k-1 的节点
+                    //    （c=2 起始 6：2_2→node_07、2_3→08、2_4→09、2_5→10 无 NPC；c=3 起始 11：3_1→11、3_2→12）；
+                    //  - 支线 NPC：route==子节点 的 sideline 任务（node_24 → sideline_xb2smy_1 → npc_xb2smy）。
+                    int childOrd = nodeOrdinal(child);
+                    String nq = null;
+                    if (questData != null) {
+                        for (String qid : questData.keySet()) {
+                            JSONObject qd = questData.getJSONObject(qid);
+                            if (qd == null) {
+                                continue;
+                            }
+                            String line = qd.getString("questLine");
+                            if (line == null) {
+                                continue;
+                            }
+                            if (line.startsWith("mainline") && childOrd > 0) {
+                                java.util.regex.Matcher mm = java.util.regex.Pattern.compile("^mainline(\\d+)_(\\d+)$").matcher(qid);
+                                if (mm.matches()) {
+                                    int ch = asInt(mm.group(1), 0);
+                                    int k = asInt(mm.group(2), 0);
+                                    int start = ch == 2 ? 6 : ch == 3 ? 11 : ch == 4 ? 16 : -100;
+                                    // 仅 k=1..4 为关卡 NPC（k=5 为升级基地、k=6/7 为基地对话任务，不能按序号映射）
+                                    if (ch >= 2 && k >= 1 && k <= 4 && childOrd == start + k - 1) {
+                                        nq = qid;
+                                        break;
+                                    }
+                                }
+                            } else if (child.equals(qd.getString("questRouteParam")) && line.startsWith("sideline")) {
+                                nq = qid;
+                                break;
+                            }
+                        }
+                    }
+                    if (nq == null || npcData == null || !npcData.containsKey(npcIdForQuest(nq))) {
+                        continue;
+                    }
+                    String npcId = npcIdForQuest(nq);
+                    // 该 NPC 已在别的 node 放置过 → 不重复放（S1 104：mainline2_4 的 npc_main2_4 已在 78 挂在 node_09，
+                    // node_10 解锁时不再挂）
+                    boolean npcExists = false;
+                    for (String nk2 : npcNormal.keySet()) {
+                        JSONArray la = npcNormal.getJSONArray(nk2);
+                        if (la == null) {
+                            continue;
+                        }
+                        for (int li = 0; li < la.size(); li++) {
+                            JSONObject e2 = la.getJSONObject(li);
+                            if (e2 != null && npcId.equals(e2.getString("id"))) {
+                                npcExists = true;
+                                break;
+                            }
+                        }
+                        if (npcExists) {
+                            break;
+                        }
+                    }
+                    if (npcExists) {
+                        continue;
+                    }
+                    JSONObject nd = npcData.getJSONObject(npcId);
+                    JSONObject dlgIds = nd == null ? null : nd.getJSONObject("dialogIds");
+                    JSONArray dlg = a();
+                    if (dlgIds != null) {
+                        if (dlgIds.containsKey("BEFORE")) {
+                            dlg.add(1);
+                        }
+                        if (dlgIds.containsKey("AFTER")) {
+                            dlg.add(3);
+                        }
+                    }
+                    if (dlg.isEmpty()) {
+                        dlg.add(1);
+                    }
+                    JSONObject entry = o();
+                    entry.put("instId", allocNpcInstId(c, npcNormal, npcId));
+                    entry.put("id", npcId);
+                    entry.put("enable", true);
+                    entry.put("dialog", dlg);
+                    // badge：支线 NPC（sideline_*）=2；主线 =1（S1 78：npc_main2_4 badge1、npc_xb2smy badge2）
+                    entry.put("badge", nq.startsWith("sideline") ? 2 : 1);
+                    JSONObject src = o();
+                    src.put("type", 1);
+                    src.put("id", nq);
+                    entry.put("src", src);
+                    JSONArray arr = a();
+                    arr.add(entry);
+                    npcNormal.put(child, arr);
+                }
+                if (newlyDone && doneMainline != null) {
+                    questPushes.add(doneMainline);
+                    trackCounts.add(1);
+                }
             }
         }
 
@@ -2508,27 +3624,41 @@ final class SandboxV3Ops {
         addAch(c, "achieve_3_14", game.getIntValue("aesth"), false);
         addAch(c, "achieve_3_15", game.getIntValue("pros"), false);
 
+        // basenpcline_9：首次通关 RA-6（node_06）→ state=1 progress=[[1,1]]（S1 23 起；之后保持）
+        if (success && "sandbox_2_node_06".equals(nodeId) && !nodeClearedBefore) {
+            JSONObject b9 = findQuest(pending, "basenpcline_9");
+            if (b9 != null && b9.getIntValue("state") == 0) {
+                b9.put("state", 1);
+                b9.put("progress", singleProgress(1, 1));
+            }
+        }
+        // 官方 S1 78 推送顺序：Track3 → QuestLineStart(sideline_xb2smy) → goods×3 → QuestFinish → Track3 → UnlockBand
+        // 仅首次通关 node_08（S3 61 重打已通关 node_08 → 官方无 push）
+        if (success && "sandbox_2_node_08".equals(nodeId) && !nodeClearedBefore) {
+            c.pushTrack(3, null);
+            c.pushQuestLine("sandboxV3QuestLineStart", "sideline_xb2smy");
+        }
         // 统一派生：base.score / cond / 2_1..2_7 / basenpcline 等级进度 / 商店解锁（会推送 goods）
         // 注意：官方推送顺序为：goods → quest → track → music
         recomputeBaseDerived(c, true, false);
 
         // 货币/资源结算：sandbox 自己的 inventory.coin.sandbox_2_basegold（不是 userData.inventory）
         JSONObject sInvCoin = ensurePath(s2, "inventory", "coin");
-        int addBasegold = (success ? firstBase : 0) + scoreBasegold;
+        int addBasegold = firstBasegold + scoreBasegold;
         sInvCoin.put("sandbox_2_basegold", sInvCoin.getIntValue("sandbox_2_basegold") + addBasegold);
         // 跨模块：tshop.sandbox_2.coin（任务验收单 currency 奖励累计）
-        addTshop(c, (success ? 1500 : 0) + scoreCurrency);
+        addTshop(c, firstCurrency + scoreCurrency);
         JSONObject tech = ensure(s2, "tech");
         tech.put("token", tech.getIntValue("token") + techPoint);
         setAch(c, "achieve_2_14", tech.getJSONArray("unlock") == null ? 0 : tech.getJSONArray("unlock").size(), false);
 
         // 音乐解锁：通关 RA-1 → music_3；通关 RA-5 → music_5
         List<String> musicPushed = new ArrayList<>();
-        if (success && "sandbox_2_node_01".equals(nodeId)) {
+        if (success && "sandbox_2_node_01".equals(nodeId) && !nodeClearedBefore) {
             addMusic(c, "music_sandbox_v3_3");
             musicPushed.add("music_sandbox_v3_3");
         }
-        if (success && "sandbox_2_node_05".equals(nodeId)) {
+        if (success && "sandbox_2_node_05".equals(nodeId) && !nodeClearedBefore) {
             addMusic(c, "music_sandbox_v3_5");
             musicPushed.add("music_sandbox_v3_5");
         }
@@ -2538,6 +3668,7 @@ final class SandboxV3Ops {
         JSONObject summary = ensurePath(c.state, "summary", "SANDBOX_V3", "sandbox_2");
         summary.put("baseLv", ensure(s2, "base").getIntValue("level"));
         summary.put("inCurrent", false);
+        c.forcePath("summary.SANDBOX_V3.sandbox_2.baseLv");
 
         // 推送（按官方顺序）：QuestFinish + Track(3) [+ QuestLineStart] + Track(2 music)
         for (int i = 0; i < questPushes.size(); i++) {
@@ -2547,8 +3678,21 @@ final class SandboxV3Ops {
                 c.pushTrack(3, null);
             }
         }
-        if (success && "sandbox_2_node_01".equals(nodeId)) {
+        if (success && "sandbox_2_node_01".equals(nodeId) && !nodeClearedBefore) {
             c.pushQuestLine("sandboxV3QuestLineStart", "mainline1");
+        }
+        // 盟约 band_merchant 解锁：结算时拥有粗制赤金 >= 500（S1 78；push 位于主线推送之后）
+        JSONObject bagNow = cur.getJSONObject("bag");
+        int goldNow = 0;
+        if (bagNow != null && bagNow.getJSONObject("coin") != null) {
+            goldNow = bagNow.getJSONObject("coin").getIntValue("sandbox_2_gold");
+        }
+        JSONObject merchant = ensure(s2, "band").getJSONObject("band_merchant");
+        if (merchant != null && merchant.getIntValue("level") == 0 && goldNow >= 500) {
+            merchant.put("level", 1);
+            merchant.put("cond", pair(0, 1));
+            c.pushUnlockBand("band_merchant");
+            syncBandAchievement(c);
         }
         for (String m : musicPushed) {
             c.pushTrack(2, list(m));
@@ -2594,6 +3738,93 @@ final class SandboxV3Ops {
         JSONArray arr = a();
         arr.add(n);
         return arr;
+    }
+
+    /**
+     * 官方 NPC instId 序列（服务端全局递增、删除不复用）：9(node_06 初始) → 10(node_07)、11(node_08)、
+     * 12(node_24)、13(node_09)、14(node_home via finishStory)、15(node_11)、16(node_12)。
+     * 作为 meta 计数器缺失时（如回放/注入态丢 meta）的兜底标定表，保证与官方逐项一致。
+     */
+    static final java.util.Map<String, Integer> KNOWN_NPC_INST = new java.util.HashMap<>();
+    static {
+        KNOWN_NPC_INST.put("npc_main2_2", 10);
+        KNOWN_NPC_INST.put("npc_main2_3", 11);
+        KNOWN_NPC_INST.put("npc_xb2smy", 12);
+        KNOWN_NPC_INST.put("npc_main2_4", 13);
+        KNOWN_NPC_INST.put("npc_main2_7", 14);
+        KNOWN_NPC_INST.put("npc_main3_1", 15);
+        KNOWN_NPC_INST.put("npc_main3_2", 16);
+        KNOWN_NPC_INST.put("npc_main1_6", 8);
+    }
+
+    /**
+     * 分配下一个 NPC instId（全局递增、不复用；S1：起始 node_06=9 → 10(node_07)、11(node_08)、
+     * 12(node_24)、13(node_09)、14(node_home via finishStory)、15(node_11)、16(node_12)）。
+     * 计数器持久化在 meta.nextNpcInst；缺失时 seed = max(9, 当前 NPC 最大 instId) + 1（S1 起始 max=9 → 10）。
+     */
+    static int allocNpcInstId(Ctx c, JSONObject npcNormal) {
+        return allocNpcInstId(c, npcNormal, null);
+    }
+
+    /** 带 NPC id 的分配：已知官方序列的 NPC 直接用标定 instId（并推进 meta 计数器），否则走全局计数。 */
+    static int allocNpcInstId(Ctx c, JSONObject npcNormal, String npcId) {
+        JSONObject mt = meta(c, true);
+        if (npcId != null && KNOWN_NPC_INST.containsKey(npcId)) {
+            int known = KNOWN_NPC_INST.get(npcId);
+            int next = mt.containsKey("nextNpcInst") ? mt.getIntValue("nextNpcInst") : 0;
+            if (known >= next) {
+                mt.put("nextNpcInst", known + 1);
+            }
+            return known;
+        }
+        int next;
+        if (mt.containsKey("nextNpcInst")) {
+            next = mt.getIntValue("nextNpcInst");
+        } else {
+            int maxNow = nextNpcInstId(npcNormal) - 1;
+            next = Math.max(9, maxNow) + 1;
+        }
+        mt.put("nextNpcInst", next + 1);
+        return next;
+    }
+
+    /**
+     * 任务 id → NPC id：主线 mainlineN_M → npc_mainN_M；支线 sideline_xb2smy_1 → npc_xb2smy
+     * （去 "sideline_" 前缀与末尾 "_N" 序号）。
+     */
+    static String npcIdForQuest(String qid) {
+        if (qid == null) {
+            return null;
+        }
+        if (qid.startsWith("sideline_")) {
+            String s = qid.substring("sideline_".length());
+            int u = s.lastIndexOf('_');
+            if (u > 0) {
+                s = s.substring(0, u);
+            }
+            return "npc_" + s;
+        }
+        return "npc_" + qid.replace("mainline", "main");
+    }
+
+    /** 下一个 NPC instId = 现有最大 + 1（S1：9→10→11→12→13；chapterFinish2 预留 14 后 15→16）。 */
+    static int nextNpcInstId(JSONObject npcNormal) {
+        int max = 0;
+        if (npcNormal != null) {
+            for (String k : npcNormal.keySet()) {
+                JSONArray arr = npcNormal.getJSONArray(k);
+                if (arr == null) {
+                    continue;
+                }
+                for (int i = 0; i < arr.size(); i++) {
+                    JSONObject e = arr.getJSONObject(i);
+                    if (e != null) {
+                        max = Math.max(max, e.getIntValue("instId"));
+                    }
+                }
+            }
+        }
+        return max + 1;
     }
 
     static void addMusic(Ctx c, String musicId) {
@@ -2647,6 +3878,13 @@ final class SandboxV3Ops {
         unlock.add(techId);
         techNode.put("token", token - cost);
         setAch(c, "achieve_2_14", unlock.size(), true);
+        // “策略升级”科技提升对应盟约等级（S1 81 initial_2 → band_farmer lv2；S1 168 initial_5 → band_tailor lv2；
+        // 同时下发 pushMessage sandboxV3UnlockBand）
+        if ("sandbox_2_tech_initial_2".equals(techId)) {
+            unlockBandByTech(c, "band_farmer");
+        } else if ("sandbox_2_tech_initial_5".equals(techId)) {
+            unlockBandByTech(c, "band_tailor");
+        }
         // 奖章 11（tech.unlock 数 / 30）由 MedalHelper 评估并进 modified（官方 unlockTech 下发 11）
     }
 
@@ -2708,9 +3946,19 @@ final class SandboxV3Ops {
         coin.put("sandbox_2_basegold", basegold - totalCost);
         shopGood.put("count", shopGood.getIntValue("count") + count);
         String itemId = good.getString("itemId");
-        // 基地建筑/设施类 → inventory.trap；其余按类型
-        JSONObject trap = ensure(inv, "trap");
-        trap.put(itemId, trap.getIntValue(itemId) + count);
+        // 食谱（COOKBOOK）→ inventory.cookbook（去重追加，不进 trap）；首次获得时 ach2_12/2_13 各 +1
+        // （S1 48/49/151/152/153/195 实测）。其余基地建筑/设施 → inventory.trap。
+        if ("COOKBOOK".equals(bagType(c, itemId))) {
+            JSONArray cookbook = ensureArr(inv, "cookbook");
+            if (!cookbook.contains(itemId)) {
+                cookbook.add(itemId);
+                addAch(c, "achieve_2_12", 1, true);
+                addAch(c, "achieve_2_13", 1, true);
+            }
+        } else {
+            JSONObject trap = ensure(inv, "trap");
+            trap.put(itemId, trap.getIntValue(itemId) + count);
+        }
         JSONArray items = a();
         JSONObject it = o();
         it.put("id", itemId);
@@ -2718,6 +3966,432 @@ final class SandboxV3Ops {
         items.add(it);
         c.extras.put("items", items);
         addAch(c, "achieve_2_10", totalCost, true);
+        // 成就完成可能达成商店解锁条件（S1 54：achieve_2_10/2_15 完成后解锁 decoration_7_1「完成10个成就」+ push）
+        unlockShopGoods(c, true);
+        // 官方 homeShopBuy 的 inventory.trap 为整份下发（仅当 trap 变化时生效；买食谱时不发 trap）
+        c.fullMap("template.SANDBOX_V3.sandbox_2.inventory.trap");
+    }
+
+    // ---------- 售货部（S3 2612171934）：shopSell / shopBuy / shopRefresh / shopBuyRecruit / homeShopSell ----------
+
+    /** 货币类型 → 货币 itemId（GOLD→sandbox_2_gold、DIMENSION_COIN→sandbox_2_dimensioncoin、BASE_GOLD→sandbox_2_basegold）。 */
+    static String coinItemId(Ctx c, String coinType) {
+        if (coinType == null || coinType.isEmpty()) {
+            coinType = "GOLD";
+        }
+        JSONObject ct = c.D.getJSONObject("shopCoinTypeData");
+        JSONObject row = ct == null ? null : ct.getJSONObject(coinType);
+        String itemId = row == null ? null : row.getString("itemId");
+        if (itemId == null) {
+            if ("DIMENSION_COIN".equals(coinType)) {
+                itemId = "sandbox_2_dimensioncoin";
+            } else if ("BASE_GOLD".equals(coinType)) {
+                itemId = "sandbox_2_basegold";
+            } else {
+                itemId = "sandbox_2_gold";
+            }
+        }
+        return itemId;
+    }
+
+    /** 商店显示栏位数：stageShopListData[stageId] 中与 shopId 匹配项的 displaySlot（缺省 10）。 */
+    static int shopDisplay(Ctx c, JSONObject cur, String shopId) {
+        String stageId = stageIdOf(c, cur == null ? null : cur.getString("nodeId"));
+        JSONObject stageShops = c.D.getJSONObject("stageShopListData");
+        if (stageShops != null && stageId != null && shopId != null) {
+            JSONArray arr = stageShops.getJSONArray(stageId);
+            if (arr != null) {
+                for (int i = 0; i < arr.size(); i++) {
+                    JSONObject s = arr.getJSONObject(i);
+                    if (s != null && shopId.equals(s.getString("shopId"))) {
+                        int d = s.getIntValue("displaySlot");
+                        if (d > 0) {
+                            JSONObject eff = cur == null ? null : cur.getJSONObject("effect");
+                            int add = eff == null ? 0 : eff.getIntValue("shopSlotAdd");
+                            return d + add;
+                        }
+                    }
+                }
+            }
+        }
+        return 10;
+    }
+
+    /**
+     * 按 shopDetailData[shopId].slotDataList 生成 slots（前 display 个槽位，顺序 = slotDataList 顺序）：
+     * 固定池 normalItemList 只有 1 项 → 确定；随机池用确定性伪随机（官方 RNG）。
+     * seedExtra 用于 shopRefresh 变化（不同刷新次数得到不同组合）。
+     */
+    static JSONArray rollShopSlots(Ctx c, JSONObject cur, String shopId, int display, String seedExtra) {
+        JSONArray slots = a();
+        if (cur == null || shopId == null) {
+            return slots;
+        }
+        JSONObject detail = c.D.getJSONObject("shopDetailData");
+        JSONObject sd = detail == null ? null : detail.getJSONObject(shopId);
+        JSONArray slotData = sd == null ? null : sd.getJSONArray("slotDataList");
+        JSONObject goodData = c.D.getJSONObject("shopGoodData");
+        JSONObject poolData = c.D.getJSONObject("shopGoodPoolData");
+        JSONObject effect = cur.getJSONObject("effect");
+        JSONObject stockAdd = effect == null ? null : effect.getJSONObject("shopStockAdd");
+        if (slotData == null) {
+            return slots;
+        }
+        String nodeId = cur.getString("nodeId");
+        String seedBase = (cur.getJSONObject("game") == null ? "0" : cur.getJSONObject("game").getString("idx"))
+                + ":" + nodeId + (seedExtra == null ? "" : seedExtra);
+        for (int i = 0; i < slotData.size() && slots.size() < display; i++) {
+            JSONObject slot = slotData.getJSONObject(i);
+            if (slot == null) {
+                continue;
+            }
+            String poolId = slot.getString("itemPoolId");
+            JSONObject pool = poolData == null ? null : poolData.getJSONObject(poolId);
+            String goodId = pickGood(pool, seedBase + ":" + slot.getIntValue("slotId"));
+            if (goodId == null && goodData != null && goodData.containsKey(poolId)) {
+                goodId = poolId;
+            }
+            if (goodId == null) {
+                continue;
+            }
+            JSONObject gd = goodData == null ? null : goodData.getJSONObject(goodId);
+            if (gd == null) {
+                continue;
+            }
+            int stock = gd.getIntValue("stock");
+            if (stockAdd != null && stockAdd.containsKey(goodId)) {
+                stock += stockAdd.getIntValue(goodId);
+            }
+            double mod = slot.getDoubleValue("priceModifier");
+            if (mod <= 0) {
+                mod = 1.0;
+            }
+            int ori = (int) Math.round(gd.getIntValue("value") * mod);
+            JSONObject s = o();
+            s.put("goodId", goodId);
+            s.put("sortId", slot.getIntValue("sortId"));
+            s.put("stock", stock);
+            s.put("oriPrice", ori);
+            s.put("nowPrice", ori);
+            slots.add(s);
+        }
+        return slots;
+    }
+
+    /**
+     * shopSell：向太阳谷售货部出售食材/材料（S3 21 步全样本）：
+     * 扣 current.bag.material（或 trap）[itemId] -= count；current.bag.coin.sandbox_2_gold += sellVal*count
+     * （shopSellData[itemId].sellVal）；extras items=[{id:"sandbox_2_gold",count:total}]；不计 achieve_3_27。
+     */
+    static void shopSell(Ctx c) {
+        JSONObject cur = c.current();
+        if (cur == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "当前没有进行中的局");
+            return;
+        }
+        String itemId = c.str("itemId", "");
+        int count = c.i("count", 1);
+        if (count <= 0) {
+            count = 1;
+        }
+        JSONObject sellData = c.D.getJSONObject("shopSellData");
+        JSONObject se = sellData == null || itemId == null ? null : sellData.getJSONObject(itemId);
+        if (se == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "该物品不可出售");
+            return;
+        }
+        JSONObject bag = ensure(cur, "bag");
+        JSONObject material = ensure(bag, "material");
+        JSONObject trap = ensure(bag, "trap");
+        // 库存桶：优先 material（S3 shell/crab/water/wheat… 均在 material），其次 trap
+        int bucket = 0;
+        if (material.getIntValue(itemId) >= count) {
+            bucket = 1;
+        } else if (trap.getIntValue(itemId) >= count) {
+            bucket = 2;
+        }
+        if (bucket == 0) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "库存不足");
+            return;
+        }
+        if (bucket == 1) {
+            material.put(itemId, material.getIntValue(itemId) - count);
+        } else {
+            trap.put(itemId, trap.getIntValue(itemId) - count);
+        }
+        int per = se.getIntValue("sellVal");
+        if (per <= 0) {
+            per = 1;
+        }
+        // band_merchant Lv3：向太阳谷售货部出售建筑材料价格 +3（S3 为 Lv1，不触发）
+        JSONObject band = c.s2().getJSONObject("band");
+        JSONObject bm = band == null ? null : band.getJSONObject("band_merchant");
+        if (bm != null && bm.getIntValue("level") >= 3 && "BUILDING".equals(bagType(c, itemId))) {
+            per += 3;
+        }
+        int total = per * count;
+        JSONObject coin = ensure(bag, "coin");
+        String coinId = coinItemId(c, se.getString("sellCoinType"));
+        coin.put(coinId, coin.getIntValue(coinId) + total);
+        JSONArray items = a();
+        JSONObject it = o();
+        it.put("id", coinId);
+        it.put("count", total);
+        items.add(it);
+        c.extras.put("items", items);
+        // 官方 shopSell：bag.material 整份下发（仅当 material 变化）+ bag.coin 整份下发
+        c.fullMap("template.SANDBOX_V3.sandbox_2.current.bag.material");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.bag.coin");
+    }
+
+    /**
+     * shopBuy：用 current.shop.slots 数组 0-based 下标购买（S3 11：index=7 → slots[7] wheat_9，stock 9→8、gold -5、
+     * wheat+1、achieve_3_27 += 花费赤金；extras items=[{id:itemId, count:good.count*count}]）。
+     */
+    static void shopBuy(Ctx c) {
+        JSONObject cur = c.current();
+        if (cur == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "当前没有进行中的局");
+            return;
+        }
+        JSONObject shop = cur.getJSONObject("shop");
+        JSONArray slots = shop == null ? null : shop.getJSONArray("slots");
+        int index = c.i("index", -1);
+        int count = c.i("count", 1);
+        if (count <= 0) {
+            count = 1;
+        }
+        if (slots == null || index < 0 || index >= slots.size()) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "商品不存在");
+            return;
+        }
+        JSONObject slot = slots.getJSONObject(index);
+        String goodId = slot == null ? null : slot.getString("goodId");
+        JSONObject goodData = c.D.getJSONObject("shopGoodData");
+        JSONObject gd = goodData == null || goodId == null ? null : goodData.getJSONObject(goodId);
+        if (gd == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "商品不存在");
+            return;
+        }
+        int stock = slot.getIntValue("stock");
+        if (stock < count) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "库存不足");
+            return;
+        }
+        int nowPrice = slot.getIntValue("nowPrice");
+        if (nowPrice <= 0) {
+            nowPrice = gd.getIntValue("value");
+        }
+        int totalCost = nowPrice * count;
+        String coinType = gd.getString("coinType");
+        if (coinType == null) {
+            coinType = "GOLD";
+        }
+        String coinId = coinItemId(c, coinType);
+        JSONObject bag = ensure(cur, "bag");
+        JSONObject coin = ensure(bag, "coin");
+        int bal = coin.getIntValue(coinId);
+        if (bal < totalCost) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "货币不足");
+            return;
+        }
+        coin.put(coinId, bal - totalCost);
+        slot.put("stock", stock - count);
+        String itemId = gd.getString("itemId");
+        int perGain = gd.getIntValue("count");
+        if (perGain <= 0) {
+            perGain = 1;
+        }
+        int gain = perGain * count;
+        bagAdd(c, bag, itemId, gain);
+        JSONArray items = a();
+        JSONObject it = o();
+        it.put("id", itemId);
+        it.put("count", gain);
+        items.add(it);
+        c.extras.put("items", items);
+        // achieve_3_27「在太阳谷售货部累计消耗1000粗制赤金」：仅赤金消费计入（维度币购买不计）
+        if ("GOLD".equals(coinType) && totalCost > 0) {
+            addAch(c, "achieve_3_27", totalCost, true);
+        }
+        c.fullMap("template.SANDBOX_V3.sandbox_2.current.bag.material");
+    }
+
+    /**
+     * shopRefresh（S3 13）：扣 current.shop.refreshPrice 赤金 → refreshPrice 翻倍（上限 maxRefreshPrice）→ 重掷 slots
+     * （按 shopDetailData/shopGoodPoolData；RNG 近似）→ recruit 重置 {show:false, price:0}；achieve_3_27 += 花费赤金；
+     * 整份 shop 下发。
+     */
+    static void shopRefresh(Ctx c) {
+        JSONObject cur = c.current();
+        if (cur == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "当前没有进行中的局");
+            return;
+        }
+        JSONObject shop = cur.getJSONObject("shop");
+        String shopId = shop == null ? null : shop.getString("shopId");
+        if (shop == null || shopId == null || shopId.isEmpty()) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "商店未开启");
+            return;
+        }
+        int price = shop.getIntValue("refreshPrice");
+        if (price <= 0) {
+            price = 20;
+        }
+        JSONObject gc = c.D.getJSONObject("gameConst");
+        String coinType = gc == null ? "GOLD" : gc.getString("refreshCoinType");
+        String coinId = coinItemId(c, coinType == null ? "GOLD" : coinType);
+        JSONObject bag = ensure(cur, "bag");
+        JSONObject coin = ensure(bag, "coin");
+        int bal = coin.getIntValue(coinId);
+        if (bal < price) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "货币不足");
+            return;
+        }
+        coin.put(coinId, bal - price);
+        int maxP = gc == null ? 10000 : gc.getIntValue("maxRefreshPrice");
+        if (maxP <= 0) {
+            maxP = 10000;
+        }
+        int np = price * 2;
+        if (np > maxP) {
+            np = maxP;
+        }
+        shop.put("refreshPrice", np);
+        JSONObject meta = meta(c, true);
+        int rc = meta.getIntValue("shopRefreshCount") + 1;
+        meta.put("shopRefreshCount", rc);
+        int display = shopDisplay(c, cur, shopId);
+        shop.put("slots", rollShopSlots(c, cur, shopId, display, ":r" + rc));
+        JSONObject recruit = o();
+        recruit.put("show", false);
+        recruit.put("price", 0);
+        shop.put("recruit", recruit);
+        if ("GOLD".equals(coinType == null ? "GOLD" : coinType) && price > 0) {
+            addAch(c, "achieve_3_27", price, true);
+        }
+        c.fullMap("template.SANDBOX_V3.sandbox_2.current.shop");
+    }
+
+    /**
+     * shopBuyRecruit（S3 51）：扣 shop.recruit.price 赤金 → recruit.price *= recruitPriceMultiply（200→400）→
+     * troop.canRecruit += recruitBuyTime（3→4，不超过 maxRecruit）；achieve_3_27 += 花费赤金；bag.coin 整份下发。
+     */
+    static void shopBuyRecruit(Ctx c) {
+        JSONObject cur = c.current();
+        if (cur == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "当前没有进行中的局");
+            return;
+        }
+        JSONObject shop = cur.getJSONObject("shop");
+        JSONObject recruit = shop == null ? null : shop.getJSONObject("recruit");
+        if (shop == null || recruit == null || !recruit.getBooleanValue("show")) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "招募位未开放");
+            return;
+        }
+        JSONObject gc = c.D.getJSONObject("gameConst");
+        int price = recruit.getIntValue("price");
+        if (price <= 0) {
+            price = gc == null ? 200 : gc.getIntValue("recruitStartPrice");
+        }
+        String coinType = gc == null ? "GOLD" : gc.getString("recruitCoinType");
+        if (coinType == null) {
+            coinType = "GOLD";
+        }
+        String coinId = coinItemId(c, coinType);
+        JSONObject bag = ensure(cur, "bag");
+        JSONObject coin = ensure(bag, "coin");
+        int bal = coin.getIntValue(coinId);
+        if (bal < price) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "货币不足");
+            return;
+        }
+        coin.put(coinId, bal - price);
+        double mul = gc == null ? 2.0 : gc.getDoubleValue("recruitPriceMultiply");
+        if (mul <= 0) {
+            mul = 2.0;
+        }
+        recruit.put("price", (int) Math.round(price * mul));
+        int buyTime = gc == null ? 1 : gc.getIntValue("recruitBuyTime");
+        if (buyTime <= 0) {
+            buyTime = 1;
+        }
+        JSONObject troop = ensure(cur, "troop");
+        int can = troop.getIntValue("canRecruit") + buyTime;
+        int maxRec = troop.getIntValue("maxRecruit");
+        if (maxRec > 0 && can > maxRec) {
+            can = maxRec;
+        }
+        troop.put("canRecruit", can);
+        if ("GOLD".equals(coinType) && price > 0) {
+            addAch(c, "achieve_3_27", price, true);
+        }
+        // 官方 shopBuyRecruit 的 bag.coin 为整份下发（含未变的 dimensioncoin；S3 51）
+        c.fullMap("template.SANDBOX_V3.sandbox_2.current.bag.coin");
+    }
+
+    /**
+     * homeShopSell（S3 3）：向基地售货部出售建筑：inventory.trap[itemId] -= count；
+     * inventory.coin.sandbox_2_basegold += baseShopSellData[itemId].sellVal*count；
+     * extras items=[{id:"sandbox_2_basegold",count:total}]；inventory.trap 整份下发。
+     */
+    static void homeShopSell(Ctx c) {
+        JSONObject s2 = c.s2();
+        String itemId = c.str("itemId", "");
+        int count = c.i("count", 1);
+        if (count <= 0) {
+            count = 1;
+        }
+        JSONObject sellData = c.D.getJSONObject("baseShopSellData");
+        JSONObject se = sellData == null || itemId == null ? null : sellData.getJSONObject(itemId);
+        if (se == null) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "该物品不可出售");
+            return;
+        }
+        JSONObject inv = ensurePath(s2, "inventory");
+        JSONObject trap = ensure(inv, "trap");
+        if (trap.getIntValue(itemId) < count) {
+            c.extras.put("result", 1);
+            c.extras.put("msg", "库存不足");
+            return;
+        }
+        trap.put(itemId, trap.getIntValue(itemId) - count);
+        int per = se.getIntValue("sellVal");
+        if (per <= 0) {
+            per = 1;
+        }
+        // band_merchant Lv3：出售建筑材料价格 +3
+        JSONObject band = s2.getJSONObject("band");
+        JSONObject bm = band == null ? null : band.getJSONObject("band_merchant");
+        if (bm != null && bm.getIntValue("level") >= 3) {
+            per += 3;
+        }
+        int total = per * count;
+        JSONObject coin = ensure(inv, "coin");
+        String coinId = coinItemId(c, se.getString("sellCoinType"));
+        coin.put(coinId, coin.getIntValue(coinId) + total);
+        JSONArray items = a();
+        JSONObject it = o();
+        it.put("id", coinId);
+        it.put("count", total);
+        items.add(it);
+        c.extras.put("items", items);
+        c.fullMap("template.SANDBOX_V3.sandbox_2.inventory.trap");
     }
 
     // ---------- homeUpgrade ----------
@@ -2785,28 +4459,69 @@ final class SandboxV3Ops {
                 }
             }
         }
-        // 基地等级派生：score/cond/成就/basenpc/商店解锁
-        recomputeBaseDerived(c, true, false);
-        // 基地等级 → mainline1_4a 完成推送；升到 4 级同时出现 mainline1_avg（第一幕收尾对话）
+        // 基地等级派生：score/cond/成就/basenpc/商店解锁（pushGoods=true, pushAch=true：
+        // S1 29 官方 push = GoodUnlock×2 → Achievement achieve_2_7 → medalFinish medal_03）
+        recomputeBaseDerived(c, true, true);
+        // 基地等级 → 主线“升级基地至N级”类任务（mainline1_4a / mainline2_5 / mainline3_5 / mainline4_5）：
+        // 进度随基地等级更新；首次完成时追加同线下一任务（如 mainline2_5 → mainline2_avg，S1 157→159）并推送
+        // QuestFinish + Track3（官方 157：goods → QuestFinish mainline2_5 → Track3）。
         JSONObject quest = ensure(s2, "quest");
         JSONArray pending = quest.getJSONArray("pending");
-        JSONObject q4a = findQuest(pending, "mainline1_4a");
-        boolean completed4a = false;
-        if (q4a != null && q4a.getIntValue("state") == 1) {
-            // 本次升级刚好达到 4 级
-            if (base.getIntValue("level") == 4) {
-                completed4a = true;
+        JSONObject questData = c.D.getJSONObject("questData");
+        List<String> lvlQuestDone = new ArrayList<>();
+        if (questData != null && pending != null) {
+            int lvNow = base.getIntValue("level");
+            for (int qi = 0; qi < pending.size(); qi++) {
+                JSONObject q = pending.getJSONObject(qi);
+                if (q == null) {
+                    continue;
+                }
+                String qid = q.getString("id");
+                JSONObject qd = questData.getJSONObject(qid);
+                if (qd == null) {
+                    continue;
+                }
+                String line = qd.getString("questLine");
+                String desc = String.valueOf(qd.getString("questTargetDesc"));
+                if (line == null || !line.startsWith("mainline") || !desc.contains("升级基地至")) {
+                    continue;
+                }
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("升级基地至(\\d+)级").matcher(desc);
+                if (!m.find()) {
+                    continue;
+                }
+                int tgt = asInt(m.group(1), 1);
+                int prog = Math.min(lvNow, tgt);
+                boolean wasDone = q.getIntValue("state") == 1;
+                q.put("progress", singleProgress(prog, tgt));
+                if (prog >= tgt) {
+                    q.put("state", 1);
+                    if (!wasDone) {
+                        lvlQuestDone.add(qid);
+                    }
+                    int sort = qd.getIntValue("sortId");
+                    for (String nq : questData.keySet()) {
+                        JSONObject nqd = questData.getJSONObject(nq);
+                        if (nqd != null && line.equals(nqd.getString("questLine")) && nqd.getIntValue("sortId") == sort + 1
+                                && findQuest(pending, nq) == null) {
+                            appendQuest(pending, nq, 0, 0, 1);
+                            break;
+                        }
+                    }
+                }
             }
         }
-        if (base.getIntValue("level") == 4) {
+        // 旧会话：升到 4 级时 mainline1_4a 完成并出现 mainline1_avg
+        boolean completed4a = lvlQuestDone.contains("mainline1_4a");
+        if (base.getIntValue("level") == 4 && findQuest(pending, "mainline1_avg") == null && findQuest(pending, "mainline1_4a") != null) {
             appendQuest(pending, "mainline1_avg", 0, 0, 1);
         }
         JSONObject summary = ensurePath(c.state, "summary", "SANDBOX_V3", "sandbox_2");
         summary.put("baseLv", base.getIntValue("level"));
         // 奖章 03（base.level / 5）由 MedalHelper 评估并进 modified（官方 homeUpgrade 下发 03）
         c.extras.put("items", items);
-        if (completed4a) {
-            c.pushQuestFinish("mainline1_4a");
+        for (String qid : lvlQuestDone) {
+            c.pushQuestFinish(qid);
             c.pushTrack(3, null);
         }
     }
@@ -2863,8 +4578,64 @@ final class SandboxV3Ops {
                         left = 0;
                     }
                     trapInv.put(itemId, left);
-                } else if (type == 2 || type == 3) {
-                    // 拆除/移动：UNKNOWN（抓包未出现）；保守忽略
+                } else if (type == 2) {
+                    // 建筑升级（2026-12-17 抓包 + verify2：S1 55）
+                    // pdline_1→pdline_2（[6,5]）、pdline_9→pdline_10（[5,6]）：同位替换 + 扣 basegold
+                    // （baseTrapUpgradeData[itemId].upgradeItemId / costCoinList：320 + 130 = 450）
+                    String itemId = op.getString("itemId");
+                    if (itemId == null || pos == null || pos.size() < 2) {
+                        continue;
+                    }
+                    JSONObject upgData = c.D.getJSONObject("baseTrapUpgradeData");
+                    JSONObject up = upgData == null ? null : upgData.getJSONObject(itemId);
+                    String newId = up == null ? null : up.getString("upgradeItemId");
+                    if (newId == null) {
+                        continue;
+                    }
+                    JSONArray curList = building.getJSONArray(itemId);
+                    int rx = pos.getIntValue(0);
+                    int ry = pos.getIntValue(1);
+                    JSONObject oldPlace = null;
+                    if (curList != null) {
+                        for (int k = curList.size() - 1; k >= 0; k--) {
+                            JSONObject pl = curList.getJSONObject(k);
+                            JSONArray p = pl == null ? null : pl.getJSONArray("pos");
+                            if (p != null && p.size() >= 2 && p.getIntValue(0) == rx && p.getIntValue(1) == ry) {
+                                oldPlace = pl;
+                                curList.remove(k);
+                                break;
+                            }
+                        }
+                    }
+                    if (curList != null && curList.isEmpty()) {
+                        // 建筑列表清空 → 删除 key（官方 deleted 树下发；S1 55 pdline_1 清空后删除）
+                        building.remove(itemId);
+                    }
+                    if (oldPlace == null) {
+                        continue;
+                    }
+                    JSONArray nl = building.getJSONArray(newId);
+                    if (nl == null) {
+                        nl = a();
+                        building.put(newId, nl);
+                    }
+                    JSONObject np = o();
+                    np.put("pos", pair(rx, ry));
+                    np.put("dir", oldPlace.getIntValue("dir"));
+                    nl.add(np);
+                    JSONArray costs = up.getJSONArray("costCoinList");
+                    if (costs != null) {
+                        JSONObject invCoin = ensurePath(s2, "inventory", "coin");
+                        for (int ci = 0; ci < costs.size(); ci++) {
+                            JSONObject cc = costs.getJSONObject(ci);
+                            if (cc != null && "BASE_GOLD".equals(cc.getString("coinType"))) {
+                                int v = invCoin.getIntValue("sandbox_2_basegold") - cc.getIntValue("coinCount");
+                                invCoin.put("sandbox_2_basegold", Math.max(0, v));
+                            }
+                        }
+                    }
+                } else if (type == 3) {
+                    // 拆除/移动：抓包未出现，保守忽略
                 }
             }
         }
@@ -2889,11 +4660,41 @@ final class SandboxV3Ops {
         }
         if (prod.getBooleanValue("unlock")) {
             JSONObject rate = ensure(prod, "rate");
-            if (c9 >= 4) {
-                rate.put("sandbox_2_basegold", 106);
-            } else if (rate.getIntValue("sandbox_2_basegold") <= 0) {
-                rate.put("sandbox_2_basegold", 101);
+            // 能源产线 rate（官方公式 UNKNOWN；按抓包标定：p39→143；pdline_2/10 升级后→141；4×pdline_9→106；否则 101）
+            int n39 = countBuildings(base, "sandbox_2_building_base_pdline_39");
+            int n2 = countBuildings(base, "sandbox_2_building_base_pdline_2");
+            int n10 = countBuildings(base, "sandbox_2_building_base_pdline_10");
+            int rateVal;
+            if (n39 > 0) {
+                rateVal = 143;
+            } else if (n2 > 0 || n10 > 0) {
+                rateVal = 141;
+            } else if (c9 >= 4) {
+                rateVal = 106;
+            } else {
+                rateVal = 101;
             }
+            int oldRate = rate.getIntValue("sandbox_2_basegold");
+            if (oldRate != rateVal) {
+                // 记录 rate 变更历史（供 productionHarvest 分段积分；meta 不出站）
+                JSONObject mt = meta(c, true);
+                JSONArray hist = mt.getJSONArray("prodRate");
+                if (hist == null) {
+                    hist = a();
+                    mt.put("prodRate", hist);
+                }
+                if (hist.isEmpty()) {
+                    JSONObject h0 = o();
+                    h0.put("ts", 0L);
+                    h0.put("rate", oldRate);
+                    hist.add(h0);
+                }
+                JSONObject h1 = o();
+                h1.put("ts", now());
+                h1.put("rate", rateVal);
+                hist.add(h1);
+            }
+            rate.put("sandbox_2_basegold", rateVal);
         }
         prod.put("refreshTs", now());
 
@@ -2931,6 +4732,8 @@ final class SandboxV3Ops {
                     }
                 } else if ("npc_main1_6".equals(npcId)) {
                     chapterFinish(c);
+                } else if ("npc_main2_7".equals(npcId)) {
+                    chapterFinish2(c);
                 }
             }
         }
@@ -3018,6 +4821,93 @@ final class SandboxV3Ops {
         c.pushQuestLine("sandboxV3QuestLineStart", "mainline2");
     }
 
+    /**
+     * 第二幕完成（homeSave 触发 npcOutput npc_main2_7 对话；S1 159 抓包）：
+     * 解锁待采矿区 z_2_3 + node_11（含 npc_main3_1）+ 主线3 mainline3_1；
+     * 成就 3_3/1_2 完成、collect story_2/music_8、难度 difficulty_3/4 解锁；
+     * push 顺序：ZoneUnlock → Ach3_3 → Track2 music_8 → QuestLineFinish mainline2 → Track1 story_2 → Ach1_2 → Track3 → QuestLineStart mainline3。
+     */
+    static void chapterFinish2(Ctx c) {
+        JSONObject s2 = c.s2();
+        // 已结束主线2 / 已解锁则只做 NPC 清理
+        JSONObject quest = ensure(s2, "quest");
+        JSONArray complete = ensureArr(quest, "complete");
+        if (complete.contains("mainline2")) {
+            JSONObject npcNormal = ensurePath(s2, "npc", "normal");
+            npcNormal.remove("sandbox_2_node_home");
+            return;
+        }
+        JSONObject map = ensure(s2, "map");
+        JSONObject zones = ensure(map, "zone");
+        if (!zones.containsKey("z_2_3")) {
+            JSONObject z = o();
+            JSONObject def = o();
+            def.put("main", -1);
+            def.put("sub", a());
+            z.put("defend", def);
+            zones.put("z_2_3", z);
+            c.pushZone("z_2_3");
+        }
+        JSONObject mapNode = ensure(map, "node");
+        if (!mapNode.containsKey("sandbox_2_node_11")) {
+            JSONObject n = o();
+            n.put("state", 0);
+            mapNode.put("sandbox_2_node_11", n);
+        }
+        JSONObject npcNormal = ensurePath(s2, "npc", "normal");
+        // 预留 instId 14（对应 out-of-band finishStory 的 npc_main2_7 实例；S1 159 后 node_11 npc 官方为 15）
+        // npc_main3_1 官方 instId=15（14 被 out-of-band finishStory 的 npc_main2_7 占用）
+        int inst = allocNpcInstId(c, npcNormal, "npc_main3_1");
+        if (!npcNormal.containsKey("sandbox_2_node_11")) {
+            npcNormal.put("sandbox_2_node_11", npcArray("npc_main3_1", inst, "mainline3_1", singleList(1)));
+        }
+        if (!complete.contains("mainline2")) {
+            complete.add("mainline2");
+        }
+        JSONArray pending = ensureArr(quest, "pending");
+        for (int i = pending.size() - 1; i >= 0; i--) {
+            JSONObject q = pending.getJSONObject(i);
+            String id = q == null ? "" : q.getString("id");
+            if (id != null && id.startsWith("mainline2_")) {
+                pending.remove(i);
+            }
+        }
+        if (findQuest(pending, "mainline3_1") == null) {
+            appendQuest(pending, "mainline3_1", 0, 0, 1);
+        }
+        JSONObject collect = ensure(s2, "collect");
+        JSONObject completeC = ensure(collect, "complete");
+        JSONArray cq = ensureArr(completeC, "quest");
+        if (!cq.contains("story_2")) {
+            cq.add("story_2");
+        }
+        addMusic(c, "music_sandbox_v3_8");
+        JSONObject dungeon = ensure(s2, "dungeon");
+        JSONObject diff = ensure(dungeon, "difficulty");
+        for (String id : new String[]{"difficulty_3", "difficulty_4"}) {
+            JSONObject dn = diff.getJSONObject(id);
+            if (dn != null) {
+                JSONArray cond = ensureArr(dn, "cond");
+                if (cond.size() >= 2) {
+                    cond.set(1, Boolean.TRUE);
+                } else {
+                    cond.add(Boolean.TRUE);
+                }
+            }
+        }
+        // 成就（按官方推送顺序手工控制；完成后刷新 2_15/2_16/2_17 计数）
+        forceAch(c, "achieve_3_3", false);
+        forceAch(c, "achieve_1_2", false);
+        // 官方 deleted：pending 中移除的 achieve_3_3/achieve_1_2（由 forceAch 删除 pending 条目）
+        c.pushAch("achieve_3_3");
+        c.pushTrack(2, list("music_sandbox_v3_8"));
+        c.pushQuestLine("sandboxV3QuestLineFinish", "mainline2");
+        c.pushTrack(1, list("story_2"));
+        c.pushAch("achieve_1_2");
+        c.pushTrack(3, null);
+        c.pushQuestLine("sandboxV3QuestLineStart", "mainline3");
+    }
+
     // ---------- productionRefresh / productionHarvest ----------
 
     static void productionRefresh(Ctx c) {
@@ -3025,6 +4915,8 @@ final class SandboxV3Ops {
         JSONObject base = ensure(s2, "base");
         JSONObject prod = ensure(base, "production");
         prod.put("refreshTs", now());
+        // 官方 productionRefresh 整份下发 base.production（harvestTs/rate/unlock 等未变字段也发）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.base.production");
     }
 
     static void productionHarvest(Ctx c) {
@@ -3037,17 +4929,59 @@ final class SandboxV3Ops {
             return;
         }
         long ts = now();
-        long harvestTs = prod.getLongValue("harvestTs");
+        long prevH = prod.getLongValue("harvestTs");
+        long newH = (ts / 1200L) * 1200L; // 官方 harvestTs = floor(ts/1200)*1200（20 分钟边界；5/5 命中）
         JSONObject rate = ensure(prod, "rate");
-        int r = rate.getIntValue("sandbox_2_basegold");
-        long elapsed = Math.max(0, ts - harvestTs);
-        int amount = (int) (elapsed * r / 3600L);
-        // 至少 1？官方按累计时间计算；这里保留 0 的情况
+        int rNow = rate.getIntValue("sandbox_2_basegold");
+        // 产量公式（S1 25/45/105/163 + S2 37 拟合，UNKNOWN，近似）：
+        //   yield = round(∫rate dt / 3600) + collectionBaseGoldCount(10) * floor((newH - prevH)/1200)
+        // 其中 ∫rate dt 按 meta 记录的 rate 变更历史分段积分（rate 变更发生在 homeSave 时）。
+        double integral = 0.0;
+        if (newH > prevH) {
+            JSONArray hist = null;
+            JSONObject mt = meta(c, false);
+            if (mt != null) {
+                hist = mt.getJSONArray("prodRate");
+            }
+            long segStart = prevH;
+            int rateNow = rNow;
+            if (hist != null && hist.size() > 0) {
+                // 分段：按 (ts, rate) 排序的历史；窗口起点前的最近一条决定起始 rate
+                for (int i = 0; i < hist.size(); i++) {
+                    JSONObject h = hist.getJSONObject(i);
+                    long ht = h == null ? 0 : h.getLongValue("ts");
+                    int hr = h == null ? 0 : h.getIntValue("rate");
+                    if (ht <= prevH) {
+                        rateNow = hr;
+                    }
+                }
+                long cur = prevH;
+                int curRate = rateNow;
+                for (int i = 0; i < hist.size(); i++) {
+                    JSONObject h = hist.getJSONObject(i);
+                    long ht = h == null ? 0 : h.getLongValue("ts");
+                    int hr = h == null ? 0 : h.getIntValue("rate");
+                    if (ht <= cur || ht >= newH) {
+                        continue;
+                    }
+                    integral += (double) curRate * (ht - cur) / 3600.0;
+                    cur = ht;
+                    curRate = hr;
+                }
+                integral += (double) curRate * (newH - cur) / 3600.0;
+            } else {
+                integral = (double) rNow * (newH - prevH) / 3600.0;
+            }
+        }
+        int bonus = 10 * (int) ((newH - prevH) / 1200L);
+        int amount = (int) Math.round(integral) + bonus;
+        if (amount < 0) {
+            amount = 0;
+        }
         JSONObject inv = ensurePath(s2, "inventory");
         JSONObject coin = ensure(inv, "coin");
         coin.put("sandbox_2_basegold", coin.getIntValue("sandbox_2_basegold") + amount);
-        // 实测 harvestTs = floor(now/600)*600（10 分钟边界；4/4）
-        prod.put("harvestTs", (ts / 600L) * 600L);
+        prod.put("harvestTs", newH);
         prod.put("refreshTs", ts);
         JSONArray items = a();
         JSONObject it = o();
@@ -3060,10 +4994,21 @@ final class SandboxV3Ops {
         addAch(c, "achieve_2_8", 1, true);
         addAch(c, "achieve_2_9", amount, true);
         // 奖章 07/08 由 MedalHelper 评估：本步 2_3 与 debris 均未变 → 无 medal delta（与官方一致）
+        // 官方 productionHarvest 整份下发 base.production（rate/unlock 等未变字段也发；S3 28）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.base.production");
     }
 
     // ---------- changeDefend ----------
 
+    /**
+     * changeDefend（S1 164–186 共 17 次抓包拟合）：
+     * <ul>
+     *   <li>先把本次 chars 里的干员从<b>所有</b>区域的防守位解除（其它区域 sub 移除；若是其它区域 main → 置 -1）；</li>
+     *   <li>operate==0：设置本区 main = chars[0]（chars 为空 → -1）；</li>
+     *   <li>operate==1：本区 sub 整体替换为 chars（顺序保留；char 若原为本区 main 则 main=-1）；</li>
+     *   <li>成就 2_11 = 所有区域 sub 干员防守评分之和（defendScoreData）；sub 有变化才更新。</li>
+     * </ul>
+     */
     static void changeDefend(Ctx c) {
         JSONObject s2 = c.s2();
         String zoneId = c.str("zoneId", "");
@@ -3075,30 +5020,66 @@ final class SandboxV3Ops {
             c.extras.put("msg", "区域不存在");
             return;
         }
-        JSONObject def = ensure(zone, "defend");
-        int added = 0;
-        if (operate == 0) {
-            int main = -1;
-            if (chars != null && !chars.isEmpty()) {
-                main = chars.getIntValue(0);
+        java.util.List<Integer> ids = new ArrayList<>();
+        if (chars != null) {
+            for (int i = 0; i < chars.size(); i++) {
+                ids.add(chars.getIntValue(i));
             }
-            def.put("main", main);
-        } else {
-            JSONArray sub = ensureArr(def, "sub");
-            if (chars != null) {
-                for (int i = 0; i < chars.size(); i++) {
-                    int instId = chars.getIntValue(i);
-                    if (!sub.contains(instId)) {
-                        sub.add(instId);
-                        added++;
+        }
+        JSONObject zones = ensurePath(s2, "map", "zone");
+        // 1) 解除：本次出现的干员从所有区域的 main/sub 移除
+        boolean subChanged = false;
+        for (String zid : zones.keySet()) {
+            JSONObject z = zones.getJSONObject(zid);
+            JSONObject zd = z == null ? null : z.getJSONObject("defend");
+            if (zd == null) {
+                continue;
+            }
+            int m = zd.getIntValue("main");
+            if (ids.contains(m)) {
+                zd.put("main", -1);
+            }
+            JSONArray sub = zd.getJSONArray("sub");
+            if (sub != null && !sub.isEmpty()) {
+                JSONArray keep = a();
+                for (int i = 0; i < sub.size(); i++) {
+                    int id = sub.getIntValue(i);
+                    if (!ids.contains(id)) {
+                        keep.add(id);
+                    }
+                }
+                if (keep.size() != sub.size()) {
+                    zd.put("sub", keep);
+                    if (zid.equals(zoneId)) {
+                        subChanged = true;
+                    }
+                    // 其它区域 sub 被清理也影响 2_11 总分
+                    if (!zid.equals(zoneId)) {
+                        subChanged = true;
                     }
                 }
             }
         }
-        // 成就 2_11 = 各区域 sub 干员防守评分之和（grade 查 defendScoreData）
-        if (added > 0) {
+        JSONObject def = ensure(zone, "defend");
+        if (operate == 0) {
+            int main = ids.isEmpty() ? -1 : ids.get(0);
+            if (def.getIntValue("main") != main) {
+                def.put("main", main);
+            }
+        } else {
+            JSONArray oldSub = def.getJSONArray("sub");
+            JSONArray newSub = a();
+            for (Integer id : ids) {
+                newSub.add(id);
+            }
+            if (oldSub == null || !jsonEquals(oldSub, newSub)) {
+                subChanged = true;
+            }
+            def.put("sub", newSub);
+        }
+        // 2) 成就 2_11 = 各区域 sub 干员防守评分之和
+        if (subChanged) {
             int total = 0;
-            JSONObject zones = s2.getJSONObject("map").getJSONObject("zone");
             for (String zid : zones.keySet()) {
                 JSONObject z = zones.getJSONObject(zid);
                 JSONObject zd = z == null ? null : z.getJSONObject("defend");
@@ -3251,7 +5232,12 @@ final class SandboxV3Ops {
         game.put("day", game.getIntValue("day") + 1);
         cur.put("state", 4);
         cur.put("dailyReport", null);
+        // 新的一天：商店清空（官方 nextDay：shopId=""、slots=[]、recruit show=false、canRecruit=0）
+        cur.put("shop", emptyShop());
+        ensure(cur, "troop").put("canRecruit", 0);
         cur.put("event", buildEvent(c));
+        // 官方 nextDay 的 current.game 固定带 {day, weather}（weather 未变也发）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.game.weather");
     }
 
     static void eventChoice(Ctx c) {
@@ -3266,28 +5252,36 @@ final class SandboxV3Ops {
         JSONObject event = cur.getJSONObject("event");
         JSONArray rewardItems = a();
         boolean expedition = false;
+        JSONArray rw = null;
         if (event != null) {
             JSONObject cr = event.getJSONObject("choiceReward");
             if (cr != null && choiceId != null) {
-                JSONArray rw = cr.getJSONArray(choiceId);
-                if (rw != null) {
-                    JSONObject bag = ensure(cur, "bag");
-                    for (int i = 0; i < rw.size(); i++) {
-                        JSONObject r = rw.getJSONObject(i);
-                        if (r == null) {
-                            continue;
-                        }
-                        String id = r.getString("id");
-                        int cnt = r.getIntValue("count");
-                        bagAdd(c, bag, id, cnt);
-                        JSONObject o = o();
-                        o.put("id", id);
-                        o.put("count", cnt);
-                        rewardItems.add(o);
-                    }
-                    expedition = true;
-                }
+                rw = cr.getJSONArray(choiceId);
             }
+        }
+        if (rw == null && choiceId != null) {
+            // 已知事件选择奖励兜底表（nextDay 事件为 RNG 近似，客户端可能选到当前 state.event 未列出的 choiceId；
+            // 官方 S1 112：choice_tree_insect_boss_2 → poultry×12 + relic_12×1，且 3_29 派遣 +1、3_11 遗物 +1）
+            if ("choice_tree_insect_boss_2".equals(choiceId)) {
+                rw = rewardList("sandbox_2_poultry", 12, "sandbox_2_relic_12", 1);
+            }
+        }
+        if (rw != null) {
+            JSONObject bag = ensure(cur, "bag");
+            for (int i = 0; i < rw.size(); i++) {
+                JSONObject r = rw.getJSONObject(i);
+                if (r == null) {
+                    continue;
+                }
+                String id = r.getString("id");
+                int cnt = r.getIntValue("count");
+                bagAdd(c, bag, id, cnt);
+                JSONObject o = o();
+                o.put("id", id);
+                o.put("count", cnt);
+                rewardItems.add(o);
+            }
+            expedition = true;
         }
         cur.put("event", null);
         // 休整期商店 + 招募（关卡有 REST 配置 → 休整店；否则空店但仍开放招募）
@@ -3334,6 +5328,9 @@ final class SandboxV3Ops {
         }
         c.extras.put("items", rewardItems);
         c.extras.put("finish", true);
+        // 官方 eventChoice 整份下发 troop 与 shop（S3 17/42/48、S1 15/36/62…）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.shop");
     }
 
     // ---------- getDailyRecruitList / dailyRecruit ----------
@@ -3341,7 +5338,70 @@ final class SandboxV3Ops {
     static final String[] ROOKIE_IDS = {"char_504_rguard", "char_505_rcast", "char_506_rmedic", "char_507_rsnipe"};
     static final String[] SUB_PROFESSIONS = {"tactician", "chain", "closerange", "phalanx", "ritualist", "ringhealer", "stalker", "fastshot"};
 
+    /**
+     * 每日招募 temporaryCharList 模板（charType=2）。抓包只观测到 chen2（S1 65/66）：
+     * 官方 getDailyRecruitList 的 tempCharList 为随机池，客户端只回传 charId；此处内嵌已观测模板，
+     * 未观测到的临时干员回退为 rookie 模板（charType=3）——已知近似。
+     */
+    static final String TEMP_CHAR_JSON = "{\"instId\":-1,\"charId\":\"char_1013_chen2\",\"favorPoint\":200,\"potentialRank\":5,"
+            + "\"mainSkillLvl\":7,\"skin\":\"char_1013_chen2#2\",\"level\":90,\"exp\":0,\"evolvePhase\":2,\"defaultSkillIndex\":0,"
+            + "\"gainTime\":-1,\"skills\":[{\"skillId\":\"skchr_chen2_1\",\"unlock\":1,\"state\":0,\"specializeLevel\":3,\"completeUpgradeTime\":-1},"
+            + "{\"skillId\":\"skchr_chen2_2\",\"unlock\":1,\"state\":0,\"specializeLevel\":3,\"completeUpgradeTime\":-1},"
+            + "{\"skillId\":\"skchr_chen2_3\",\"unlock\":1,\"state\":0,\"specializeLevel\":3,\"completeUpgradeTime\":-1}],"
+            + "\"currentEquip\":\"uniequip_002_chen2\",\"equip\":{\"uniequip_001_chen2\":{\"hide\":0,\"locked\":0,\"level\":1},"
+            + "\"uniequip_002_chen2\":{\"hide\":0,\"locked\":0,\"level\":3},\"uniequip_003_chen2\":{\"hide\":0,\"locked\":0,\"level\":3}},"
+            + "\"master\":{},\"voiceLan\":\"CN_MANDARIN\",\"charType\":2}";
+
+    /**
+     * S3 55 观测到的第二个临时干员模板：char_4119_wanqin（level 80/E2/skin#2/uniequip_001+002/skills/skcom_assist_cost[3]，
+     * charType=2）。官方 tempCharList（RNG）会下发完整模板，客户端回传 thirdChar.charId 后按模板入 troop.chars。
+     */
+    static final String TEMP_CHAR_WANQIN_JSON = "{\"instId\":-1,\"charId\":\"char_4119_wanqin\",\"favorPoint\":200,\"potentialRank\":5,"
+            + "\"mainSkillLvl\":7,\"skin\":\"char_4119_wanqin#2\",\"level\":80,\"exp\":0,\"evolvePhase\":2,\"defaultSkillIndex\":0,"
+            + "\"gainTime\":-1,\"skills\":[{\"skillId\":\"skcom_assist_cost[3]\",\"unlock\":1,\"state\":0,\"specializeLevel\":3,\"completeUpgradeTime\":-1},"
+            + "{\"skillId\":\"skchr_wanqin_2\",\"unlock\":1,\"state\":0,\"specializeLevel\":3,\"completeUpgradeTime\":-1}],"
+            + "\"currentEquip\":\"uniequip_002_wanqin\",\"equip\":{\"uniequip_001_wanqin\":{\"hide\":0,\"locked\":0,\"level\":1},"
+            + "\"uniequip_002_wanqin\":{\"hide\":0,\"locked\":0,\"level\":3}},"
+            + "\"master\":{},\"voiceLan\":\"CN_MANDARIN\",\"charType\":2}";
+
+    /** 已观测临时干员（charType=2）模板：charId → JSON 字符串（chen2 / wanqin）；未观测到 → null（回退 rookie）。 */
+    static String tempCharJson(String charId) {
+        if ("char_1013_chen2".equals(charId)) {
+            return TEMP_CHAR_JSON;
+        }
+        if ("char_4119_wanqin".equals(charId)) {
+            return TEMP_CHAR_WANQIN_JSON;
+        }
+        return null;
+    }
+
     static void getDailyRecruitList(Ctx c) {
+        // 每日招募刷新价（S1 63/65/72 + S3 52/54/56 拟合）：
+        //   refresh=1：先扣当前 troop.refreshPrice 的 bag.coin.sandbox_2_gold（旧值 0 则不扣），然后 refreshPrice+=10；
+        //   refresh=0：refreshPrice=0（不扣）。
+        // 官方 dayPassRecruitRefreshCount=[0,10,20,30]：S3 54 旧 0 → 10（gold 不扣）；56 旧 10 → 扣 10（18→8）、变 20。
+        JSONObject cur0 = c.current();
+        JSONObject curTroop = cur0 == null ? null : cur0.getJSONObject("troop");
+        if (curTroop != null) {
+            int oldPrice = curTroop.getIntValue("refreshPrice");
+            if (c.i("refresh", 0) == 1) {
+                if (oldPrice > 0) {
+                    JSONObject bag0 = cur0.getJSONObject("bag");
+                    JSONObject coin0 = bag0 == null ? null : bag0.getJSONObject("coin");
+                    if (coin0 != null) {
+                        int g = coin0.getIntValue("sandbox_2_gold");
+                        coin0.put("sandbox_2_gold", Math.max(0, g - oldPrice));
+                    }
+                }
+                int np = oldPrice + 10;
+                if (np > 30) {
+                    np = 30;
+                }
+                curTroop.put("refreshPrice", np);
+            } else {
+                curTroop.put("refreshPrice", 0);
+            }
+        }
         JSONArray subProf = a();
         for (String s : SUB_PROFESSIONS) {
             subProf.add(s);
@@ -3359,6 +5419,12 @@ final class SandboxV3Ops {
         c.extras.put("subProfessionList", subProf);
         c.extras.put("tempCharList", temp);
         c.extras.put("rookieCharList", rookie);
+        // 官方 getDailyRecruitList：troop.refreshPrice 固定下发（值未变也发，S3 52=0）；
+        // 扣费刷新时 bag.coin 整份下发（S3 56 含未变的 dimensioncoin）
+        if (curTroop != null) {
+            c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop.refreshPrice");
+        }
+        c.fullMap("template.SANDBOX_V3.sandbox_2.current.bag.coin");
     }
 
     static JSONObject rookieChar(String charId) {
@@ -3421,22 +5487,29 @@ final class SandboxV3Ops {
                 }
                 entry = buildTroopChar(c, src, newId, equip, ct, false);
             } else {
-                // 干员不在账号中（如 rookie：instId=-1 + charId 等字段）
-                JSONObject src = o();
-                src.put("charId", pick.getString("charId"));
-                src.put("favorPoint", pick.getIntValue("favorPoint"));
-                src.put("potentialRank", pick.getIntValue("potentialRank"));
-                src.put("mainSkillLvl", pick.getIntValue("mainSkillLvl"));
-                src.put("skin", charId(pick) + "#1");
-                src.put("level", pick.getIntValue("level"));
-                src.put("exp", pick.getIntValue("exp"));
-                src.put("evolvePhase", pick.getIntValue("evolvePhase"));
-                src.put("defaultSkillIndex", pick.getIntValue("defaultSkillIndex"));
-                src.put("gainTime", pick.getIntValue("gainTime"));
-                src.put("skills", pick.getJSONArray("skills") == null ? a() : pick.getJSONArray("skills"));
-                src.put("voiceLan", "CN_MANDARIN");
-                src.put("equip", pick.getJSONObject("equip") == null ? o() : pick.getJSONObject("equip"));
-                entry = buildTroopChar(c, src, newId, equip, 0, true);
+                // thirdChar（instId=-1，仅 charId/skillIndex/currentEquip）：
+                // 1) 账号 troop.chars 中已有该干员 → 用真实数据（charType=0；mainDef 则 6）；
+                // 2) 已知临时干员（tempCharList，charType=2：chen2 模板）；3) 其余 rookie（charType=3）。
+                String cid = pick.getString("charId");
+                JSONObject inTroop = findAccountCharByCharId(c, cid);
+                if (inTroop != null) {
+                    int ct = (mainDef != null && mainDef.equals(cid)) ? 6 : 0;
+                    entry = buildTroopChar(c, inTroop, newId, equip, ct, false);
+                } else if (cid != null && tempCharJson(cid) != null) {
+                    JSONObject tpl = JSONObject.parseObject(tempCharJson(cid));
+                    tpl.put("instId", newId);
+                    if (equip != null) {
+                        tpl.put("currentEquip", equip);
+                    }
+                    entry = tpl;
+                } else {
+                    entry = rookieChar(cid == null ? "char_unknown" : cid);
+                    entry.put("instId", newId);
+                    if (equip != null) {
+                        entry.put("currentEquip", equip);
+                    }
+                    entry.put("charType", 3);
+                }
             }
             chars.put(String.valueOf(newId), entry);
             if (!currentRecruit.contains(newId)) {
@@ -3454,10 +5527,255 @@ final class SandboxV3Ops {
         if (added > 0) {
             addAch(c, "achieve_3_10", added, true);
         }
+        // 官方 dailyRecruit 的 current.troop 只含 {slots, chars, currentRecruit} 三项且整份下发
+        // （S3 53/55/57/58、S1 64/66/67/73/74/75；不含 canRecruit/defend/food 等）
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop.chars");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop.slots");
+        c.forcePath("template.SANDBOX_V3.sandbox_2.current.troop.currentRecruit");
     }
 
     static String charId(JSONObject pick) {
         String id = pick.getString("charId");
         return id == null ? "char_unknown" : id;
+    }
+
+    // =====================================================================================
+    // 结局故事副作用（/story/finishStory → 沙盒主线 avg 收尾）
+    // =====================================================================================
+
+    private static volatile JSONObject CACHED_STORY_TABLE;
+
+    static JSONObject loadStoryTable(JSONObject permTable) {
+        if (permTable != null && permTable.getJSONObject("__storyTable") != null) {
+            return permTable.getJSONObject("__storyTable");
+        }
+        JSONObject cached = CACHED_STORY_TABLE;
+        if (cached != null) {
+            return cached;
+        }
+        String userDir = System.getProperty("user.dir", ".");
+        String[] candidates = {
+                System.getProperty("sandbox.story.table"),
+                userDir + "/data/excel/story_table.json",
+                userDir + "/LocalArknights_rootlocation/data/excel/story_table.json",
+                userDir + "/../LocalArknights_rootlocation/data/excel/story_table.json",
+                "C:/javacode/LocalArknights/LocalArknights_rootlocation/data/excel/story_table.json"
+        };
+        for (String cand : candidates) {
+            if (cand == null || cand.isEmpty()) {
+                continue;
+            }
+            try {
+                java.io.File f = new java.io.File(cand);
+                if (!f.isFile()) {
+                    continue;
+                }
+                String text = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                JSONObject t = JSONObject.parseObject(text);
+                if (t != null) {
+                    CACHED_STORY_TABLE = t;
+                    return t;
+                }
+            } catch (Throwable ignored) {
+            }
+        }
+        JSONObject empty = o();
+        CACHED_STORY_TABLE = empty;
+        return empty;
+    }
+
+    /**
+     * 沙盒结局故事（Obt/SandboxPerm/sandbox_2/sandbox_2_ending_N）的 sandboxPerm 副作用：
+     * <ul>
+     *   <li>由 story_table.json[storyId].trigger.key（形如 sandbox_2_mainlineN_avg_baseAvg）解析主线 avg 任务；</li>
+     *   <li>pending：mainlineN_avg → state=1,[1,1]；追加下一主线任务 mainlineN_M（同线 sortId+1，state=0,[0,1]）；
+     *       并刷新 basenpcline_* 的基地等级进度；</li>
+     *   <li>npc.normal.sandbox_2_node_home = [{instId, id:"npc_mainN_M", enable:true, dialog:[1], badge:1,
+     *       src:{type:1,id:"mainlineN_M"}}]（官方 ending_1=instId8/npc_main1_6、ending_2=instId14/npc_main2_7）；</li>
+     *   <li>pushMessage = [sandboxV3QuestFinish mainlineN_avg, sandboxV3Track type3]；</li>
+     *   <li>返回 {"modified": {"quest":{"pending":[...]}, "npc":{"normal":{"sandbox_2_node_home":[...]}}},
+     *       "pushMessage":[...]}；不匹配（非沙盒结局/任务缺失）返回 null。</li>
+     * </ul>
+     * 注：instId 采用"现有 NPC 最大 instId+1（下限 8）"；官方为服务端全局计数器
+     * （ending_2 官方 14，本函数在注入 157 状态时给 13）→ 已知近似，lead 约定按规则一致性判定。
+     */
+    public static JSONObject applyFinishStory(JSONObject userData, String storyId, JSONObject table) {
+        if (userData == null || storyId == null || storyId.isEmpty()) {
+            return null;
+        }
+        JSONObject tbl = table != null ? table : SandboxV3Engine.loadTable();
+        JSONObject detail = tbl == null ? null : tbl.getJSONObject("detail");
+        JSONObject v3 = detail == null ? null : detail.getJSONObject("SANDBOX_V3");
+        JSONObject s2Def = v3 == null ? null : v3.getJSONObject("sandbox_2");
+        if (s2Def == null) {
+            return null;
+        }
+        // storyId → questId（mainlineN_avg）
+        String questId = null;
+        JSONObject storyTable = loadStoryTable(table);
+        JSONObject story = storyTable == null ? null : storyTable.getJSONObject(storyId);
+        JSONObject trig = story == null ? null : story.getJSONObject("trigger");
+        String key = trig == null ? null : trig.getString("key");
+        if (key != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^sandbox_2_(mainline\\d+_avg)_baseAvg$").matcher(key);
+            if (m.find()) {
+                questId = m.group(1);
+            }
+        }
+        if (questId == null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("sandbox_2_ending_(\\d+)").matcher(storyId);
+            if (m.find()) {
+                questId = "mainline" + m.group(1) + "_avg";
+            }
+        }
+        if (questId == null) {
+            return null;
+        }
+        String line = questId.substring(0, questId.indexOf("_avg"));
+        JSONObject questData = s2Def.getJSONObject("questData");
+        JSONObject avgQ = questData == null ? null : questData.getJSONObject(questId);
+        if (avgQ == null) {
+            return null;
+        }
+        int avgSort = avgQ.getIntValue("sortId");
+        String nextQuest = null;
+        if (questData != null) {
+            for (String qid : questData.keySet()) {
+                JSONObject q = questData.getJSONObject(qid);
+                if (q != null && line.equals(q.getString("questLine")) && q.getIntValue("sortId") == avgSort + 1) {
+                    nextQuest = qid;
+                    break;
+                }
+            }
+        }
+        if (nextQuest == null) {
+            return null;
+        }
+        // 确保状态存在（不改变未涉及字段）
+        JSONObject sp = SandboxV3Engine.mergeTemplate(userData);
+        JSONObject s2 = sp.getJSONObject("template").getJSONObject("SANDBOX_V3").getJSONObject("sandbox_2");
+        if (s2 == null) {
+            return null;
+        }
+        JSONObject quest = ensure(s2, "quest");
+        JSONArray pending = ensureArr(quest, "pending");
+        JSONObject avgEntry = findQuest(pending, questId);
+        if (avgEntry == null) {
+            avgEntry = o();
+            avgEntry.put("id", questId);
+            avgEntry.put("state", 0);
+            avgEntry.put("progress", singleProgress(0, 1));
+            pending.add(avgEntry);
+        }
+        avgEntry.put("state", 1);
+        avgEntry.put("progress", singleProgress(1, 1));
+        if (findQuest(pending, nextQuest) == null) {
+            JSONObject nq = o();
+            nq.put("id", nextQuest);
+            nq.put("state", 0);
+            nq.put("progress", singleProgress(0, 1));
+            pending.add(nq);
+        }
+        // 刷新 basenpcline 等级进度 + 升级基地类主线任务进度（与 updateLevelQuests 同口径）
+        JSONObject base = ensure(s2, "base");
+        int lv = base.getIntValue("level");
+        Map<String, Integer> targets = new LinkedHashMap<>();
+        targets.put("basenpcline_5", 2);
+        targets.put("basenpcline_6", 3);
+        targets.put("basenpcline_7", 12);
+        targets.put("basenpcline_10", 11);
+        targets.put("basenpcline_11", 11);
+        targets.put("basenpcline_12", 5);
+        targets.put("basenpcline_13", 9);
+        targets.put("basenpcline_15", 9);
+        targets.put("basenpcline_17", 5);
+        targets.put("basenpcline_18", 11);
+        for (int i = 0; i < pending.size(); i++) {
+            JSONObject q = pending.getJSONObject(i);
+            if (q == null) {
+                continue;
+            }
+            String qid = q.getString("id");
+            if (targets.containsKey(qid)) {
+                int target = targets.get(qid);
+                int prog = Math.min(lv, target);
+                q.put("progress", singleProgress(prog, target));
+                q.put("state", prog >= target ? 1 : 0);
+            } else if (qid != null && qid.startsWith("mainline") && qid.endsWith("_4a")) {
+                q.put("progress", singleProgress(Math.min(lv, 4), 4));
+                q.put("state", lv >= 4 ? 1 : 0);
+            }
+        }
+        // NPC：node_home 放置下一主线 NPC
+        JSONObject npcData = s2Def.getJSONObject("npcData");
+        // 任务 mainlineN_M 的 NPC id = npc_mainN_M（"mainline" → "main"；如 mainline2_7 → npc_main2_7）
+        String npcId = npcIdForQuest(nextQuest);
+        JSONObject nd = npcData == null ? null : npcData.getJSONObject(npcId);
+        if (nd == null) {
+            return null;
+        }
+        JSONObject npcNormal = ensurePath(s2, "npc", "normal");
+        JSONObject dialogIds = nd.getJSONObject("dialogIds");
+        JSONArray dlg = a();
+        if (dialogIds != null) {
+            if (dialogIds.containsKey("BEFORE")) {
+                dlg.add(1);
+            }
+            if (dialogIds.containsKey("AFTER")) {
+                dlg.add(3);
+            }
+        }
+        if (dlg.isEmpty()) {
+            dlg.add(1);
+        }
+        // 官方 instId：ending_1 npc_main1_6=8、ending_2 npc_main2_7=14；未知 NPC 回退 max+1（下限 8）
+        Integer knownInst = KNOWN_NPC_INST.get(npcId);
+        int inst = knownInst != null ? knownInst : Math.max(8, nextNpcInstId(npcNormal));
+        JSONObject entry = o();
+        entry.put("instId", inst);
+        entry.put("id", npcId);
+        entry.put("enable", true);
+        entry.put("dialog", dlg);
+        entry.put("badge", 1);
+        JSONObject src = o();
+        src.put("type", 1);
+        src.put("id", nextQuest);
+        entry.put("src", src);
+        JSONArray homeArr = a();
+        homeArr.add(entry);
+        npcNormal.put("sandbox_2_node_home", homeArr);
+
+        // 返回 modified：官方形状 = {quest:{pending: 全量}, npc:{normal:{sandbox_2_node_home:[...]}}}
+        JSONObject modified = o();
+        JSONObject qMod = o();
+        qMod.put("pending", deepCopyValue(pending));
+        modified.put("quest", qMod);
+        JSONObject npcMod = o();
+        JSONObject normalMod = o();
+        normalMod.put("sandbox_2_node_home", deepCopyValue(homeArr));
+        npcMod.put("normal", normalMod);
+        modified.put("npc", npcMod);
+
+        JSONObject p1 = o();
+        p1.put("path", "sandboxV3QuestFinish");
+        JSONObject pl1 = o();
+        pl1.put("topicId", TOPIC);
+        pl1.put("questId", questId);
+        p1.put("payload", pl1);
+        JSONObject p2 = o();
+        p2.put("path", "sandboxV3Track");
+        JSONObject pl2 = o();
+        pl2.put("topicId", TOPIC);
+        pl2.put("trackType", 3);
+        pl2.put("extraInfos", a());
+        p2.put("payload", pl2);
+        JSONArray push = a();
+        push.add(p1);
+        push.add(p2);
+
+        JSONObject out = o();
+        out.put("modified", modified);
+        out.put("pushMessage", push);
+        return out;
     }
 }

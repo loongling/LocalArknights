@@ -37,7 +37,10 @@ public final class SandboxV3Engine {
             "createGame", "chooseBand", "initRecruit", "getDailyRecruitList", "dailyRecruit",
             "battleStart", "battleFinish", "settleGame", "unlockTech", "homeEnter", "homeSave",
             "homeUpgrade", "homeShopBuy", "productionHarvest", "productionRefresh", "changeDefend",
-            "nextDay", "eventChoice", "switchMode", "changeTopic", "pinTopic"
+            "nextDay", "eventChoice", "switchMode", "changeTopic", "pinTopic",
+            "eatFood", "giveUpGame",
+            // S3（2612171934）商店族：
+            "homeShopSell", "shopSell", "shopBuy", "shopRefresh", "shopBuyRecruit"
     };
 
     private SandboxV3Engine() {
@@ -110,6 +113,21 @@ public final class SandboxV3Engine {
             return fallback;
         }
         return result;
+    }
+
+    /**
+     * 沙盒结局故事（/story/finishStory）副作用入口：更新 userData.sandboxPerm 主线 avg 收尾
+     * （quest.pending、npc.normal.sandbox_2_node_home），返回
+     * {"modified": <sandboxPerm 子树 delta>, "pushMessage":[...]}；非沙盒结局返回 null。
+     * 由 story.java 在 finishStory 识别到沙盒结局故事时调用（见 SandboxV3Ops#applyFinishStory 实现说明）。
+     */
+    public static JSONObject applyFinishStory(JSONObject userData, String storyId) {
+        return SandboxV3Ops.applyFinishStory(userData, storyId, null);
+    }
+
+    /** 带显式表的 applyFinishStory（离线单测用；table 为 sandbox_perm_table.json，可为 null）。 */
+    public static JSONObject applyFinishStory(JSONObject userData, String storyId, JSONObject table) {
+        return SandboxV3Ops.applyFinishStory(userData, storyId, table);
     }
 
     /** 老账号深补齐：保证 userData.sandboxPerm 存在且结构完整（缺 key 用 fresh 模板填，已有进度保留）。返回补齐后的节点。 */
@@ -285,6 +303,20 @@ public final class SandboxV3Engine {
      * </ul>
      */
     private static void applySandboxMedals(SandboxV3Ops.Ctx c) {
+        // 快照 helper 之前的 sandbox_2 奖章 fts（用于判定“新完成”：官方在任一子章新完成时
+        // 会把合成章 medal_sandbox_2_01（val=[]，fts=-1）随响应一并下发，见 S1 29/77/195）。
+        JSONObject medalNodeBefore = c.userData.getJSONObject("medal");
+        JSONObject preMedals = medalNodeBefore == null ? null : medalNodeBefore.getJSONObject("medals");
+        JSONObject preFts = new JSONObject(true);
+        if (preMedals != null) {
+            for (String id : preMedals.keySet()) {
+                if (id != null && id.startsWith(MedalHelper.SANDBOX_V3_MEDAL_PREFIX)) {
+                    JSONObject e = preMedals.getJSONObject(id);
+                    preFts.put(id, e == null ? -1L : e.getLongValue("fts"));
+                }
+            }
+        }
+
         JSONObject tmpModified = new JSONObject(true);
         JSONArray mergedPush = MedalHelper.syncAndPutDelta(c.userData, tmpModified, c.push,
                 MedalHelper.SANDBOX_V3_MEDAL_PREFIX);
@@ -307,6 +339,25 @@ public final class SandboxV3Engine {
         if (medals == null) {
             return;
         }
+        // 子章新完成 → 合成章 medal_sandbox_2_01 随响应一并下发（即使 val/fts 未变）
+        boolean childNewlyDone = false;
+        for (String id : fullIds) {
+            if ("medal_sandbox_2_01".equals(id)) {
+                continue;
+            }
+            JSONObject e = medals.getJSONObject(id);
+            if (e == null || e.getLongValue("fts") <= 0) {
+                continue;
+            }
+            long pf = preFts.containsKey(id) ? preFts.getLongValue(id) : -1L;
+            if (pf <= 0) {
+                childNewlyDone = true;
+                break;
+            }
+        }
+        if (childNewlyDone && medals.getJSONObject("medal_sandbox_2_01") != null) {
+            fullIds.add("medal_sandbox_2_01");
+        }
         for (String medalId : fullIds) {
             JSONObject entry = medals.getJSONObject(medalId);
             if (entry == null) {
@@ -318,6 +369,31 @@ public final class SandboxV3Engine {
             patch.put("medals", ms);
             c.forceModule("medal", patch);
         }
+        // 奖章新完成 → 同时下发 social.medalBoardList（= [social.medalBoard]，官方 29/77/195 一致）
+        if (childNewlyDone) {
+            JSONObject socNode = c.userData.getJSONObject("social");
+            if (socNode != null) {
+                JSONObject board = socNode.getJSONObject("medalBoard");
+                JSONObject item;
+                if (board != null) {
+                    item = deepCopy(board);
+                } else {
+                    item = new JSONObject(true);
+                    item.put("type", "CUSTOM");
+                    item.put("custom", "1");
+                    item.put("template", null);
+                    item.put("templateMedalList", null);
+                }
+                JSONArray list = new JSONArray();
+                list.add(item);
+                socNode.put("medalBoardList", list);
+                JSONArray listCopy = new JSONArray();
+                listCopy.addAll(list);
+                JSONObject patch = new JSONObject(true);
+                patch.put("medalBoardList", listCopy);
+                c.forceModule("social", patch);
+            }
+        }
     }
 
     private static JSONObject buildResponse(SandboxV3Ops.Ctx c, JSONObject beforeSp, JSONObject[] beforeModules) {
@@ -325,19 +401,48 @@ public final class SandboxV3Engine {
         JSONObject mod = new JSONObject(true);
         JSONObject dele = new JSONObject(true);
 
-        // sandboxPerm
-        JSONObject spMod = diffObject(beforeSp, sp);
-        if (spMod != null && !spMod.isEmpty()) {
-            mod.put("sandboxPerm", spMod);
-        }
-        Removed removed = new Removed();
-        collectRemoved(beforeSp, sp, new String[]{"sandboxPerm"}, removed);
-        if (!removed.entries.isEmpty()) {
-            // toTree() 已含顶层 "sandboxPerm" 一层（collectRemoved 的 path 从 sandboxPerm 起），
-            // 直接并入 deleted 根，避免多套一层 sandboxPerm。
-            JSONObject dt = removed.toTree();
-            for (String k : dt.keySet()) {
-                dele.put(k, dt.get(k));
+        // sandboxPerm：changeTopic 等需要“非 diff 语义”的端点由 Ops 直接给定 modified.sandboxPerm
+        // （整份下发目标主题 / 不把另一主题置 null），其余端点仍走自动 diff。
+        if (c.overrideSandboxPermDelta != null) {
+            mod.put("sandboxPerm", deepCopy(c.overrideSandboxPermDelta));
+        } else {
+            JSONObject spMod = diffObject(beforeSp, sp);
+            // 官方整份 map 下发（bag.material / inventory.trap / bag.coin 等）：仅当该 map 有变化时才展开为全量
+            if (spMod != null && c.fullMapPaths != null) {
+                for (String p : c.fullMapPaths) {
+                    if (pathGet(spMod, p) != null) {
+                        Object full = pathGet(sp, p);
+                        if (full != null) {
+                            pathSet(spMod, p, deepCopyValue(full));
+                        }
+                    }
+                }
+            }
+            // 强制下发路径：即使值未变也写入（官方整份/固定字段下发；如 createGame summary.baseLv、
+            // battleStart/eventChoice 的整份 troop/shop、battleFinish 的 game/save/bag）
+            if (c.forcePaths != null && !c.forcePaths.isEmpty()) {
+                if (spMod == null) {
+                    spMod = new JSONObject(true);
+                }
+                for (String p : c.forcePaths) {
+                    Object full = pathGet(sp, p);
+                    if (full != null) {
+                        pathSet(spMod, p, deepCopyValue(full));
+                    }
+                }
+            }
+            if (spMod != null && !spMod.isEmpty()) {
+                mod.put("sandboxPerm", spMod);
+            }
+            Removed removed = new Removed();
+            collectRemoved(beforeSp, sp, new String[]{"sandboxPerm"}, removed);
+            if (!removed.entries.isEmpty()) {
+                // toTree() 已含顶层 "sandboxPerm" 一层（collectRemoved 的 path 从 sandboxPerm 起），
+                // 直接并入 deleted 根，避免多套一层 sandboxPerm。
+                JSONObject dt = removed.toTree();
+                for (String k : dt.keySet()) {
+                    dele.put(k, dt.get(k));
+                }
             }
         }
 
@@ -401,6 +506,42 @@ public final class SandboxV3Engine {
             resp.put("pushMessage", c.extras.get("pushMessage"));
         }
         return resp;
+    }
+
+    /** 按点分路径取子节点（仅 JSONObject 链；不存在返回 null）。 */
+    static Object pathGet(JSONObject root, String path) {
+        if (root == null || path == null) {
+            return null;
+        }
+        Object cur = root;
+        for (String seg : path.split("\\.")) {
+            if (!(cur instanceof JSONObject)) {
+                return null;
+            }
+            cur = ((JSONObject) cur).get(seg);
+            if (cur == null) {
+                return null;
+            }
+        }
+        return cur;
+    }
+
+    /** 按点分路径写子节点（自动创建中间 JSONObject；用于整份 map 展开）。 */
+    static void pathSet(JSONObject root, String path, Object value) {
+        if (root == null || path == null) {
+            return;
+        }
+        String[] segs = path.split("\\.");
+        JSONObject cur = root;
+        for (int i = 0; i < segs.length - 1; i++) {
+            JSONObject next = cur.getJSONObject(segs[i]);
+            if (next == null) {
+                next = new JSONObject(true);
+                cur.put(segs[i], next);
+            }
+            cur = next;
+        }
+        cur.put(segs[segs.length - 1], value);
     }
 
     /** 深 diff：返回 modified 子树（对象递归；数组/标量整体替换）；无变化返回 null。 */

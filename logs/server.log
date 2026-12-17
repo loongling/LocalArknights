@@ -336,3 +336,4 @@ Caused by: java.net.BindException: Address already in use: bind
 	at io.netty.util.internal.ThreadExecutorMap$2.run(ThreadExecutorMap.java:74) ~[netty-common-4.1.101.Final.jar:4.1.101.Final]
 	at io.netty.util.concurrent.FastThreadLocalRunnable.run(FastThreadLocalRunnable.java:30) ~[netty-common-4.1.101.Final.jar:4.1.101.Final]
 	at java.lang.Thread.run(Thread.java:842) ~[?:?]
+2026-12-17 19:09:03 [main] INFO  CommandManager - [command] 已注册控制台指令: /mail, addD, createAC, help, mail, reload

@@ -79,15 +79,15 @@
   },
   "version":  {
     "Android":  {
-      "resVersion":  "26-12-04-09-48-45-58069949",
+      "resVersion":  "26-12-16-16-43-14-34448931",
       "clientVersion":  "2.8.01"
     },
     "ios":  {
-      "resVersion":  "26-12-04-09-38-25-88727912",
+      "resVersion":  "26-12-16-16-32-28-84850401",
       "clientVersion":  "2.8.01"
     },
     "Windows":  {
-      "resVersion":  "26-12-04-09-50-50-85827892",
+      "resVersion":  "26-12-16-17-03-02-23582173",
       "clientVersion":  "2.8.01"
     },
     "global_Android":  {
@@ -107,9 +107,9 @@
     "enableRedirect":  false,
     "cdnBase":  "https://ak.hycdn.cn/assetbundle/official",
     "redirectUrl":  {
-      "Android":  "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-12-04-09-48-45-58069949",
-      "Windows":  "https://ak.hycdn.cn/assetbundle/official/Windows/assets/26-12-04-09-50-50-85827892",
-      "ios":  "https://ak.hycdn.cn/assetbundle/official/IOS/assets/26-12-04-09-38-25-88727912",
+      "Android":  "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-12-16-16-43-14-34448931",
+      "Windows":  "https://ak.hycdn.cn/assetbundle/official/Windows/assets/26-12-16-17-03-02-23582173",
+      "ios":  "https://ak.hycdn.cn/assetbundle/official/IOS/assets/26-12-16-16-32-28-84850401",
       "global_And":  "https://ark-us-static-online.yo-star.com/assetbundle/official/Android/assets/26-10-26-10-03-17_824ce7",
       "global_Win":  "",
       "global_IOS":  ""

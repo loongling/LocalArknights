@@ -2,10 +2,11 @@
 
 > 本版本主线：
 > 1. **卫戍协议（autochess）战斗服协议全量对齐 + 对局流程打通**（见 §二）。
-> 2. **生息演算（sandboxPerm / SANDBOX_V3「重启锚点」）修复：从 404/半成品 stub 到全流程可玩**（见 §三）；含 **蚀刻章（13 枚 `medal_sandbox_2_*`）接入 `MedalHelper`** 与 **21 个端点拆为独立 `@PostMapping`**。
-> 3. **游戏内公告接入**（见 §四）：公告中心（`/gameBulletin` + `bulletinList`/`bulletin/{cid}`）、主界面公告/预告（`announce_meta`）接官服实时数据 + **CDN 内容本地化**（`data/cdn/` 194 文件/47.8MB，由 `communityCDN.java` 在 `/loongling/localark/**` 统一提供）+ 离线 fallback 快照。
+> 2. **生息演算（sandboxPerm / SANDBOX_V3「重启锚点」）修复：从 404/半成品 stub 到全流程可玩**（见 §三）；含 **蚀刻章（13 枚 medal_sandbox_2_*）接入 MedalHelper** 与 **21 个端点拆为独立 @PostMapping**。
+> 3. **生息演算 V2「沙洲遗闻」接入 + V3 新抓包补齐（12-17）**（见 §三·五、§三·六）：新增 **V2 `sandbox_1`/`SANDBOX_V2` 10 端点**（官方 22 步回放逐值 0 差异）；V3 补 **`eatFood`/`giveUpGame`/`changeTopic` 双向/`applyFinishStory` + 售货部族 5 端点（`shopSell/shopBuy/shopRefresh/shopBuyRecruit/homeShopSell`）** + 长局差异修复；**`changeTopic` 按用户口径「不把另一主题置 null、保留两份进度」**；显式路由 **38 个**（V3 26 + V2 10 + changeTopic/pinTopic）。
+> 4. **游戏内公告接入**（见 §四）：公告中心（`/gameBulletin` + `bulletinList`/`bulletin/{cid}`）、主界面公告/预告（`announce_meta`）接官服实时数据 + **CDN 内容本地化**（`data/cdn/` 194 文件/47.8MB，由 `communityCDN.java` 在 `/loongling/localark/**` 统一提供）+ 离线 fallback 快照。
 >
-> 真机：卫戍可连续打到 r10+；生息演算 21 个端点全部实现、官方 4 会话 99 步回放 0 BUG、HTTP 全链路冒烟 PASS；游戏内公告列表/详情/弹窗/图片/公告页均正常（010029 实机 + 同刻官方对比）。
+> 真机：卫戍可连续打到 r10+；生息演算显式路由 38 个（V3 26 + V2 10 + changeTopic/pinTopic）全部实现；V2 官方 22 步回放逐值 0 差异、V3 旧 4 会话 99 步回放 0 回归、新抓包 S1 219/229、S2 37/38（HTTP 38/38）、**S3 62/62 干净（engine+HTTP）**；用户主号实机已试玩 V2 全流程 + V3 多局（0 ERROR/0 兜底）；游戏内公告列表/详情/弹窗/图片/公告页均正常（010029 实机 + 同刻官方对比）。
 
 ---
 
@@ -15,14 +16,14 @@
 |---|---|
 | 6101 战斗服 op 解析 | **40 / 40 = 100% 严格**（s2c 14 op / 5087 帧；c2s 26 op / 5698 帧；parse 正好消费完 + rebuild 逐字节一致） |
 | 战斗服帧合成 | 300 / 302(f5..f14) / 306 / 310(三形态) / 320 / 328 / 332 / 348 / 354 / 364 / 366 / 379 全部按官方字节布局 |
-| 生息演算端点 | **21 / 21**（21 个独立 `@PostMapping`：19 个 `sandboxV3/*` + `changeTopic` + `pinTopic`；`/**` 兜底 `sandboxV2/*` 等，不 404/500） |
-| 生息演算蚀刻章 | **13 / 13 接入 `MedalHelper`**（10 个 `Sbv3*` 模板 + 02 时装 + 01 合成章；seed/解锁/`medalFinish` 弹窗统一走 helper） |
-| 生息演算官方回放 | **99 步（4 会话）0 BUG / 0 FAIL**；medal 事件 3/4/0/17 逐条 == 官方；终态 13 枚 == 官方；delta 自洽 0 mismatch |
-| 生息演算 HTTP 冒烟 | 79 步、**21/21 路由**（+4 未知路由 `/**` 兜底 200）、**BUG=0 WARN=5**；sandboxPerm 与 medal 持久化 0 差异；medal 强制项 12/12；非 sandbox_2 奖章 0 变化 |
+| 生息演算端点 | **38 / 38 显式路由**（26 个 `sandboxV3/*` + 10 个 `sandboxV2/*` + `changeTopic` + `pinTopic`，各一个独立 `@PostMapping`；`/**` 兜底未抓到端点，不 404/500） |
+| 生息演算蚀刻章 | V3 **13 / 13 接入 MedalHelper**（10 个 Sbv3* 模板 + 02 时装 + 01 合成章；seed/解锁/medalFinish 弹窗统一走 helper）；V2 medal_sandbox_1_02 由 V2 引擎维护（val=[[1,2]]，只增不减） |
+| 生息演算官方回放 | **V2：官方 22 步逐值 0 差异**（含 deleted 树/settleGame 全树）；**V3 旧 4 会话 99 步 0 回归**；V3 新抓包：**S1 219/229 干净（deltaDiff=0/stateDiff=0；9 步 dirty 均为 battleFinish 跨模块 dexNav；`sandboxPerm` 本体 0 差异）**、**S2 37/38 干净（HTTP 38/38）**、**S3 62/62 干净（engine+HTTP；5 商店端点全对）**；官方基线 S1/S2/S3 回放 0 差异（S1 终态==S2 起始、S2 终态==S3 起始、idx 7..20→21→22/23/24 连续） |
+| 生息演算 HTTP 回放 | 新抓包 HTTP（10000002 备份→注入官方起始态→逐步 POST→syncData 校验→还原）：**S1 219/229、S2 38/38、S3 62/62（去时钟）**、`finishStory` **PASS 20/20**、`sandboxPermMeta` 0 泄漏、持久化==合并态、10000002 原样还原；旧 79 步冒烟基线保留 |
 | 采购平台（sandbox_2 token 商店） | `getGoodList` 与官方 data 语义+键序一致；`SANDBOX_TOKEN` 购买分支生效（冒烟 PASS=9 FAIL=0） |
 | 游戏内公告 | **公告中心 + 公告元数据 + 公告页 全部接官服**（live + 缓存 + fallback）；**CDN 本地镜像 194 文件/47.8MB**（cache-through 后磁盘 244 文件/51.9MB）由 `communityCDN.java` 提供；10029 最终全链路 **PASS=138 / FAIL=0**（19 详情/46 页/146 图/72 字体/缓存/安全/回归）；公告接口零 BUG |
-| 离线回归 | **131 类 / 2050 项断言 FAIL=0**（含 T71 51、T86 124、T87 99、T88 80、T89 401） |
-| 编译/部署 | `mvnw -o compile` exit 0；最终 jar **12:35:09**（`hypergryph-v0.6.6.0 Beta.jar`）→ 12:35:47 重启（10029/6101/6001） |
+| 离线回归 | **134 类 / 2430 项断言 FAIL=0**（含 T90 322、T91 33、T92 22、T86 124、T87 99、T88 80、T89 404；审计脚本 0 FAIL） |
+| 编译/部署 | `mvnw -o compile` exit 0；12:35:09 jar（旧）；**19:16:26 jar 第一版**（V2+V3 新抓包）→ 19:16:31 重启；**19:25:48 jar 第二版**（S1 长尾 + story/MedalHelper）→ 19:26:02 重启；**20:13:29 jar 第三版**（V3 商店族 5 端点 + S3 修复，42,566,224 B）→ 20:13:32 重启 `Started` 20:13:35（10029/6101/6001）；旧 jar 备份 `work/tmp/sandbox2/{jar_before_1915,jar_v1_1916}.jar`、`work/tmp/sandbox3/jar_v2_1925.jar` |
 
 ---
 
@@ -88,6 +89,112 @@
 - 采购平台冒烟：PASS=9 FAIL=0。回归：T86=124、T87=99、T88=80。
 
 ---
+
+## 三·五、生息演算 V2「沙洲遗闻」接入 + V3「重启锚点」新抓包完善（12-17 18:2x–19:xx）
+
+> 依据：2026-12-17 官服 2 个新抓包会话——`2612171523-1797492195`（15:23–18:01，229 条 V3 长局，含 `giveUpGame`）、`2612171803-1797501804`（18:03，38 条：V2 全流程 22 条 + V3 短局 16 条，含 `eatFood`×2、`giveUpGame`、`changeTopic` 双向）。
+> 分析/回放/验证产物：`work/tmp/sandbox2/`（`BRIEF.md`、`sessions/`、`verify/official_replay*`、`verify/impl_replay*`、`verify/bugs.json`、`v2/report.md`、`v3/report.md`）；笔记 `work/notes/_S_sandbox2.md`、`_S_sandbox2_{v2,v3,verify}.md`。
+
+### 1. 新增：V2「沙洲遗闻」（`sandbox_1` / `SANDBOX_V2`）——此前未实现，本轮从 0 接入
+
+- 新文件：`game/sandbox/SandboxV2Engine.java`（`apply/freshState/stateOf/ensure/loadTutorial/loadTable`；响应构造 = canonical diff + `deleted` 树 + 跨模块 `dexNav`/`medal` 差分 + `summary`/`medal` 同步 + 按官方顺序的附加字段）、`game/sandbox/SandboxV2Ops.java`（10 端点业务 + 表/教学配置读取）、`data/sandbox/sandboxV2_fresh.json`（`changeTopic→sandbox_1` 的官方 fresh 状态）、`data/sandbox/sandboxV2_tutorial.json`（62KB 教学局配置：运行态模板/关卡布局/教学 NPC/音乐/敌袭/图鉴增量/35 项 guide 成就/事件与随机奖励/任务链，由官方回放提取）。
+- `game/sandboxPerm.java`：新增 **10 个 `sandboxV2/*` 路由**（`createGame, guideLoad, battleStart, battleFinish, extract, nextDay, build, homeBuildSave, eventChoice, settleGame`，各一个 `@PostMapping`；`handle()` 按 `sandboxV2/` 前缀分派 `SandboxV2Engine`，其余走 `SandboxV3Engine`）→ 全控制器 **33 个显式路由** + `/**` 兜底（未抓到 V2 端点仍安全空 delta 200）。
+- 行为（逐条对照官方 22 条 V2 请求实现）：
+  - `createGame`：教学局建局（`tutorial.state` 模板 + 保留账号 `collect` + 音乐/派生成就 + `medal_sandbox_1_02` + `pushMessage` 5 条）；
+  - `guideLoad`：17 键全量 + 35 项 guide 成就 + 后舍 NPC（`npc.node.null`，`instId=2*day-1`）；
+  - `battleStart`：AP/饮料扣减、教学 NPC、`usedChar`、敌袭 `buff.rune.global`、`battleId/isEnemyRush/shiny*/lureInsect/extraRunes/pushMessage`；
+  - `battleFinish`：资源采集/狩猎/驻扎地/敌袭结算、完成 `sandbox_1_36` 生成 `er_1`、相邻节点解锁、`dexNav` 新遇、`rewards/randomRewards/costItems/enemyRushCount`；
+  - `extract`：饮料折算 + `item:{sandbox_1_stamina,Σ/60}`；
+  - `nextDay`：day/AP/season/upgradeProgress/`report.daily`/敌袭推进/后舍重掷/任务推进；
+  - `build`：扣材料 + `build.book/building/tactical` + `autoSquad=1` 全 8 队 `tools`；
+  - `homeBuildSave`：type1 放置建筑；
+  - `eventChoice`：AP 扣减/切 scene/固定奖励/结束推进（`achieve_3_14`）；
+  - `settleGame`：回 fresh 空局（`isGuide=false`、8 空编队、`build.book={}`、保留 `collect` 6 音乐+`achieve_3_14`、`deleted` 全树清 run 数据、`summary` day=0）。
+- `summary.SANDBOX_V2.sandbox_1={day,inChallenge,seasonType}` 每次由状态推导；蚀刻章 `medal_sandbox_1_02`（`Sbv2UpgradeBase`）由 V2 引擎维护（`val=[[1,2]]` 只增不减）。
+- 验证：**官方 22 步回放逐值 0 差异**（顶层 key 顺序 + 附加字段（仅 `battleId` 随机 UUID）、delta 合并态、持久态、整份 userData 自洽、dexNav/medal 模块增量、**`deleted` 树逐值逐序**（5 处，含 settleGame 全树））；独立回放（verify2）deltaDiff/extras/模块 0 差异；`T90SandboxV2Test` **PASS=322 FAIL=0**（API 契约、10000002 形态账号健壮性、官方 22 步逐值、负向边界）。
+- 近似/固定项（详见 `work/tmp/sandbox2/v2/report.md`）：`battleId` 随机；`randomRewards`/`eventChoice` 奖励由客户端加密 `data` 结算、官方 RNG 无法从请求还原 → 教学局按抓包固定（普通 gold×2、敌袭 gold×40+beef×2、`choice_gold_1_1` 59）；`extract` food 折算 60/份（无抓包样本）；`constructItems` 消耗近似；狩猎 `actionKill` 过滤（仅 1 例）。
+
+### 2. V3「重启锚点」新抓包补齐/修正
+
+- 新端点（`sandboxPerm.java` +2 路由；V3 共 21 个 `sandboxV3/*` + `changeTopic` + `pinTopic`）：
+  - `sandboxV3/eatFood`：按食谱表消耗 `current.bag.material`、写 `current.troop.food[charInstId]={id,sub}`、推进 `achieve_3_28`；delta 与官方 S2 30/31 一致；
+  - `sandboxV3/giveUpGame`：按 `current.state` 分支（state=1 → `current=null` + `summary.inCurrent=false`；state=2 → `current.state=6` 进待结算，随后 `settleGame` 清局，官方 `success:false/score:0/reward空/detail`）；S1 187 / S2 00-01 对齐。
+- `changeTopic` **双向 + 用户口径（不把另一主题置 null、保留两份进度）**：
+  - 服务端持久化始终保留 V2/V3 两份状态；
+  - 切 `sandbox_1`：`modified.sandboxPerm={template:{SANDBOX_V2:{sandbox_1:<完整 V2 状态>}}, topic:"sandbox_1", loadTs, summary:{SANDBOX_V2:{sandbox_1:{day,inChallenge,seasonType}}}}`；V2 已有进度则原样恢复、仅 null/缺失时用 `freshState()`；**不下发** `SANDBOX_V3.sandbox_2=null`；
+  - 切 `sandbox_2`：`modified.sandboxPerm={template:{SANDBOX_V3:{sandbox_2:<完整 V3 状态>}}, topic:"sandbox_2", loadTs, summary:{SANDBOX_V3:{sandbox_2:{baseLv,inCurrent}}}}`；**不下发** `SANDBOX_V2.sandbox_1=null`（V2 进度保留，切回 V2 可恢复）；
+  - 与官方 S2 delta（另一主题置 null、切回时整份回传恢复 V3）的这处差异记为**已知有意偏差**（不算 BUG；验证按“目标主题/持久化保留/切回恢复”断言）。
+- S1 229 步长局差异修复（按 verify2 根因清单，第一批）：`createGame`（`idx` 计数器/`weather` 按 node/初始 `bag.material`/`effect.rune`（base_fmf、talent_3_lv2、heat[ex]）/`initGainItem` 随 baseLv&科技/`shopSlotAdd`/`taskRefreshAdd`/`defend.otherIds` 全 zone/不把 node state 2 降级为 1）；`chooseBand`（去硬编码 gold15、`showBattleShop` 按 node≤7、`productAdd`、`band.level`）；`battleFinish`（`dailyReport` 绝对值/aesthCoin/dimensioncoin、band 解锁+`UnlockBand` push、`npcOutput` 驱动 dialog 删除/node 删 key、`dexNav` 部分、medal 触发）；`settleGame`（`reward.first` 6000/8000+首通资格、`reward.score`、`powerScore=50*min(power,target)`、enemy 逐怪计分、`scoreFactor`、0 值 reward、`base.score`、band_merchant、解锁下一 node+加 NPC/删当前 node NPC、quest 主线链、`mainline3_1` 去重）；`homeSave`（operation type2 建筑升级 `pdline_1→2/9→10`、`npcOutput` 主线解锁 node_11/z_2_3/difficulty_3,4/mainline2/music/story/成就、清空建筑删 key）；`homeUpgrade`（`mainline2_5→mainline2_avg`+QuestFinish、BaseRating/成就）；`homeShopBuy`（cookbook、ach2_12/13、unlockShopGoods）；`unlockTech`（`initial_2/5`→band lv2+push）；`changeDefend` 全部 17 步 deltaDiff=0；`eventChoice` 部分、`productionHarvest`（`harvestTs=floor(ts/1200)*1200` + 分段 rate 积分 + 10×窗口数；S1 4/4 精确、S2 差 1）、`getDailyRecruitList`/`battleStart` refreshPrice、`applyFinishStory`。
+- `applyFinishStory`（`story.java` 集成）：`/story/finishStory` 对沙盒结局故事（`Obt/SandboxPerm/sandbox_2/sandbox_2_ending_*`；由 `story_table.trigger.key` 解析 `mainlineN_avg`）按官方 `144-11`/`154-01` 形状：更新 `npc.normal.sandbox_2_node_home`（下一主线 NPC `npc_mainN_M` / `src.mainlineN_M`）、重算 `quest.pending`（avg=1 + 追加 `mainlineN_M` + `basenpcline`/4a 刷新）、`pushMessage`（`sandboxV3QuestFinish` + `sandboxV3Track`）；响应走沙盒结局分支（top 无 `result`；modified 仅 `status.flags{storyId:1}` + `sandboxPerm`；`mission/openServerV3` 仅在 MissionHelper 确有变化时附）；入口/引导/其它故事保持原逻辑；V2 仅 `sandbox_1_entry`（无 sandbox delta）。
+- `sandboxPermMeta` 私有节点不再经 `/account/syncData` 泄漏：`account.java` 出站副本剥离 `sandboxPermMeta`（DB 保留，`MedalHelper`（`bossKillsByDiff`）/引擎仍读）。
+- 测试：`T86=124`（changeTopic 新口径断言）、`T87=99`（投影忽略 `V2.sandbox_1`）、`T88=80`、新增 `T91SandboxV3NewTest=33`（eatFood/giveUpGame/changeTopic/applyFinishStory）。
+
+### 3. 验证（12-17 19:xx）
+
+- **官方回放基线（verify2）**：S1 229 步官方 delta 回放：第 35 步 == `sync_..._054-04.json`（0 差异）；**S1 终态 == S2 起始态**（0 差异，跨会话闭合）；S2：step2 `changeTopic→sandbox_1` 的 `modified.sandboxPerm` == `fresh_sandbox_1_state.json`（0 差异）；step24 后 V2 == `v2_progress_after_step24.json`；step25 全量回传 V3 == 切前 V3 持久化态；终态 == `final_sandbox_2_after_s2.json`。S1 step228 为抓包错误（`401 invalid version`）→ 排除。
+- **实现回放（第二版 19:25:48 jar / 同源 classes）**：V2 22 步 0 差异；V3 **S2 37/38 干净**（仅 step37 harvest 172 vs 173 差 1 近似，HTTP 时钟窗口下 38/38；step1 静默 medal 已消，旧为陈旧 modules 文件假象）；**S1 长局 219/229 干净，deltaDiff=0、stateDiff=0、selfDiff=0**（9 步 dirty 均为 battleFinish 跨模块 dexNav：7 步缺整包 capture-gap（请求无敌人 id）+ 2 步缺条目 step110/200；`sandboxPerm` 本体全程 0 差异；另 18 步为 homeEnter 等官方亦空 delta 的 no-op 步）。BUG 台账 64 条：**open 0 / resolved 49 / verified 3（036/055/056）/ accepted 12（approx/record）**。
+- **单测**：T86=124/0、T87=99/0、T88=80/0、T89=404/0、T90=322/0、T91=33/0。
+- **全量回归**：**134 类 / 2430 项断言 FAIL=0**（审计脚本 0 FAIL）。
+- **HTTP 回放（verify2，10000002 备份→注入官方起始态→逐条 POST→syncData 持久化校验→还原）**：**S2 38/38 干净（去时钟）、S1 219/229 干净（去时钟）**，9 步 dirty 同上（均 battleFinish dexNav 跨模块）；每步持久化 == 客户端合并态（selfDiff=0）、**`sandboxPermMeta` 0 泄漏**、无 HTTP/日志错误/兜底；10000002 备份→还原 len=949441 原样。`finishStory`（S1 after-step157 注入 + `ending_2`）**PASS 20/20**：top `[items,pushMessage]`（无 result）、modified `[sandboxPerm,status]`、`status.flags` 恰 `{ending_2:1}`、`npc.normal.node_home`（instId=14 精确；`KNOWN_NPC_INST` 标定）、`quest.pending` 0 差异、push 两条 == 官方、持久化 hardDiffs=0。
+- **部署**：第一版 jar 19:16:26（42,557,889 B；旧 jar 备份 `work/tmp/sandbox2/jar_before_1915.jar`）→ 19:16:31 重启、`Started` 19:16:34；第二版 jar **19:25:48**（42,559,280 B；v1 备份 `work/tmp/sandbox2/jar_v1_1916.jar`）→ 19:26:02 重启、`Started`；10029/6101/6001 正常。**用户主号（10000001）实机已试玩**：19:20 起 V3 多局（createGame/chooseBand/initRecruit/eatFood×2/battleStart/battleFinish/settleGame/unlockTech/productionHarvest/homeEnter/homeShopBuy/homeSave/homeUpgrade/nextDay/eventChoice/dailyRecruit/getDailyRecruitList/changeDefend 等）、19:20 `changeTopic→sandbox_1→sandbox_2` 双向（V2 fresh 生成、V3 进度保留、切回恢复）、19:22 **V2 全流程**（createGame→guideLoad→battleStart×4→battleFinish×4→extract→nextDay×2→build→homeBuildSave→eventChoice×2→settleGame）→ 全部 200、**0 ERROR / 0 兜底 / 0 返回错误**。
+
+### 4. 已知限制（本轮）
+
+- V2 仅抓到一个教学局流程（22 条）；**非教学局/未抓到的 V2 端点**（baseUpgrade/alchemy/cook/eatFood/racing/rift/challenge/shopBuy/setSquad/setSupply/removeSupply/discardAp/startMission/switchMode/unlockTech/load/settleDay 等）未实现，走 `/**` 兜底（200 空 delta，不 500/404）——需要进一步抓包再补；V2 事件/掉落等随机项教学局按抓包固定。
+- V3 未抓到/未实现的商店类端点（`homeShopSell, shopBuy, shopBuyRecruit, shopRefresh, shopSell`）仍兜底。
+- 近似/record：随机（windDir/shop slots/事件选择/掉落/天气）、时间戳 ±1s、`battleId` UUID、`instId` 计数器分配（部分样本 soft 差 1）、S2 harvest 差 1（跨会话 rate 历史缺失）、`medal.fts` 墙钟（离线对比）、`dexNav` 7+2 步（请求无敌人 id，需关卡敌人表）、干员 `troop.chars`/`detail.chars` 部分 capture-gap（4 名 charType=2、抓包无 characters 模块）、`sandboxPermMeta` 丢失时 idx/instId/harvest 回退近似。
+- `changeTopic` 有意偏差（保留另一主题；官方 delta 置 null + 切回整份回传）；V2 进度跨主题保留（官方未证明切回 V2）。
+
+---
+
+
+## 三·六、生息演算 V3 售货部族（商店族）补齐（S3 新抓包 12-17 19:34）
+
+> 依据：用户新抓包 `2612171934-1797507253`（19:34–19:57，91 HTTP / **62 条 sandboxPerm** + 1 起始 syncData；仅 V3，无 V2）。覆盖此前未抓到的 **5 个 V3 商店端点**：`shopSell`×21、`shopBuy`、`shopRefresh`、`shopBuyRecruit`、`homeShopSell`，以及现有端点新数据（`eventChoice` 商店开启/招募、`nextDay` 新事件、`chooseBand band_merchant`、`battleFinish` `itemSave`/`giveUp`、`getDailyRecruitList` 刷新价、`dailyRecruit` 新干员、`settleGame` 首通守卫）。
+> 资料：`work/tmp/sandbox3/`（`sessions/`、`_detail.txt`、`new_endpoints.txt`、`shop_spec.md`、`v3/report.md`、`verify/`）；笔记 `work/notes/_S_sandbox3.md`、`_S_sandbox3_v3.md`、`_S_sandbox3_verify.md`。
+
+### 1. 新增 5 个 V3 商店族端点（`sandboxPerm.java` 显式路由 33 → **38**：V3 26 + V2 10 + changeTopic + pinTopic）
+
+| 端点 | 请求 | 官方语义 |
+|---|---|---|
+| `shopSell` | `{topicId,itemId,count}` | 扣 `current.bag.material[itemId]`（不足看 trap）；`gold += shopSellData[itemId].sellVal*count`（wheat 3、beef/poultry 15、venison 3、shell/crab/water 1）；`items:[{sandbox_2_gold,total}]`；不计 `achieve_3_27`（21/21 样本精确） |
+| `shopBuy` | `{topicId,index,count}` | `index` = `shop.slots` 数组 **0-based**；扣 `nowPrice*count`（按 `shopGoodData.coinType` GOLD/DIMENSION_COIN）；`slot.stock -= count`；`bagAdd(itemId, good.count*count)`；`achieve_3_27 += 花费赤金`；`items` |
+| `shopRefresh` | `{topicId}` | 扣 `shop.refreshPrice`（18）；`refreshPrice *= 2`（max 10000 → 36）；按 `shopDetailData[shopId].slotDataList`/`shopGoodPoolData` 重掷 slots（RNG）；`recruit={show:false,price:0}`；`achieve_3_27 += price`；整份 `current.shop` 下发 |
+| `shopBuyRecruit` | `{topicId}` | `recruit.show` 需 true；扣 `recruit.price`（200）；`price = round(price*recruitPriceMultiply)`（200→400）；`troop.canRecruit += recruitBuyTime`（3→4，≤`maxRecruit`）；`achieve_3_27 += 200` |
+| `homeShopSell` | `{topicId,itemId,count}` | `inventory.trap[itemId] -= count`；`inventory.coin.sandbox_2_basegold += baseShopSellData[itemId].sellVal*count`（pdline_7=80）；`items:[{sandbox_2_basegold,80}]` |
+
+- `achieve_3_27`（"豪掷赤金"：在太阳谷售货部累计消耗 1000 粗制赤金）：`shopBuy`(GOLD 花费)/`shopRefresh`(refreshPrice)/`shopBuyRecruit`(recruit.price) 累加；`shopSell`/`homeShopSell` 不计（S3：0→5→23→223）。
+- 错误/边界：越界/库存不足/货币不足/不可卖/show=false → `result=1` + 空 delta（不 500）。
+
+### 2. S3 现有端点修复
+
+- `eventChoice`：休整店招募开关 `show = recruitShow && (day<=2 || band.id=="band_merchant")`、`price=show?200:0`（S3 48 day3+merchant→true/200；S1 71 day3+farmer→false/0；day2 true）。
+- `chooseBand`：`band_merchant` Lv1「初始携带 30 赤金」→ `effect.initGainItem.sandbox_2_gold=30` + `bag.coin.gold`（S3 30：0→30）。
+- `battleFinish`：有 `saveData.itemSave` → `rebuildBag`（coin/material/trap 以 itemSave 为准并保留战前已有 key（含 0 值）；relic/recipe 战前∪itemSave；`aesthCoin` 重建后加入）；`giveUp` 样本对齐。
+- `getDailyRecruitList`：`refresh=1` 先扣旧 `refreshPrice` 赤金（0 不扣），`refreshPrice += 10`（0→10→20，封顶 30，对应 `dayPassRecruitRefreshCount=[0,10,20,30]`）。
+- `settleGame`：首通守卫 `nodeClearedBefore`（结算前 `map.node[nodeId].state==2`）：重打已通关节点不推 `Track3`/`QuestLineStart`、不重复首通/成就/music（S3 61 对、S1 78 仍推）。
+- `createGame`：新科技 rune `explore_6 → talent_5_lv1`、`explore_8 → talent_2_lv1`；`idx` 消费/递增 `sandboxPermMeta.nextIdx`（S3 22/23/24；S1/S2 不回退）。
+- `dailyRecruit`：新增 `char_4119_wanqin` 模板（charType=2、level80/E2、skin#2、uniequip_001+002、skills）— S3 55 全等。
+- delta 整份/固定子树（Engine `fullMapPaths`/`forcePaths`）：`battleStart`/`eventChoice` 整份 `troop`+`shop`；`chooseBand` 整份 `effect`/`troop`/`shop`；`battleFinish` 整份 `bag`+`game`+`save`；`shopSell` coin 整份；`shopRefresh` 整份 shop；`production` 整份 `base.production`；`summary.baseLv` 强制；`dailyRecruit` 整份 `{slots,chars,currentRecruit}` 等。
+
+### 3. 验证（S3 批次，jar 20:13:29）
+
+- 官方 S3 回放基线（verify2）：62/62 delta 纯 Python 回放；逐步 state 变化 == lead `_detail.txt` 观测；终态 == `final_sandbox_2.json` 0 差异；**S3 起始 == S2 终态**（0 差异）；idx 跨会话连续 S1 7..20 → S2 21 → S3 22/23/24（注入态加续接种子 `sandboxPermMeta={"nextIdx":22}`）。
+- 实现回放（v3 jar，verify2 独立复跑）：**S3 62/62 干净**（deltaDiff/stateDiff/selfDiff/top/extras 全 0；RNG/时钟单列）；5 端点 `shopSell` 21/21、`shopBuy`、`shopRefresh`、`shopBuyRecruit`、`homeShopSell` 全对齐。回放说明：`shopBuy {index}` 指向**随机商店槽位**，回放时把实现态 slots 对齐官方该步前 slots 后严格比较（`rngAlign`，record；真实客户端 index 与服务器 slots 同源，无此问题）。
+- S1/S2 回归：S1 219/229、S2 37/38（engine）/38/38（HTTP）；旧 4 会话 99 步 0 回退；`T86=124、T87=99、T88=80、T90=322、T91=33、T92=22`。
+- 全量回归：**134 类 / 2430 项断言 FAIL=0**（含 T92=22；审计 0 FAIL）。
+- HTTP（verify2，10000002 备份/注入 S3/S1/S2→逐步 POST→syncData 校验→还原）：**S3 62/62 干净**、S1 219/229、S2 38/38；每步持久化==合并态（selfDiff=0）、`sandboxPermMeta` 0 泄漏、0 HTTP/日志错误/兜底；10000002 备份→还原原样；`finishStory` 维持 PASS 20/20。
+- 部署：S3 版 jar **20:13:29**（42,566,224 B；v2 备份 `work/tmp/sandbox3/jar_v2_1925.jar`）→ 重启 20:13:32、`Started` 20:13:35；10029/6101/6001 正常。
+
+### 4. 已知限制（S3 后）
+
+- V3 商店族 5 端点已全部实现（显式路由 38）；未抓到的 V3 路径仍 `/**` 兜底。
+- V2 仍仅教学局流程（22 步）；非教学局与未抓到的 V2 端点（baseUpgrade/alchemy/cook/eatFood/racing/rift/challenge/shopBuy/setSquad/setSupply/discardAp/startMission/switchMode/unlockTech/load/settleDay 等）走 `/**` 兜底（200 空 delta）——需再抓包补。
+- 近似/RNG：`shop.slots` 随机池、`nextDay` 事件抽取（实现确定性轮换 vs 官方随机；事件选择/奖励逻辑不受影响）、`windDir`、`battleId`、`rookieCharList/subProfessionList/tempCharList`、时间戳 ±1s、`detail.duration`、S2 harvest ±1；`instId` 计数器（标定表）、`dexNav` 7+2 步 capture-gap、charType=2 干员（wanqin 模板已补）。
+- `changeTopic` 有意偏差（保留另一主题不置 null）；`sandboxPermMeta` 仅服务端持久化（`/account/syncData` 出站剥离）。
+
+---
+
 
 ## 四、新增：游戏内公告接入（announce / bulletin）
 
@@ -200,14 +307,13 @@
 4. 地图无干员/无法布阵；单方准备仍等满；观战/表情/装备/技能只记日志；服务端不模拟战斗、hpCost 只写 f12 不实际扣 hp；f5 细节近似；断线重连等未验证。
 
 ### 生息演算
-1. **`沙洲遗闻`（sandbox_1 / SANDBOX_V2）未实现玩法**：只做 `/**` 兜底空 delta/`result`；本轮只修 **`重启锚点`（sandbox_2 / SANDBOX_V3）**。
-2. **蚀刻章 UNKNOWN**：`06`（食谱基准 4）、`09`（待开发区建设基准）、`12/125`（待开发区 BOSS 击杀；`sandboxPermMeta.bossKillsByDiff` 暂无写入方 → 恒 0）、`01/02/04` 抓包未触发解锁（已单测）、`medalFinish` push 形状无抓包样本。
-3. **近似项**：`shop.slots`/天气/风向随机；`productionHarvest` 产量公式近似（72 vs 官方 69）；时间戳 ±1s；`dexNav` 不下发；`medal` 仅 sandbox_2 13 枚接入；事件仅抓包 2 个；部分 band/科技开局效果仅覆盖抓包项。
-4. **`sandboxPermMeta` 私有节点**：`{nextIdx}`（+预留 `bossKillsByDiff`），不下发；老账号无 meta 时首局 `game.idx` 可能从 1 重计。
-5. **`changeTopic` 对已有进度**：保留进度（官方只证明空账号 `sandbox_2:null→fresh`）。
-6. **采购平台购买**：官方无 `buyGood sandbox_2` 抓包；扣 `tshop.sandbox_2.coin`/记 `info`/发物品/`modified` 形状按 `ACTIVITY_ITEM`+tshop 类比；真机扣款购买与名片解锁表现待验。
-7. **未抓到/未验证**：错误响应兜底；成就/音乐/任务推进条件部分常量；真机逐项 UI 体验；`sandboxV2` 全部。
-
+1. **V2 仅教学局流程**：官方 22 步回放逐值 0 差异；非教学局与未抓到的 V2 端点（baseUpgrade/alchemy/cook/eatFood/racing/rift/challenge/shopBuy/setSquad/setSupply/discardAp/startMission/switchMode/unlockTech/load/settleDay 等）保持 `/**` 兜底（200 空 delta，不 500/404）；需再抓包补。
+2. **V3 长尾**：S1 219/229 干净、`sandboxPerm` 本体 0 差异（9 步 dirty 均 battleFinish 跨模块 dexNav：7 步缺整包 capture-gap + 2 步缺条目）；S2 37/38（仅 step37 harvest 差 1 近似；HTTP 38/38）；**S3 62/62 干净（engine+HTTP）**。
+3. **`changeTopic` 有意偏差**：用户拍板保留另一主题、不置 null；官方为「置 null + 切回整份回传」；切回 V2 时保留此前 V2 进度（官方只证明空账号 fresh）。
+4. **蚀刻章 UNKNOWN**（沿用）：V3 `06`（食谱基准 4）、`09`、`12/125`（`sandboxPermMeta.bossKillsByDiff` 暂无写入方 → 恒 0）、`01/02/04` 抓包未触发、`medalFinish` push 无样本；V2 仅 `medal_sandbox_1_02` 由引擎维护（其它 V2 奖章无样本）。
+5. **近似项**：随机（`shop.slots` 商店/刷新随机池、`nextDay` 事件抽取（实现确定性轮换 vs 官方随机；事件选择/奖励逻辑不受影响）、windDir、`battleId`、`rookieCharList/subProfessionList/tempCharList`）、时间戳 ±1s、`detail.duration`、S2 harvest ±1、V2 教学随机奖励固定、`instId` 分配（标定表）、`dexNav` 部分 capture-gap、charType=2 干员（wanqin 模板已补；kichi/siege2/red 仍 capture-gap）、`sandboxPermMeta` 丢失时回退近似。
+6. **`sandboxPermMeta` 私有节点**：仅服务端持久化（`nextIdx`/`nextNpcInst`/`bossKillsByDiff`）；`/account/syncData` 出站已剥离（官方无此顶层键）。
+7. **未抓到/未验证**：V2 非教学局全部；V3 未抓到的路径仍 `/**` 兜底；真机逐项 UI 体验；错误响应兜底（商店错误 `result=1` 无官方样本，按安全失败）。
 ### 游戏内公告
 1. 官方公告中心若改版/换 CDN 域名/换路径：`OfficialFetch` 白名单与 `communityCDN` 前缀需同步更新（当前 `web.hycdn.cn`/`ak.hycdn.cn`/`web-static.hg-cdn.com`/`ak-webview`/`ak-conf`）。
 2. `data/cdn` 镜像只覆盖 2026-12-17 12:2x 时的公告内容 + 当时页面资源；后续新公告图片/页面首次访问走 cache-through（在线时自动落盘），离线 fallback 为 12:17 快照（旧公告内容）。
@@ -222,6 +328,8 @@
 - `mvnw -o compile` exit 0；`_regress_all.py` → **131 类 / 2050 项 FAIL=0**（T71 51、T86 124、T87 99、T88 80、T89 401）。
 - 卫戍：`PacingVerify` 268/268、`validate_pacing` 237/237、`Op300` 自检；真机 2 人 funny 连续到 r10+。
 - 生息演算：离线 99 步 0 BUG；medal 专项 0 BUG/0 WARN；HTTP 冒烟 BUG=0（21:14:28 jar）；采购平台 PASS=9；BUG 台账 6/6 verified（B01–B06）。
+- 12-17 生息演算 V2+V3 新抓包：V2 官方 22 步逐值 0 差异；V3 旧 4 会话 99 步 0 回归；新抓包 **S2 37/38 干净（HTTP 38/38）、S1 219/229 干净（deltaDiff/stateDiff=0；9 dirty 均 battleFinish 跨模块 dexNav）**；**finishStory HTTP PASS 20/20**（instId=14、modified 仅 status+sandboxPerm）；HTTP 持久化==合并态、`sandboxPermMeta` 0 泄漏、10000002 原样还原；T86=124/T87=99/T88=80/T90=322/T91=33；全量回归 **134 类 / 2430 项 FAIL=0**；jar **19:25:48 第二版**部署（19:26:02 Started，10029/6101/6001），用户实机已试玩 V2 全流程（两局）+V3 多局（0 ERROR/0 兜底）；BUG 台账 64 条 open 0 / resolved 49 / verified 3 / accepted 12。详见 §三·五、`work/tmp/sandbox2/verify/FINAL_ACCEPTANCE.md`、`work/notes/_S_sandbox2*.md`。
+- 12-17 生息演算 S3（V3 商店族，抓包 `2612171934-1797507253`）：官方 S3 回放 62/62 PASS（S3 起始==S2 终态、idx 22/23/24）；实现回放/HTTP **S3 62/62 干净**（剩余 RNG/±1s：shop.slots、nextDay 事件抽取、windDir、battleId、招募随机列表、时钟）；新增 `T92SandboxV3ShopTest=22/0`；全量回归 **134 类 / 2430 项 FAIL=0**；jar **20:13:29** 部署（20:13:35 Started；10029/6101/6001）；BUG 台账 79 条 **open 0 / resolved 49 / verified 15（含 S3 SBX3-001..012）/ accepted 15（approx/record）**。详见 §三·六、`work/tmp/sandbox3/`、`work/notes/_S_sandbox3*.md`。
 - 游戏内公告：10031 正常 PASS=115 / 10032 fallback PASS=74（预检）；10033 生产同构 PASS=81；10029 最终 jar（12:35:09）全量 **PASS=138 FAIL=0 WARN=1**（12:39:07–12:39:50）+ quick 复验 PASS=138；安全/缓存/回归全 PASS；T71=51、T89=401。
 - **部署**：
   - 生息演算最终版：21:14:28 jar（`hypergryph-v 0.5.3.0 Beta.jar`）→ 21:14:46 启动（pid 12636/40748）。

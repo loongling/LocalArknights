@@ -18,15 +18,18 @@ import java.util.List;
  * 生息演算（sandboxPerm）控制器：只负责鉴权 / 账号锁 / 读档 / 调引擎 / 写库 / 日志。
  * 全部状态迁移在纯逻辑引擎 {@link SandboxV3Engine}（com.hypergryph.arknights.game.sandbox）里。
  *
- * <p>已实现端点（21，每个端点一个独立 {@code @PostMapping} 方法）：
+ * <p>已实现端点（38，每个端点一个独立 {@code @PostMapping} 方法）：
  * <ul>
- *   <li>19 个 /sandboxPerm/sandboxV3 下端点：createGame, chooseBand, initRecruit, getDailyRecruitList,
+ *   <li>26 个 /sandboxPerm/sandboxV3 下端点：createGame, chooseBand, initRecruit, getDailyRecruitList,
  *       dailyRecruit, battleStart, battleFinish, settleGame, unlockTech, homeEnter, homeSave,
- *       homeUpgrade, homeShopBuy, productionHarvest, productionRefresh, changeDefend, nextDay,
- *       eventChoice, switchMode</li>
+ *       homeUpgrade, homeShopBuy, homeShopSell, shopBuy, shopBuyRecruit, shopRefresh, shopSell,
+ *       productionHarvest, productionRefresh, changeDefend, nextDay, eventChoice, eatFood,
+ *       giveUpGame, switchMode</li>
+ *   <li>10 个 /sandboxPerm/sandboxV2 下端点（沙洲遗闻）：createGame, guideLoad, battleStart, battleFinish,
+ *       extract, nextDay, build, homeBuildSave, eventChoice, settleGame</li>
  *   <li>/sandboxPerm/changeTopic、/sandboxPerm/pinTopic</li>
  * </ul>
- * 未抓到的 /sandboxPerm/sandboxV2 及其它 /sandboxPerm 路径返回安全空 delta（不 404/500）。
+ * 未抓到的 /sandboxPerm 路径返回安全空 delta（不 404/500）。
  *
  * <p>说明：21 个端点全部拆成独立方法（每个方法硬编码自己的 endpoint 名调 {@link #handle}），
  * 仅结构拆分；路由、请求/响应、鉴权、账号锁、日志、写库与拆分前完全一致，逻辑未变。
@@ -172,6 +175,131 @@ public class sandboxPerm {
         return handle("switchMode", secret, jsonBody, request, response);
     }
 
+    @PostMapping(value = "/sandboxV3/eatFood", produces = {"application/json;charset=UTF-8"})
+    public JSONObject eatFood(@RequestHeader(value = "secret", required = false) String secret,
+                              @RequestBody(required = false) JSONObject jsonBody,
+                              HttpServletRequest request, HttpServletResponse response) {
+        return handle("eatFood", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV3/giveUpGame", produces = {"application/json;charset=UTF-8"})
+    public JSONObject giveUpGame(@RequestHeader(value = "secret", required = false) String secret,
+                                 @RequestBody(required = false) JSONObject jsonBody,
+                                 HttpServletRequest request, HttpServletResponse response) {
+        return handle("giveUpGame", secret, jsonBody, request, response);
+    }
+
+    // ---- V3 商店族（2026-12-17 19:34 新抓包 2612171934 覆盖：此前未抓到） ----
+
+    @PostMapping(value = "/sandboxV3/homeShopSell", produces = {"application/json;charset=UTF-8"})
+    public JSONObject homeShopSell(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody(required = false) JSONObject jsonBody,
+                                   HttpServletRequest request, HttpServletResponse response) {
+        return handle("homeShopSell", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV3/shopSell", produces = {"application/json;charset=UTF-8"})
+    public JSONObject shopSell(@RequestHeader(value = "secret", required = false) String secret,
+                               @RequestBody(required = false) JSONObject jsonBody,
+                               HttpServletRequest request, HttpServletResponse response) {
+        return handle("shopSell", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV3/shopBuy", produces = {"application/json;charset=UTF-8"})
+    public JSONObject shopBuy(@RequestHeader(value = "secret", required = false) String secret,
+                              @RequestBody(required = false) JSONObject jsonBody,
+                              HttpServletRequest request, HttpServletResponse response) {
+        return handle("shopBuy", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV3/shopRefresh", produces = {"application/json;charset=UTF-8"})
+    public JSONObject shopRefresh(@RequestHeader(value = "secret", required = false) String secret,
+                                  @RequestBody(required = false) JSONObject jsonBody,
+                                  HttpServletRequest request, HttpServletResponse response) {
+        return handle("shopRefresh", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV3/shopBuyRecruit", produces = {"application/json;charset=UTF-8"})
+    public JSONObject shopBuyRecruit(@RequestHeader(value = "secret", required = false) String secret,
+                                     @RequestBody(required = false) JSONObject jsonBody,
+                                     HttpServletRequest request, HttpServletResponse response) {
+        return handle("shopBuyRecruit", secret, jsonBody, request, response);
+    }
+
+    // =====================================================================================
+    // 10 个 /sandboxPerm/sandboxV2 端点（沙洲遗闻 / SANDBOX_V2 / sandbox_1；2026-12-17 抓包新增）
+    // =====================================================================================
+
+    @PostMapping(value = "/sandboxV2/createGame", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2CreateGame(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody(required = false) JSONObject jsonBody,
+                                   HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/createGame", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/guideLoad", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2GuideLoad(@RequestHeader(value = "secret", required = false) String secret,
+                                  @RequestBody(required = false) JSONObject jsonBody,
+                                  HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/guideLoad", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/battleStart", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2BattleStart(@RequestHeader(value = "secret", required = false) String secret,
+                                    @RequestBody(required = false) JSONObject jsonBody,
+                                    HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/battleStart", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/battleFinish", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2BattleFinish(@RequestHeader(value = "secret", required = false) String secret,
+                                     @RequestBody(required = false) JSONObject jsonBody,
+                                     HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/battleFinish", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/extract", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2Extract(@RequestHeader(value = "secret", required = false) String secret,
+                                @RequestBody(required = false) JSONObject jsonBody,
+                                HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/extract", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/nextDay", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2NextDay(@RequestHeader(value = "secret", required = false) String secret,
+                                @RequestBody(required = false) JSONObject jsonBody,
+                                HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/nextDay", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/build", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2Build(@RequestHeader(value = "secret", required = false) String secret,
+                              @RequestBody(required = false) JSONObject jsonBody,
+                              HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/build", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/homeBuildSave", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2HomeBuildSave(@RequestHeader(value = "secret", required = false) String secret,
+                                      @RequestBody(required = false) JSONObject jsonBody,
+                                      HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/homeBuildSave", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/eventChoice", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2EventChoice(@RequestHeader(value = "secret", required = false) String secret,
+                                    @RequestBody(required = false) JSONObject jsonBody,
+                                    HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/eventChoice", secret, jsonBody, request, response);
+    }
+
+    @PostMapping(value = "/sandboxV2/settleGame", produces = {"application/json;charset=UTF-8"})
+    public JSONObject v2SettleGame(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody(required = false) JSONObject jsonBody,
+                                   HttpServletRequest request, HttpServletResponse response) {
+        return handle("sandboxV2/settleGame", secret, jsonBody, request, response);
+    }
+
     // =====================================================================================
     // 主题端点（V2/V3 共用；同样一个端点一个方法）：/sandboxPerm/changeTopic、/sandboxPerm/pinTopic
     // =====================================================================================
@@ -244,7 +372,14 @@ public class sandboxPerm {
                 if (userData == null) {
                     userData = new JSONObject(true);
                 }
-                JSONObject resp = SandboxV3Engine.apply(userData, ep, body);
+                JSONObject resp;
+                if (ep != null && ep.startsWith("sandboxV2/")) {
+                    // 沙洲遗闻（SANDBOX_V2 / sandbox_1）走独立 V2 引擎：ep 去掉前缀
+                    resp = com.hypergryph.arknights.game.sandbox.SandboxV2Engine.apply(
+                            userData, ep.substring("sandboxV2/".length()), body);
+                } else {
+                    resp = SandboxV3Engine.apply(userData, ep, body);
+                }
                 // 若引擎返回错误（未改状态），不写库
                 if (!isErrorResult(resp)) {
                     userDao.setUserData(uid, userData);
