@@ -1,0 +1,1775 @@
+{
+ "generated_at": "2026-12-17 14:10:45",
+ "base_url": "/loongling/localark/",
+ "dir": "data/cdn",
+ "note": "官方公告/CDN 静态内容镜像（文本已解压为 UTF-8 原文；服务时由 communityCDN 改写内部 host → /loongling/localark/）",
+ "sources": [
+  "web.hycdn.cn",
+  "ak.hycdn.cn",
+  "web-static.hg-cdn.com",
+  "ak-webview.hypergryph.com",
+  "ak-conf.hypergryph.com"
+ ],
+ "file_count": 244,
+ "total_bytes": 54433062,
+ "files": {
+  "/announce/Android/announcement/1025_1663316121.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 2168,
+   "sha256": "74311e521f9491b149786f70d64d6992c3990ec8ffcb7c069c01fb47c79b4597",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/112_1698131046.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 2631,
+   "sha256": "ef54d839d73a82f7dddb2f0796c74042699021b4495617393e4f4c0ea7a382bc",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/1515_1706872634.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 2685,
+   "sha256": "6801b71434e22f39bf6907e32fe70965e542843816366f40c50e2eacc8e06f25",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2022_1744100455.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1999,
+   "sha256": "8444fb2895aa844d212fb8796568df726062d2599d052faf9051a075cf1066ed",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2025_1744871777.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 13483,
+   "sha256": "709793fc169dc005baba26373c384dafe853055b8123484e28ae010763c5530b",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2028_1744872596.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "01f0475fa3214baeaa994a505f4be4b1b53e3129adc1e56fca4f843ae2b68e27",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2029_1744872650.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "95b8e1d282db24ec62c57e9980ff5eecdf8adfdfec9117473b0af3799f6a11b7",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2030_1744872743.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "ea5460784eb1da7137443e3c44f0b28bb41b4fba9636c48240af0703f1ae34d2",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2031_1744872835.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "bd3324e5599db6b055ea224994545ce04c7caa1a92517e2912a1d0422f6ae23d",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2032_1744872931.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "5f5834aaf45a253494b43f47d575b7b6676307e52afcf3ae2f5ec7ba476ccb36",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2033_1744873033.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "16517b98fffe0d7eb0e4009166cc4377d47562db167acc0b146b6c3eab7bed0e",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2035_1744873283.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "0f37324e43fb1e672913ca37037dc208f38cbf5bc3d8ce03af95738419de5337",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2053_1745659078.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 41047,
+   "sha256": "21258fab2efed3ebfad2b6b2d817376a0154e354e5f6e4991ad87b6c78fd269a",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2054_1745659236.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 7234,
+   "sha256": "82b4f5ce95ce859df664ec4c6f961ab407c95e25129eaa2781efedaaf5f91d51",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2059_1745975451.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1436,
+   "sha256": "fad7a0cff6ef2ee9b8b75ca4fdd19c3a5ebde1c6b26e253c6a410bfd025defb5",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2060_1745985088.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1428,
+   "sha256": "89f2429462b3bbf5a250b920d62b68088b4d90d6e8b5d83dba9eec55016ca309",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2065_1746073640.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1410,
+   "sha256": "4b27483d053538bbfa7fa0c296afe1b63da371d80d6f2ef96767f12517ed67f8",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2066_1746073787.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "dc100217727c8e99e04cffb0b42718addfc3bcc50e7cdd328e2361010b03b708",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2067_1746073917.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "672ac493eae7c1766562cac7d26f53f4120e0cc3510df5a8f7969aa0037d5c2f",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2068_1746074007.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1429,
+   "sha256": "9fff540ae781fee1b2efdf0df9b06f12b5ed0e6e52077b6e84ae85753f6402bd",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/2069_1746619406.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 3798,
+   "sha256": "d9f9d56a769478732494e5e1aa3a022ed23460cb08a255b25c03d863d4f55f59",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/announcement/942_1661249665.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 3528,
+   "sha256": "2f5b3392f4410c9c72190035ceb146dca1c690eb7a828051d1e9da7a3e67fac2",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/Android/preannouncement/478_1730418060.html": {
+   "host": "web.hycdn.cn",
+   "bytes": 2839,
+   "sha256": "b1b1b3f265a529786be5867278f6ba83cb4b08e50886a6cc263e992b95dd1e63",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/1025_1663316121.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 2168,
+   "sha256": "74311e521f9491b149786f70d64d6992c3990ec8ffcb7c069c01fb47c79b4597",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/1515_1706872634.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 2685,
+   "sha256": "6801b71434e22f39bf6907e32fe70965e542843816366f40c50e2eacc8e06f25",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2022_1744100455.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1999,
+   "sha256": "8444fb2895aa844d212fb8796568df726062d2599d052faf9051a075cf1066ed",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2025_1744871777.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 13483,
+   "sha256": "709793fc169dc005baba26373c384dafe853055b8123484e28ae010763c5530b",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2028_1744872596.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "01f0475fa3214baeaa994a505f4be4b1b53e3129adc1e56fca4f843ae2b68e27",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2029_1744872650.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "95b8e1d282db24ec62c57e9980ff5eecdf8adfdfec9117473b0af3799f6a11b7",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2030_1744872743.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "ea5460784eb1da7137443e3c44f0b28bb41b4fba9636c48240af0703f1ae34d2",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2031_1744872835.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "bd3324e5599db6b055ea224994545ce04c7caa1a92517e2912a1d0422f6ae23d",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2032_1744872931.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "5f5834aaf45a253494b43f47d575b7b6676307e52afcf3ae2f5ec7ba476ccb36",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2033_1744873033.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "16517b98fffe0d7eb0e4009166cc4377d47562db167acc0b146b6c3eab7bed0e",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2035_1744873283.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "0f37324e43fb1e672913ca37037dc208f38cbf5bc3d8ce03af95738419de5337",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2053_1745659078.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 41047,
+   "sha256": "21258fab2efed3ebfad2b6b2d817376a0154e354e5f6e4991ad87b6c78fd269a",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2054_1745659236.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 7234,
+   "sha256": "82b4f5ce95ce859df664ec4c6f961ab407c95e25129eaa2781efedaaf5f91d51",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2059_1745975451.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1436,
+   "sha256": "fad7a0cff6ef2ee9b8b75ca4fdd19c3a5ebde1c6b26e253c6a410bfd025defb5",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2060_1745985088.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1428,
+   "sha256": "89f2429462b3bbf5a250b920d62b68088b4d90d6e8b5d83dba9eec55016ca309",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2065_1746073640.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1410,
+   "sha256": "4b27483d053538bbfa7fa0c296afe1b63da371d80d6f2ef96767f12517ed67f8",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2066_1746073787.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "dc100217727c8e99e04cffb0b42718addfc3bcc50e7cdd328e2361010b03b708",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2067_1746073917.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1420,
+   "sha256": "672ac493eae7c1766562cac7d26f53f4120e0cc3510df5a8f7969aa0037d5c2f",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2068_1746074007.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1429,
+   "sha256": "9fff540ae781fee1b2efdf0df9b06f12b5ed0e6e52077b6e84ae85753f6402bd",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/2069_1746619406.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 3798,
+   "sha256": "d9f9d56a769478732494e5e1aa3a022ed23460cb08a255b25c03d863d4f55f59",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/942_1661249665.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 3528,
+   "sha256": "2f5b3392f4410c9c72190035ceb146dca1c690eb7a828051d1e9da7a3e67fac2",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/announcement/98_1698131059.html": {
+   "host": "ak.hycdn.cn",
+   "bytes": 2627,
+   "sha256": "24c5a008a23177992b8f9853a7afc0d952deb409d7bc216ca078fdf91b0a0d20",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/IOS/preannouncement/478_1730418060.html": {
+   "host": "web.hycdn.cn",
+   "bytes": 2839,
+   "sha256": "b1b1b3f265a529786be5867278f6ba83cb4b08e50886a6cc263e992b95dd1e63",
+   "content_type": "text/html",
+   "text": true
+  },
+  "/announce/assets/css/announcement.v_0_1_2.css": {
+   "host": "ak.hycdn.cn",
+   "bytes": 1878,
+   "sha256": "a8cc9e43915e31a9eb35e67b4f11c56bcb106c29fe4a0bea18e4588f78269a6d",
+   "content_type": "text/css",
+   "text": true
+  },
+  "/announce/assets/css/preannouncement.v_0_1_2.css": {
+   "host": "ak.hycdn.cn",
+   "bytes": 757,
+   "sha256": "f3c22a335a1be88c54c899608ded20fc78a063c5a6b6169d5c1c0bd723f02299",
+   "content_type": "text/css",
+   "text": true
+  },
+  "/announce/assets/images/announcement/header.jpg": {
+   "host": "ak.hycdn.cn",
+   "bytes": 11909,
+   "sha256": "27fe0c8fdaf4fd7c2df3d6ea826aaaf00684ff59cda7bb746d55fa42f79e6bae",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/assets/images/preannouncement/bg.png": {
+   "host": "ak.hycdn.cn",
+   "bytes": 104210,
+   "sha256": "b22fd2706d65197af4c97b6f2cd6c887a22912ec737515e6e42f149377be489b",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20190429/3ff4e01148f0abb084d9fb853cec9259.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 320919,
+   "sha256": "89720b5f6913c9a23e98b29c38c2f2df3cfc920e8e72bd8ca4323dd42b81e728",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20190501/d7d37158f351f6ed75323418564c6782.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 402207,
+   "sha256": "1d6adf71689302b540c8f9caa9d2b6660dd6ad5e14915e3175e1d58685556803",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20200413/52e13b4ecc80cebe29df89ee3cfbd696.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 503838,
+   "sha256": "ce9d9a8f04acc015975c128a3141ba762d765f381e81f8384d6e2e0c0a0ddeb4",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20250407/feb22f7a3df78e92b2d27a4665bd9330.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 352469,
+   "sha256": "d42fdebc55dc9af8ecff576f94f8658b3348baa7ae2038de0de5105e83765986",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/070707595a29de24b2673b9ef1d735f0.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 280729,
+   "sha256": "c909197cfff171cc0b582146d13274729d714d3f73d3759dcea823cef7079c5c",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/07402958fd5fe36d875869645f7a2626.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 291187,
+   "sha256": "6c1b5afabf0d067ebd2b5cef8afa0cf1ffabfeb97e6d86a7466c15faf8a875e4",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/0b68af171ec4df7660d22e547ec8fcf5.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 323617,
+   "sha256": "12d0583dd7221be9cd30486b35a8d9cd0ce82f84547f8e0d4050b70ce4a5a305",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/0d9526df9e5b8dcaa588de2f91d103e7.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 293849,
+   "sha256": "d32e0eb3a0f98393fe3c898ba28e48470699fd35213d8f06cc7d68e3c3a20d92",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/29167ae5a5ce6845b0302921c3b932cf.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 223297,
+   "sha256": "acd93208a5229953141f45f5cedfe9ca4ea0a5955cf2cb3420a2a3341aeb01f1",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/402a29c0b4b04b1b21ba8ad50663e54a.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 305331,
+   "sha256": "58bef4e5c071a3380691ca0738250b38408c387ef58e6318a329d5176838983a",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/421ce916b7cab31348667bb97a1a9c0c.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 363383,
+   "sha256": "defaa16a50b3f435ce0e31eeb2580e577b4ec4431018b7c6ae7135de9b263d2e",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/463de627f2565125066870ba36f4b138.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 304791,
+   "sha256": "4f2dd92fd23b41371f650eaec96ec9c9201ffa7459b81c82fac614a764c89a5b",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/4eb8192518fff5490fe4a2beb6de1e14.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 203576,
+   "sha256": "5a9d759078f116067d885385f474ed4651af12409d149d39c94c27919f5ee2ef",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/5141537fa345d2f4b1c6220bcfe26c3f.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 312658,
+   "sha256": "4eb67cebcf4408ffd19a99e90d12d0d6860b98e87945bd4b7169b5c7c562122f",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/8c956825d8eea05cf61fad378e2dc0fa.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 332622,
+   "sha256": "9ca088be9482a062f0accda4ef7f984268138411f9a5bfc7047b8a0b074036d2",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/91a33dfe7217eec9367bfc2e5d8d2f80.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 420425,
+   "sha256": "f01ed6aac51044592e39591e8506a67f543d10ffc399017c90ce675c8ea04508",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/cfd56a34beee525ca5d9123cd483f19e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 280238,
+   "sha256": "dfdce6e6ad952fa1b98caaf2e1404549a9efc93728bce006937ca9c0e19e10bd",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/d93047752d02aaebb804b8f790ffbc0f.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 180200,
+   "sha256": "04e7d6f716bf136164672edfac0b69630a1efde17d0185929b794b30607c016b",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250411/e92c6c3719df2a70d9007d3e760d595e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 333770,
+   "sha256": "fdba96e2992573b17bf48c7b5100e749af30f70d6f3ac2610c6202eccb1612f9",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/0b6a59a7e62954b82a790dbc8ff57c57.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 408046,
+   "sha256": "5af23f8d00d9e0ad2b11f22470502f2becc712cf094d2051cbf4f007aa21e086",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/1b5373062096bccf415bd65272ff381b.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 486716,
+   "sha256": "38f2f3697fee8981a9ffd69be3ecc07a7f0d516001b08474e3d9583e1faed03e",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/4120fa912c3ec75ba3dacd45f7dff294.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 417384,
+   "sha256": "93a90b3f875998e27e5d75f33f9a40eda09b1d6616e82bd5b1572f4e4439c49d",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/429fa63f9ca91b8d8a78751d78a23759.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 417642,
+   "sha256": "f38244db3d0512a78c10589ad8f9f9f6ec99435bb5617b61effdc0c223a6bfdd",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/b67f4cab6301cbdf3037196cceb8b18e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 434638,
+   "sha256": "3d7a5ddd9460ed8e84a31a949f7788cdf849de0854dfb47602686ce59feaee3e",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/e81b1136bc5f7738c953b4173f545ef1.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 497387,
+   "sha256": "637bf9ad7dc08c9961ba0e8bbe529546f0afa98af74e4e680fb826f1a78be05d",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250417/fd70f483084dbbded70a55d1c7c04f94.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 478928,
+   "sha256": "bdac68b29f1b56c024e64f71b6ed3430fd91e1e5a47584863466b320d5321bad",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250430/95d9384979d3c6db042a9f9df6f609e2.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 2414477,
+   "sha256": "c6f15e1af5741298d714fcfc5d4069707468b059497859a9da2e162a49b2a04b",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20250430/a5039b5483f8128a39bc2da0524a8964.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 510770,
+   "sha256": "16c4a168b010c176f90d3da3e9267423f590ce906a760ea4a63aeefc87a74cfb",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250501/2cee3dc78a1c3ea188fc9adb5ad7a959.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 362987,
+   "sha256": "2cc6ffd4984c361985b796b66cc1656d319652a872ce27f3ec5d8efc7581fd7b",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250501/521995b6ca369994f769f2a95c4e9d4c.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 473584,
+   "sha256": "8c063c378a8638956897ecc590266974ee0b348e31c9e0972703bc2de78a291a",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250501/52b6f3c82a09b4c53d12e03e40347ff2.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 476485,
+   "sha256": "631d42bd509b7461a4b1b9db64ee0745ff44af2fc9b8c1764ed233187f386fc1",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20250501/e8d218954f631064ca405982b52b3269.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 497677,
+   "sha256": "edabc4b780c903f66aa86d48d709fa203ba466acb9ade2915d0dd2d751ddfac6",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261113/71a169ce15fed463d581bee348566690.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 1028099,
+   "sha256": "45e7e3f02ce503c3c145c01d5b59da774163aaee6b0f527171d66f7905dbdfa9",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261113/977715c60aae8d41bdd85361320065e7.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 239098,
+   "sha256": "56d7e56136b4f0b3eb7c8caa34da205180b097a3635bf216a95a18a5aa7fb828",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261113/9b654ebb34f9995c8d227a7cf96ce212.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 308411,
+   "sha256": "ab8e441ebd30152f6f840c22a02f871f80d65a51bb20e70a153d9f1da3c63e90",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261123/936febf6a84e4dcca4cbf2bfc831d2c9.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 298104,
+   "sha256": "f8b2f42a6f2e4919d878177cea93eb7fe7269684663d6955f94956d13194c101",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261124/1681e2ce74345196b69273b68a9dc91c.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 360535,
+   "sha256": "b711be59ac430f314e82cb923c8b7565be436fa7310b21a9ea449ce212fd0809",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/25fcb7c80f9bbeeb6af25e3ad237ab9c.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 346809,
+   "sha256": "1c7eb131496ad24aa3de40524f30f8e744d252df317354ee1f691e6ee8c2ada3",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/450fe52bb54e8caebdd2e618f23f2e4f.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 372108,
+   "sha256": "35ab58749a3b304ac2585fe689815202a50891af494ac6a2abdf1532c05f5ff6",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/687a26543e7d8cb8efaf2b6272f6f842.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 387543,
+   "sha256": "fe257c29efbd524316bc516338e393ffad8394c277483ea587055783c52d3e61",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/6b27a47d3fc72d9f7a5c7fd472543a01.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 436529,
+   "sha256": "2b1fcdc7091fe7b4f33f9bc968c0391e0d561533dc36a0aea324d3f8d9077794",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/7a2512097f473063870bdcc4bbd1ab7f.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 443211,
+   "sha256": "a96b7bb4ab98d535c74c4481e8d1e45c57bb66ec0bafe09232168cad31651abe",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/8d5ba13e8dbd17d646066611d79a618c.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 347542,
+   "sha256": "e0b239eb01149c97a13d6a9708bea54a296738958fc22ec18563679d0f1d61d4",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261124/8fbbed7fb461e996e720d76ed5090399.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 363443,
+   "sha256": "adb0326d3689d25e5f339f388359f8a0798c1465359ab65adad311214f319cf1",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261124/9ef72342eef6de9c568dd48f6382c98e.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 357733,
+   "sha256": "4a93ea4a2bf6d32e5569a8794fb8b031d167a8eac670f2318640f462c499d375",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/a1a63b9322668f92382614bf80e446cc.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 415671,
+   "sha256": "8a9b5e22662db3b1b15d574b148517bd4a1afc91d4ef0232cbae9edbb6a67ec2",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/ae6aacf4c5f644430b7559e1263067e2.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 391051,
+   "sha256": "362110728dc03c337ec78dbf39b17d9cc4a374ec3048f59ed1398ed44240b10d",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261124/bcd22963885b6b1f3d24ef47b67f7d0b.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 397327,
+   "sha256": "1692fb1ab8278cf74b356e5eca4a78bac22d357688f0519d5a0b1b7551ba7806",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261124/e3ac996f5b97d10fd30a491c273e83d5.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 304334,
+   "sha256": "bc66b560de698196f11968babfaad6bbbeae8bcb33ee4950ab5676b3e831e70c",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261124/fb7a86a230174193e22ac7b8007b5979.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 504207,
+   "sha256": "1cf6efc4ea57450a8858840ea19f70634b0ecb650b1166f74c0fa25fd5e0a52a",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261127/a8f15f08bb1dbaf15cd8a9fbbbe64f9d.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 1229645,
+   "sha256": "4dfd89f9f97fb8dc579acc0452c5e7881fed9110ee2a3ac8bbdfad09f029b460",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261201/9dd4a6ee5b08900cd4381d1796a9dbd3.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 1251241,
+   "sha256": "2de3945f1bfefa59e62faba7737e95805ae6d5e05f03d5a9ea6a8ab204ba10ff",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261201/d126eaa6c2990cf3143dbd3c6f8bdefe.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 406492,
+   "sha256": "d04e18438ac754c4e79c04d065dc469cb67f1cfffb6fed28c41a930ad6397190",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261201/dd6dcaaaf7042bd133936f16b9dff438.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 1199133,
+   "sha256": "bac8bda35018f50f6314ef6031899b935a1de7063880218c86f29b4ef90d93d8",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261202/3fc24ace61aacd5f34b28efab1b56fdf.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 912792,
+   "sha256": "899a4d08a63fb49436e89ca0a3d4ebcc56f3ae928d0f1fe65df25d440ebe9936",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261203/aa88b998e3af4d9d71070ee1189142a4.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 2544038,
+   "sha256": "e973c8d42e35c2c4db23c5be752f5ef314af18cfe781d86e5400606d5902a77e",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261207/2a3612dd808f64955ef47dfbb7b56579.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 400347,
+   "sha256": "5b20d39a99f0335c9516c9f6d6883a84f532ad9598c5a44ed1b26e12e278a509",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261207/2daf5baeb42362732159b8122f83f9e4.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 444204,
+   "sha256": "25bba6694678d743a960ce2dc5d358f90e70ab01b0da6c8d5025fe0ce6a4c448",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261207/400f5f0fd548ffd6d5f8b86753c4c9d5.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 347462,
+   "sha256": "721979e289bf8f8601b8cf17a543c5126fcfefe9f1c96beea98c6551acde754f",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261207/786201c03d6871354af45d33119f2442.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 369217,
+   "sha256": "5592e654748d8de76bc2a5bca7035630261dd2fd4b4b1bbf5c332473246cc08d",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261207/92c94632fd0d75a7ff78892bf6569f23.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 449955,
+   "sha256": "b4c356225060adcd2c5aed0941bdd853599b4a018eb0c4eb6b111908f2c6ae91",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261207/bd11ddb9bd586e09aba56952f3a1209a.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 400040,
+   "sha256": "d3c849e4902303d37bb618d9e00b0fdac368a6177eebc83605a1f857bb9e58a2",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261207/d31fa77a4bd7562eaacb916a1b1a2287.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 378456,
+   "sha256": "f0c643f549665139ac5eda4969c0e57fe6cd0b711635be3948d53b74f04a4f0b",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261209/4b2cdee2aa477ba05407d1d10e80c626.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 1873725,
+   "sha256": "d1c537b24cf98bc8008878607b0130355327822332b2ad8fe23f7baae5198d1a",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/announce/images/20261216/327c47910b7dce0215c903d2fc132825.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 434292,
+   "sha256": "d603e6de95c43638dd700ce46dc8e429b1348e6d09f2daaea8d4b25d1117ba6e",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/announce/images/20261216/5ce296bdd6cbc41c7bd7f9d3d35d6682.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 284142,
+   "sha256": "5e45e0018cbd84a5c19ef9e23ade5f801901166f41ec17084f920cfbdc80ed2d",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/arknights/webview/233.94c56d.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 3312,
+   "sha256": "06722abd35d10abfc1fd711168332de30b70e2d0bbb12d08e37fa11e6f8096a1",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/arknights/webview/717.fe47c6.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 3437,
+   "sha256": "57f779f94a8daa6e0e68421e080b9e66da746fffec214be0404a11c775821626",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/arknights/webview/816.4a343d.css": {
+   "host": "web.hycdn.cn",
+   "bytes": 37057,
+   "sha256": "45500e557d8c83492ea695cf7fd4d2d5b170c27af39e9291836fd23f7d01bc89",
+   "content_type": "text/css",
+   "text": true
+  },
+  "/arknights/webview/analytics.41f07e.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 90,
+   "sha256": "522e5c67626cfa3bbf544f30a555cfafe6acb8105f560bdc60418c5567de4559",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/arknights/webview/assets/fonts/AAA-Wunder-UI.ed2731.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 34736,
+   "sha256": "b1216d2bdd530d0c8c41644b158097dcd74633cf613075b870a78167b2bd7822",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/AgeFonts001.30f54b.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 9488,
+   "sha256": "23cccf2f1824adbac8c920d79c26cbaf7936d0cedbf97a1e48f3474cf56723ce",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/AgeFonts001.e644b4.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 20344,
+   "sha256": "9cf015cf10b97b51f1b4d49eba64e64fc21c4e1e3899c9892b0f21bf24d38c2e",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Bender-Black.3135c2.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 15924,
+   "sha256": "589aab2f3a26a9807eeb3a893983d4170d11ca5ed5c1d5d0ca096c998ecbc68a",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Bender-Black.4cc29d.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 51148,
+   "sha256": "7b4024537020fdf172c73e417cd5027b13d4612d339c32dbe3afe8cf2957d305",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Bender-Black.b66d0f.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 22780,
+   "sha256": "aa2755177ee65a39968993db8ee646ecf95f543944b24499326d3a4d150f745f",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Bender-Bold.3b8706.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 50864,
+   "sha256": "0e6e2de6eb062c6220d021a000f89977c42af87b8aa5f9ce452011d2bb90ef1b",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Bender-Bold.76089c.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 22744,
+   "sha256": "f91f8e083da97105d60245ebf3a08dcb262a547a743bacde1d19bcd4f8423bde",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Bender-Bold.c7a283.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 15844,
+   "sha256": "261c87a050199f574680e13596e8e118c74cffc05753fada6fd099b23d9c61e8",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Bender-Regular.65738b.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 15528,
+   "sha256": "6a18cbc4b752626928ec68f22dcdcd031bf7b033153bc35539386772dbdf2728",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Bender-Regular.691dba.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 22428,
+   "sha256": "f408955ec690174c3db19d6321c3cf4cecce6d48d9ef7e3471421d5192bf7ab5",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Bender-Regular.8a0fcf.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 50252,
+   "sha256": "c7127e77ba0412b7e6ba68133aaa1f152597e9becb1233bb83a2f38da83da1d7",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Black.67c5dd.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 23796,
+   "sha256": "d63c283c42936265aa15fa1b679394090dfa924aa26eff31e1a397b849cb2bee",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Black.824688.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 70760,
+   "sha256": "ef3b91023d09d04dae31f0427e0995b1dac99dc6f7a110cdfe46177f98777459",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Black.e5f66c.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 29396,
+   "sha256": "9c6ca1982c32a17181dec86a0382a58ac1116b5b9de5a64808ba89fb2446b7b7",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Bold.087f74.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 70144,
+   "sha256": "3eb2ecf138e7cd6f637ec43b74032173f0daa6aed4ac72accd85e6da603471d3",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Bold.557de9.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 29980,
+   "sha256": "b6926db9ce4c5909868bcc3c80d408b179004933a76dd310486ed65b93b719b0",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Bold.e68894.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 24348,
+   "sha256": "c380e34f34c2ba91cb3d04db4a9b38d73c1c7704b5f8cffc7d1fc910aa4ccf2b",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Regular.0e97b8.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 22796,
+   "sha256": "8156d19bc3bb5108f03d00759e8fb5b6c64f7ec7e550b82d909db0d55c227fb2",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Regular.6a60dc.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 68812,
+   "sha256": "14bb92360f3b2cd9428b2ad5951c1c108d89b431b68aea3b2c70e7007d7a58d7",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Cinzel-Regular.71edca.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 28316,
+   "sha256": "810beb604c2ed44fe1a7e073b36a4e45244033037370170f3ac8ef60258ba069",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/CinzelDecorative-Regular.488bbc.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 60540,
+   "sha256": "38a8b7f06492b2fc240b9a45b3fb83c995a9c9d548299ec022399af277c90c46",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/CinzelDecorative-Regular.60e702.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 21280,
+   "sha256": "48fcaf6949c279cdeedfd7639617ad5c474a75378f5fc3c91a5b9855d7514ee1",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/CinzelDecorative-Regular.f47d41.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 26908,
+   "sha256": "484b98b1a9b30cf2d2444f8fbcf48c61eb9a6f952a2c7f3a02a37d8006658982",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/CrimsonText-Italic.53735e.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 45748,
+   "sha256": "e40421d88e74aaedc2661f916c98d07a23a56405d21ae24cd77feb16b149fcf6",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/CrimsonText-Italic.65f62c.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 109440,
+   "sha256": "39e05588f475a3f754f452c3ab1079902f990dca0c7ab912c93efa986189fbb7",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/CrimsonText-Italic.75498f.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 56548,
+   "sha256": "0caefa0ff9b2ae55ef38c2097f068c9797896c113413bb6d062fb9d1efb8c39f",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Gilroy-ExtraBold.930aec.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 22780,
+   "sha256": "e97c4d4b5cd60f83c86260c2010950e4a9253ded75899e5d80de05f4f17c10ae",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Gilroy-ExtraBold.c72343.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 17992,
+   "sha256": "934c42ccfcc236c582d280a00b29fc8d30dcbabe228c3a37e0622eda5ec62970",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Gilroy-ExtraBold.d70cd4.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 49016,
+   "sha256": "5f0fc209da610211e2c5cacc33bc30f960535d3fbecbaa062dd0047d6f2a5f4f",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Gilroy-Light.38bb86.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 46636,
+   "sha256": "b47b208882e26c034af6842185298f0a07bd406340ac0ab3ac1af1272ce3d56c",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Gilroy-Light.f219a1.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 66024,
+   "sha256": "577d17aacfc792a0988b610e27e2953cd32a328500e9358e51ddaeb5044006e2",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Gilroy-Light.feb2c1.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 147360,
+   "sha256": "6065a29669b14c2af2d139a40e3087f48819ce4715c47c4cba858a6cc44665bf",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/NovecentoWide-Bold.0af594.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 72172,
+   "sha256": "7b73fe2658b87fc4b402dcb787208c2ce4a22fda7b599d2ceb689ce6fab6a08c",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/NovecentoWide-Bold.755cc1.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 18660,
+   "sha256": "20784f6d1b7313b433e48794aa6d9d0a665b32be4b767704223c3ec7b3183ecf",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/NovecentoWide-Bold.a3fdbb.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 24548,
+   "sha256": "bc69d6febd86ca4506f2deb05d7cc0254abfd5cf99e64ef721156fd4608d0301",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/NovecentoWide-Medium.592b3f.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 25104,
+   "sha256": "9e788a77abc8e4d4465127c1e4e60ce63939f308ccc40ac38b2d142b45c06e9d",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/NovecentoWide-Medium.718984.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 71660,
+   "sha256": "bff4c13fffc181ca6b89b59188a3f07a0cbbbdeec8b6a82f6d10c4c0f689e01c",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/NovecentoWide-Medium.fb69ff.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 17168,
+   "sha256": "c09e658915c4ad13c0aba16619b5e96a5f5ecb6ed40fca3823544f5ea7ef5090",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Ovo-Regular.cf9819.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 17604,
+   "sha256": "ba36f8bf6e4cbd61daa2cda0f619d7e0d5d037741461350b08a515733ba80e08",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Ovo-Regular.e86e2c.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 22204,
+   "sha256": "13bc4e9a0090e2da95236fed40c9f76294953f451492318ac8742792165b3137",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Ovo-Regular.ef2149.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 47676,
+   "sha256": "36f8e3a5f83c5c2d31316f81e9c7974542ee9eba5d701eaf82090ad50d749e84",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Bold.6cf474.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 249948,
+   "sha256": "04e6f33511eadca2c8f5456f50a3db4aef410173bbe3fc8158d4032d2baee5df",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Bold.7ded87.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 132492,
+   "sha256": "2af1034edb2a29e75bd7dd12253f86d37b4d595d9a3c35087b6cf7054928a5b4",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Bold.a5b085.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 167268,
+   "sha256": "8a94d33d9de44fe03f69d76de38f0739a1821a9d3a36cca652a2d672972e3617",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Heavy.1f04f9.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 120380,
+   "sha256": "aba7849f6ca6fba174871377fbb7b2c7b1b71fcf9d8293e1563fd61107742a51",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Heavy.545645.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 230216,
+   "sha256": "4d844765bd15852b638bd0b814435a3f1cb3b47a8089336442483516727d1ae6",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Heavy.b39e3c.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 152972,
+   "sha256": "0c48af46e6f19617181916d93bdf2160b80bae5108dd8283cb45aef0995ed4cb",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Medium.64eed2.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 133656,
+   "sha256": "b125862d90f2eca777c320e30e16a91425d7b6d25a28c0371b860dc0c2cc8abc",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Medium.822498.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 105404,
+   "sha256": "b130dad8d14ced0e4595ffbcb78a2a785f857c1b2a136f89423e3f1720eee672",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Medium.9faace.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 204284,
+   "sha256": "a9c932056ff36a3db244ef9b984f93e6f9a669ab66d9c544471b21154562ead7",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Regular.0d15da.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 186060,
+   "sha256": "47f97a591ac21aba0db45f0ee3f6afda923f7d8803da12d4f473a4a3c6464511",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Regular.b529f5.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 93880,
+   "sha256": "7efd9d88b94d5a13f588f3a74787c6bd3c2ed06d7dc9762326651d7562fa0605",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSans-Regular.d14658.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 119908,
+   "sha256": "54819f8cb2b8c3d6ca15786287c69b2c533327ded94220138586b4bb27abe17d",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Bold.381b75.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 91792,
+   "sha256": "9dd38382d6e5cae3c4c317855b6e6df90ae0752a4fc15580d6518b30349d9b57",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Bold.558afd.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 151348,
+   "sha256": "79102da0e8761ef6e13f73a74a203a879e60f58097209d5eeef096d443da7da1",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Bold.c38626.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 71352,
+   "sha256": "a2dbe6bc3dadf991d6fd36ff9a3a27fccb5d0e58d564c4a517f14c893a08212e",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Heavy.0b6287.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 71188,
+   "sha256": "74af2ab1407f3f8fe155543464aecb8ae93a2cd3117f6bbab0a9a944ab20e1c2",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Heavy.729358.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 150660,
+   "sha256": "5cd7fc94a6519f6290b86131af566f5a01a54502a0cbf7e0199378aa64b489b8",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Heavy.86f14a.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 91216,
+   "sha256": "ee75d2e2c6ee0cb1f0a83fa7ce3417f003bf3f4ec90049daa846f23ba5d6b1cc",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Medium.757b1c.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 219040,
+   "sha256": "1572876696cf1e751fff868013c793c7fb01df514d9a960cfa86064250c1e5ae",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Medium.82f9da.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 131828,
+   "sha256": "ed790af36998569efe643b0d9da1b19b1839f16e85d95aac89969ae52ec9f2f8",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-Medium.d799ee.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 101720,
+   "sha256": "b85080ca1deca1d2f724aa505ed237ace1e6da163d3cd89868b8b4075163e2f0",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-SemiBold.78edd1.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 85240,
+   "sha256": "c76d1ccf478373863be2e712b808cb975bd4da402e526d3068d5f8f4152abf5b",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-SemiBold.b3f3de.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 146372,
+   "sha256": "4a6c87c6140cdc92f08a3817d72ca6e4ab2c6f0a2542fc147610b24f0b8b4114",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/SourceHanSerif-SemiBold.f16903.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 66040,
+   "sha256": "76d79827c69466300c9300806f67a1ffbe518a1d97b38e1fd1eb179bb07e9d21",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Stoke-Regular.082db0.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 57808,
+   "sha256": "0d4ff261ae3675db7440b9e2602e4bc3b3b4b54fff5cf78ad7ffac9cd82ff530",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Stoke-Regular.272bb9.ttf": {
+   "host": "web.hycdn.cn",
+   "bytes": 133340,
+   "sha256": "da50d1746c29010693ff20832aeb0caa94b3b0566443057341e6df3c715df8b2",
+   "content_type": "font/ttf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Stoke-Regular.6797b5.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 45008,
+   "sha256": "98c14a3a66692501026c5591e9afcaccda5befdced86f8b5cd95a44ffa90eb73",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Voynich-Regular.214f01.woff": {
+   "host": "web.hycdn.cn",
+   "bytes": 40892,
+   "sha256": "d64b8a643a5e53e4d36dd40f4f998545babe488d1200c050e4bec2d78b9e0e62",
+   "content_type": "font/woff",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/fonts/Voynich-Regular.ee91b1.woff2": {
+   "host": "web.hycdn.cn",
+   "bytes": 40064,
+   "sha256": "ed2a0732ec52f8b637c039f543d45bac5d6cc79c61c18ee561a4fbb37e75a0cb",
+   "content_type": "font/woff2",
+   "text": false
+  },
+  "/arknights/webview/assets/fonts/Voynich-Regular.f6b4c5.otf": {
+   "host": "web.hycdn.cn",
+   "bytes": 85076,
+   "sha256": "8480945b96988ad8278e5e32188c770b1f697b17f53db5e12fc8fb6051951183",
+   "content_type": "font/otf",
+   "text": false,
+   "source": "cache-through"
+  },
+  "/arknights/webview/assets/img/chaos.a547d9.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 8171,
+   "sha256": "2591a6718e997afcbaaf822a25ed4946c68a762bec3c983663f5a8ca92e15ef3",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/arknights/webview/assets/img/header.bb67d4.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 45104,
+   "sha256": "0f6ff09b86396f10857139936adbb492ee00f7618c8b85f73cf89732379ab26a",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/arknights/webview/assets/img/height.944c8b.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 9230,
+   "sha256": "77d98ec907bbe1c41a118c1cbc5b183be7f1d37b80323e6ad3c1d01dead31e67",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/arknights/webview/assets/img/rhodes.739d79.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 17206,
+   "sha256": "6f475fbd69c29cecc59085ec1f38ef3d9c3f63780225149167ca63a6441da31b",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/arknights/webview/assets/img/take-a-rest.28bcce.png": {
+   "host": "web.hycdn.cn",
+   "bytes": 8839,
+   "sha256": "f2700043aa4e9612fbfe59606981df88f77103fb5eb11951d08cee63f29a8724",
+   "content_type": "image/png",
+   "text": false
+  },
+  "/arknights/webview/commons.98dcd4.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 410414,
+   "sha256": "46c4316b4e99956446b419504df7b22dd867307861948dcedb609eaffa6874ba",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/arknights/webview/favicon.ico": {
+   "host": "web.hycdn.cn",
+   "bytes": 32988,
+   "sha256": "b0e493e82918f22edc4ff8349bef98ac2c3d99a672d9764b3f3acc922d7416bd",
+   "content_type": "image/vnd.microsoft.icon",
+   "text": false
+  },
+  "/arknights/webview/game.207c53.css": {
+   "host": "web.hycdn.cn",
+   "bytes": 32341,
+   "sha256": "158d1fb64f5949a6a59bc7d00512db4f745a18ae276519e941979cd1ef41fcfa",
+   "content_type": "text/css",
+   "text": true
+  },
+  "/arknights/webview/game.785ceb.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 21584,
+   "sha256": "ef3e784e6a7d99fd0781c28069ff3604a1a71208f3424ee41579b3db752048bc",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/arknights/webview/game_i18n.bb06fa.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 734,
+   "sha256": "5cb7e216d4e97341fcb5bb11840436dc589dae52ceee88187d9c326f8f093089",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/arknights/webview/react.997cc0.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 135959,
+   "sha256": "9126d5cd4dd0fee8c0a8564c3b60c01445651ba3ef62a02bbf70b8b3758a6057",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/hg_web_sdk/lib/3.0.4/hg-web-sdk.min.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 73073,
+   "sha256": "f11660d4df452ee98398d47a96561fe299ef6655b0ac7d910b218e3f67714cfb",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/hg_web_sdk/lib/sdk.entry.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 7465,
+   "sha256": "5a2fbb6443d6c568b684db2831fbdbcb7b0d9e1811bf4d34535d1e59eff6eb22",
+   "content_type": "application/javascript",
+   "text": true
+  },
+  "/staging/announce/images/20250425/039d82d79e00c51aa768459bc1842066.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 296424,
+   "sha256": "dff50036c871a1cac4a95e5930ac6e834c86a7742bad1f168146df492a7ee5ef",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/0d0438b49b0ba235b976c33a00966582.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 453186,
+   "sha256": "c27cab9287037c493b68a0b706ad178057c330c5eca6bd7d1e6b54102a94e51a",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/1536c6be2da8ccfb1775ae267d1df40b.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 448707,
+   "sha256": "673f9a368171fb3276a9c40991e33137dbbdea776c26ecd82a98517ebd26ce5e",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/1f843c4ca2f9c86d5341f5bff68a6bcd.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 469233,
+   "sha256": "6ea0fa1af3594e9eab79a701b01c07c5bfd3dd1648a37c0d2d4fe2c26628b17a",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/2588d08bb622c391edc7a823dccf0c6e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 454831,
+   "sha256": "b464f6c4a7219cf295c5ec4c754033853362862a1e599f476c03352c96cea3ff",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/2e66028468c85aa8f2863a7cf790b48e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 461284,
+   "sha256": "187923cc4f212305e42cbe02b96b98d5e1b740a32586ab2158a41b0283f712bd",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/302af058ff61154ba468482159dbb436.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 133718,
+   "sha256": "b575ceb1ba212f9c0832142b3a515f2c6b5fd23d6768f58c5534ce20235e27f5",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/30e5ff929c3ac9f64e44699019c70b6e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 415695,
+   "sha256": "ef2df64284486e4b998f8169bd113f817b998dd2a70398e8cbc404aee6c39fac",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/3d54880a49175d973095e62004a4bf32.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 275275,
+   "sha256": "b56e24c1765cf6c060f47c6639e74ef784ee25cd31e4d3b507ddecd5a307fa73",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/3ecb4311f66f0aaa981993ceb8636e71.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 309116,
+   "sha256": "43f928b7f696c07ea801b88e80987dd8ef8819329f18e602ef9125abaa71b8d7",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/488019e96655c83308d91cfef4b0140b.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 249194,
+   "sha256": "c5dafed0101b9561f0827ea62967a4fc4b336641c9160faddef602536b41d561",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/549ab84c66e43f9c8781e78e5596b9ca.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 483940,
+   "sha256": "36d08daf60e37b303d31c060c596912efadf930ed46c3fa0ae88d28ae7cf4f2e",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/61a003aa008849939482af1bb84e5d67.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 459745,
+   "sha256": "50cb0cb9078b6f482ae8cc45dd807aba9644bba98904526f3f78ee73c3ff8f56",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/66f3665dba7d8f0976243da6e9d43532.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 419313,
+   "sha256": "dba2b02d2841433a6f57247566e7aa6d19635e99284ddb9a18f03a42db6d90ab",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/67103deefd0c2cd1a0f2879b5206e7b4.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 402782,
+   "sha256": "fa91ef09143e1e228aa20abfce57db8e493508f1be6d9f2152b7fd43c831d02c",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/745f33ea39ef31fd9b53811123b25504.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 228598,
+   "sha256": "8a299ff49504d72992e893ec12c1c9db2832fa18e0043222d35d27149187b973",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/78cf90c8e39b147db6e7091d0843ac28.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 437569,
+   "sha256": "5e7a24749668c4e97d5762c3a066d317d8e3b1cb258153255850e84ccef1ffc4",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/7ae1842ca0a2545af380e9dc5ab0778a.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 460277,
+   "sha256": "744519dbfb3e6dcaadcf5408fd4578528f1ef5071644808f8321e34977d5cec0",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/7cb433a99c6ed77a1f84927551022000.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 446929,
+   "sha256": "874f0d684731ba63498d5e0e7059cbda4dbfd0eeedc116cb92c46e439e3b9aba",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/8760da1b3428aaba58d285565ae73f51.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 452980,
+   "sha256": "904731854a8804d64e232cf89f1bc9b17734eaf4303cad9cd7156dbac14bd246",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/8b908ff9c729af730a1d1e60d7b63a0f.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 397134,
+   "sha256": "f0a21b0f2d690b38e79572591e270d69c1cc00a3c8223126e650ce3a2e7f7e42",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/8ff7e66c1ef9206ba79f0d86aa10d92f.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 439130,
+   "sha256": "54e0b475f7f9d33bf7346d81987dfd76ce6ff6c42632bdb84f0558acd3210e54",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/925859f10f37232e4c97686b545cc8b3.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 443899,
+   "sha256": "235e7b0619a1254f01ba555bb90a658e3ea6565514fe0f63d472059fab4c3427",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/a680939971372e515407f2beebee8415.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 495152,
+   "sha256": "56e2d8d6609cf187b54f0ba53ad914f3f7e5e5c64c11d9b210b3f32066a40891",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/ab86644f6f20405c55f4c987c59a02f2.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 177527,
+   "sha256": "a4cb3cb6345d442e9145a745d566f1dc124bf0d8536e13affd798c8fed6d910b",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/b0c8bbd2c98a7c8b41924aec767f129f.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 325119,
+   "sha256": "9e788a848f1f988510cb48464d0cbf1662e2f693afde1dfd1bdbcdba37a4e008",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/b25342f99c5142ea6551a55c7da7dbb5.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 296392,
+   "sha256": "0ba7afed68aa02932ff5f12f90d453250b4d322942de8772187fdc951c229806",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/cfa2ff4a58411a2d0bcde52259f75f71.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 238718,
+   "sha256": "2c0e045c50ef450cc938f3b068de6d273648c81dc2ac017ae884acfb548ff738",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/d43eb90757447907894cf76006e449da.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 458255,
+   "sha256": "6c4ce1f1f3bd08a19eb154e74f0bb9a0d7dc9ea3d3d47e9b77cdc607db5cc6a5",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/d81e24b6b2428be292a06ae160411bc7.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 270709,
+   "sha256": "e9711c58050bd6f4db48e01c436c7961210f1df72ea8651a73717fb7e9a9bf57",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/da870ea74c4feac07681b66299a2de1b.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 459630,
+   "sha256": "f0824b84f2ed13cf239f37705ee3a308c0571d5b2a630898d5204e5aae2edb2d",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/e13c39ed046d1ea187cc12311ce589e2.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 166891,
+   "sha256": "1f81f416754f9875ac884b1729ee992aed3b39b52e9e5926827ed44b7963a712",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/e1551556106ae0f550528c01d992d4ae.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 326708,
+   "sha256": "2403d489937f855fbf87462094b1c731761147354534599c45159cad56cf4857",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/e331d1fd03478e005c4361fbd4d8091e.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 317424,
+   "sha256": "e4e63a1e1333a773ef1ac1fc39d452bf1070b8acab334797d4b5793bb3a9faff",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/e4fa533b33993181c75b6bc7fb5973ad.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 463817,
+   "sha256": "97c0641660c82a43bfb870c13b6c18aed617c6de9a3366a0b8789db207e09a19",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/eb0ce495b709645462cbc4b930e18c9a.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 255301,
+   "sha256": "fc8d7e86692b3fcbba1a4ad59e0bfd898a5c1a2294b6ccb2a5bc72dede567285",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/staging/announce/images/20250425/f1f15e7225f03bcd191580d7ea7b0216.jpg": {
+   "host": "web.hycdn.cn",
+   "bytes": 264953,
+   "sha256": "96e34515234fa58c65512a118416cd2b983e2844cf987c8715f9e1dc9933a92a",
+   "content_type": "image/jpeg",
+   "text": false
+  },
+  "/web-static/webview/static/scripts/eventLog_4_2_0.js": {
+   "host": "web-static.hg-cdn.com",
+   "bytes": 107626,
+   "sha256": "11a92b8536aaef78893560c84d36021ce6f4fecb3a8727f6032436ebde3de954",
+   "content_type": "application/javascript; charset=utf-8",
+   "text": true,
+   "source": "cache-through"
+  },
+  "/webview/static/scripts/eventLog_4_2_0.js": {
+   "host": "web.hycdn.cn",
+   "bytes": 107626,
+   "sha256": "11a92b8536aaef78893560c84d36021ce6f4fecb3a8727f6032436ebde3de954",
+   "content_type": "application/javascript",
+   "text": true
+  }
+ }
+}

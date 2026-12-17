@@ -10350,6 +10350,77 @@ public class rlv2 {
     }
 
     /**
+     * syncData 自愈：修正 rlv2.outer.&lt;theme&gt;.record 里客户端强类型反序列化不接受的字段。
+     *
+     * <p>官方结构（抓包 parsed_1027 的 syncData）：
+     * {@code "bandCnt": {"rogue_1_band_1": {"ro_ending_1": 1}}} —— 即
+     * {@code Dictionary<string, Dictionary<string,int>>}（分队 → 结局 → 次数）。
+     * 旧实现 {@code updateOuterProgressionOnSettle} 写成了 {@code {"rogue_1_band_3": 1}}，
+     * 客户端解析 {@code /account/syncData} 时直接抛
+     * {@code ArgumentException: Could not cast or convert from System.Int64 to Dictionary<string,int>}
+     * → 登录/重登卡死。这里把历史坏值就地转成嵌套结构（结局 key 取 endingCnt 里的 ro_ending_*，缺省 ro_ending_1）。
+     *
+     * @return 是否改动过
+     */
+    public static boolean repairOuterRecords(JSONObject userData) {
+        if (userData == null) {
+            return false;
+        }
+        JSONObject rl = userData.getJSONObject("rlv2");
+        JSONObject outer = rl == null ? null : rl.getJSONObject("outer");
+        if (outer == null) {
+            return false;
+        }
+        boolean changed = false;
+        for (String theme : new java.util.ArrayList<>(outer.keySet())) {
+            JSONObject t = outer.getJSONObject(theme);
+            JSONObject rec = t == null ? null : t.getJSONObject("record");
+            if (rec == null) {
+                continue;
+            }
+            JSONObject bandCnt = rec.getJSONObject("bandCnt");
+            if (bandCnt == null) {
+                continue;
+            }
+            JSONObject endingCnt = rec.getJSONObject("endingCnt");
+            String fallbackEnding = "ro_ending_1";
+            if (endingCnt != null && !endingCnt.isEmpty()) {
+                for (String ek : endingCnt.keySet()) {
+                    if (ek != null && ek.startsWith("ro_ending_")) {
+                        fallbackEnding = ek;
+                        break;
+                    }
+                }
+            }
+            for (String bandId : new java.util.ArrayList<>(bandCnt.keySet())) {
+                Object v = bandCnt.get(bandId);
+                if (v instanceof JSONObject) {
+                    JSONObject inner = (JSONObject) v;
+                    for (String ek : new java.util.ArrayList<>(inner.keySet())) {
+                        Object iv = inner.get(ek);
+                        if (!(iv instanceof Number)) {
+                            inner.put(ek, 0);
+                            changed = true;
+                        }
+                    }
+                    continue;
+                }
+                int cnt = 1;
+                if (v instanceof Number) {
+                    cnt = ((Number) v).intValue();
+                }
+                JSONObject nested = new JSONObject(true);
+                nested.put(fallbackEnding, Math.max(1, cnt));
+                bandCnt.put(bandId, nested);
+                changed = true;
+                ArknightsApplication.LOGGER.info("[rlv2] 修正 bandCnt 结构: {}.{}: {} -> {{\"{}\": {}}}",
+                        theme, bandId, String.valueOf(v), fallbackEnding, Math.max(1, cnt));
+            }
+        }
+        return changed;
+    }
+
+    /**
      * syncData 里的集成战略自愈：把「卡住」的局内状态修好，客户端才不会卡在结算/待办上。
      *  1) GAME_SETTLE 待办的 content 是空对象（旧版 giveUpGame 的坏数据）→ 用当前局状态重建 brief/record
      *  2) state=PENDING 但 pending 为空 → 放回 WAIT_MOVE（否则客户端一直等一个不存在的待办）
@@ -12249,14 +12320,6 @@ public class rlv2 {
             }
             modeCnt.put(runMode, modeCnt.getIntValue(runMode) + 1);
         }
-        if (bandId != null && !bandId.isEmpty()) {
-            JSONObject bandCnt = outerRec.getJSONObject("bandCnt");
-            if (bandCnt == null) {
-                bandCnt = new JSONObject(true);
-                outerRec.put("bandCnt", bandCnt);
-            }
-            bandCnt.put(bandId, bandCnt.getIntValue(bandId) + 1);
-        }
         JSONObject byStage = record == null ? null : record.getJSONObject("cntBattleByStage");
         if (byStage != null && !byStage.isEmpty()) {
             JSONObject stageCnt = outerRec.getJSONObject("stageCnt");
@@ -12270,6 +12333,22 @@ public class rlv2 {
         }
         if (!success) {
             return;
+        }
+        // 分队×结局计数：官方结构 bandCnt = { bandId: { endingId: count } }（客户端 Dictionary<string, Dictionary<string,int>>）。
+        // 旧实现写成 bandCnt[bandId] = int → 客户端 /account/syncData 反序列化抛 ArgumentException（卡登录），
+        // 故只在通关且带结局时写嵌套结构；历史坏数据由 repairOuterRecords 自愈。
+        if (bandId != null && !bandId.isEmpty() && toEnding != null && !toEnding.isEmpty()) {
+            JSONObject bandCnt = outerRec.getJSONObject("bandCnt");
+            if (bandCnt == null) {
+                bandCnt = new JSONObject(true);
+                outerRec.put("bandCnt", bandCnt);
+            }
+            Object existing = bandCnt.get(bandId);
+            JSONObject bandEntry = existing instanceof JSONObject ? (JSONObject) existing : new JSONObject(true);
+            if (!(existing instanceof JSONObject)) {
+                bandCnt.put(bandId, bandEntry);
+            }
+            bandEntry.put(toEnding, bandEntry.getIntValue(toEnding) + 1);
         }
         // 通关：当前难度置 state=2，并解锁 grade+1 为 state=1
         String modeKey = (runMode == null || runMode.isEmpty()) ? "NORMAL" : runMode;

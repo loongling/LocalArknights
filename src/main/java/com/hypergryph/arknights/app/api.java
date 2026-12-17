@@ -144,7 +144,19 @@ public class api {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] /api/game/get_latest_game_info");
         String platform = params.get("platform");
-        String clientVersion = ArknightsApplication.serverConfig.getJSONObject("version").getJSONObject(platform).getString("clientVersion");
+        // platform 缺省/未知时回落 android（与 /api/game/get_latest 一致），避免 getJSONObject(null/未知) 触发 500
+        JSONObject versionCfg = ArknightsApplication.serverConfig.getJSONObject("version");
+        if (versionCfg == null) {
+            versionCfg = new JSONObject();
+        }
+        JSONObject platCfg = platform == null || platform.isEmpty() ? null : versionCfg.getJSONObject(platform);
+        if (platCfg == null) {
+            platCfg = versionCfg.getJSONObject("android");
+        }
+        if (platCfg == null) {
+            platCfg = versionCfg.getJSONObject("Android");
+        }
+        String clientVersion = platCfg == null ? "" : platCfg.getString("clientVersion");
         String funcVer = ArknightsApplication.serverConfig.getString("clientFuncVer");
 
        JSONObject response = new JSONObject();

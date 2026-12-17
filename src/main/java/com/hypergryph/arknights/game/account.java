@@ -497,6 +497,11 @@ public class account {
                         userDao.setUserData(uid, UserSyncData);
                         LOGGER.info("[syncData] 已补齐 rlv2（集成战略）节点");
                     }
+                    // 历史坏数据自愈：rlv2.outer.*.record.bandCnt 旧结构 {band:int} → {band:{ending:int}}（客户端强类型）
+                    if (com.hypergryph.arknights.game.rlv2.repairOuterRecords(UserSyncData)) {
+                        userDao.setUserData(uid, UserSyncData);
+                        LOGGER.info("[syncData] rlv2.outer.record 字段类型已修正（bandCnt 嵌套结构）");
+                    }
                     // 局内状态自愈：卡住的 GAME_SETTLE 待办 / PENDING 空待办
                     if (com.hypergryph.arknights.game.rlv2.repairCurrent(UserSyncData)) {
                         boolean friendFlagChanged = calibrateFriendRequestFlag(UserSyncData, uid);

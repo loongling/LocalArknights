@@ -1,6 +1,14 @@
 {
   "dungeon": {
     "stages": {
+      "act47side_st01": {
+        "stageId": "act47side_st01",
+        "completeTimes": 0,
+        "startTimes": 0,
+        "practiceTimes": 0,
+        "state": 0,
+        "hasBattleReplay": 0
+      },
       "act17side_01": {
         "stageId": "act17side_01",
         "completeTimes": 0,

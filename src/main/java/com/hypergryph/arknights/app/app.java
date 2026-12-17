@@ -1,7 +1,9 @@
 package com.hypergryph.arknights.app;
 
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
+import com.hypergryph.arknights.core.file.IOTools;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -25,16 +27,17 @@ public class app {
         LOGGER.info("[/" + clientIp + "] /app/getSettings");
         String url = "https://passport.arknights.global/app/getSettings";
         ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
-        return JSONObject.parseObject(response.getBody());
+        return IOTools.ReadJsonFile(System.getProperty("user.dir") + "/data/yostar/YS_setting.json");
     }
 
     @GetMapping("/getCode")
     public JSONObject appGetCode( HttpServletRequest request) {
         String clientIp = ArknightsApplication.getIpAddr(request);
         LOGGER.info("[/" + clientIp + "] /app/getCode");
-        String url = "https://passport.arknights.global/app/getCode";
-        ResponseEntity<String> response = restTemplate.getForEntity(url, String.class);
-        return JSONObject.parseObject(response.getBody());
+        JSONObject results = new JSONObject();
+        results.put("results", 0);
+        results.put("data", new JSONArray());
+        return results;
     }
     @GetMapping("/v1/config")
     public JSONObject appV1Config(@RequestParam("appCode") String appCode, HttpServletRequest request) {

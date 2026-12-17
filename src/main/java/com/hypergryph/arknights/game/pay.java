@@ -62,6 +62,38 @@ public class pay {
         }
     }
 
+    /**
+     * 最近「已确认发货」的订单号缓存（orderId → confirm 时间戳）。
+     *
+     * <p>confirmOrder 发货成功后会删除 orders 行；但 HGSDK 的支付链路是：
+     * {@code /pay/order/v2/check/{payment} → /pay/order/v1/state?orderId=}，
+     * 若客户端轮询（pollUnconfirmedOrders→confirmOrder）抢在 SDK 的 orderState 之前把订单核销掉，
+     * 之后 state 查不到订单会返回 101（未支付）导致 SDK 重试 35s 后弹「支付结果获取超时」。
+     * 记住已核销订单后，state/check 对这类订单直接回 {@code status:0}（已支付已回调），SDK 正常收尾。
+     */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> CONFIRMED_ORDERS =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long CONFIRMED_KEEP_MS = 15 * 60 * 1000L;
+
+    private static void rememberConfirmed(String orderId) {
+        if (orderId == null || orderId.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        if (CONFIRMED_ORDERS.size() > 4096) {
+            CONFIRMED_ORDERS.entrySet().removeIf(e -> now - e.getValue() > CONFIRMED_KEEP_MS);
+        }
+        CONFIRMED_ORDERS.put(orderId, now);
+    }
+
+    private static boolean isRecentlyConfirmed(String orderId) {
+        if (orderId == null || orderId.isEmpty()) {
+            return false;
+        }
+        Long ts = CONFIRMED_ORDERS.get(orderId);
+        return ts != null && System.currentTimeMillis() - ts <= CONFIRMED_KEEP_MS;
+    }
+
     /** 首充双倍开关（config.json → pay.cashDoubleCount），配置缺失按关闭处理。 */
     private static boolean doubleCountEnabled() {
         try {
@@ -202,6 +234,15 @@ public class pay {
         orderId = orderId.trim();
         JSONObject order = orderIdDao.queryAllByOrderId(orderId);
         if (order == null) {
+            // 已由 confirmOrder 核销（可能被 pollUnconfirmedOrders 抢先确认）→ 对 SDK 视为已支付已回调
+            if (isRecentlyConfirmed(orderId)) {
+                result.put("status", 0);
+                result.put("msg", "已支付已回调");
+                result.put("type", "A");
+                result.put("data", new JSONObject());
+                ArknightsApplication.LOGGER.info("[pay] order/v1/state 订单 {} 已核销 → status=0（SDK 收尾）", orderId);
+                return result;
+            }
             // 旧实现这里会直接 NPE 500（吞单/卡收银台的直接原因之一）
             result.put("status", 101);
             result.put("msg", "订单不存在");
@@ -230,6 +271,91 @@ public class pay {
         }
         result.put("status", 0);
         result.put("msg", "已支付已回调");
+        return result;
+    }
+
+    /**
+     * HGSDK v2 支付结果查询（Android / PC 端 微信、支付宝、AppStore 支付轮询）。
+     *
+     * <pre>POST /pay/order/v2/check/wechat  {"orderId":"..."}
+     * POST /pay/order/v2/check/alipay  {"orderId":"..."}</pre>
+     *
+     * <p>契约来自 HGSDK 反编译（旧版 APK smali `PayAction.checkOrder` / `PayAction$4` /
+     * `Utils.getResponseFromJson`；PC 端 hgsdk.dll 同款路径 `SDKConst$UrlInfo.orderCheck = "/pay/order/v2/check/{payment}"`）：
+     * <ul>
+     *   <li>SDK POST body 只有 {@code {"orderId":"<orderId>"}}；</li>
+     *   <li>回包按 {@code Utils$ResponseData {status:int, msg:String, type:String, data:String}} 解析；</li>
+     *   <li>{@code status == 0} → SDK 紧接着 GET {@code /pay/order/v1/state?orderId=...}（orderState）拿最终结果；</li>
+     *   <li>{@code status != 0} → SDK 立刻按 300101 (PAY_CHECK_ORDER_ERROR) 弹「支付结果提交失败」对话框，不再重试。</li>
+     * </ul>
+     *
+     * <p>本服没有真实支付渠道，订单在 {@code /user/pay/order/v2/create/app_product/{alipay|wechat}}
+     * 就已预置为已支付（{@code times >= requiredTimes}），所以「订单存在」即回 {@code status:0}，
+     * 让 SDK 进入 orderState 轮询：已支付 → 立即 status=0 成功；未支付（PC 网页/扫码）→
+     * {@code /pay/order/v1/state} 每次推进 times，累计到 {@code requiredTimes} 后 status=0 成功。
+     * 订单不存在但刚被 confirmOrder 核销（poll 抢先）→ 同样回 {@code status:0}，state 也回 0 收尾；
+     * 其它查不到的 orderId 回 {@code status:101}（SDK 按失败处理）。
+     */
+    @PostMapping(value = {"/order/v2/check/wechat", "/order/v2/check/alipay", "/order/v2/check/appstore"},
+            produces = "application/json;charset=UTF-8")
+    public JSONObject checkOrderV2(@RequestHeader(value = "secret", required = false) String secret,
+                                   @RequestBody(required = false) JSONObject JsonBody,
+                                   @RequestParam(value = "orderId", required = false) String orderIdParam,
+                                   HttpServletRequest request, HttpServletResponse response) {
+        String uri = request == null ? "" : request.getRequestURI();
+        String payment = uri == null ? "" : uri.substring(uri.lastIndexOf('/') + 1);
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /pay/order/v2/check/" + payment
+                + " body=" + (JsonBody == null ? "{}" : JsonBody.toJSONString()));
+
+        String orderId = JsonBody == null ? null : JsonBody.getString("orderId");
+        // 兼容 body 被包一层 {"body":"<json 字符串>"}（HGSDK 部分接口响应/请求会这样包）
+        if ((orderId == null || orderId.isEmpty()) && JsonBody != null) {
+            String wrapped = JsonBody.getString("body");
+            if (wrapped != null && wrapped.trim().startsWith("{")) {
+                try {
+                    JSONObject inner = JSONObject.parseObject(wrapped);
+                    orderId = inner == null ? null : inner.getString("orderId");
+                } catch (Exception ignored) {
+                }
+            }
+        }
+        if ((orderId == null || orderId.isEmpty()) && orderIdParam != null) {
+            orderId = orderIdParam;
+        }
+        if (orderId != null) {
+            orderId = orderId.trim();
+        }
+
+        // SDK Utils$ResponseData：status(int) + msg(String) 必需；type 可选；data 为字符串（可空）
+        JSONObject result = new JSONObject(true);
+        result.put("status", 101);
+        result.put("msg", "订单不存在");
+        result.put("type", "A");
+        result.put("data", "");
+
+        if (orderId == null || orderId.isEmpty()) {
+            result.put("msg", "缺少 orderId");
+            ArknightsApplication.LOGGER.warn("[pay] order/v2/check/{} 缺少 orderId", payment);
+            return result;
+        }
+        JSONObject order = orderIdDao.queryAllByOrderId(orderId);
+        if (order == null && isRecentlyConfirmed(orderId)) {
+            result.put("status", 0);
+            result.put("msg", "已支付已回调");
+            ArknightsApplication.LOGGER.info("[pay] order/v2/check/{} orderId={} 已核销 → status=0（SDK 成功收尾）",
+                    payment, orderId);
+            return result;
+        }
+        if (order == null) {
+            ArknightsApplication.LOGGER.warn("[pay] order/v2/check/{} 查不到订单 {}", payment, orderId);
+            return result;
+        }
+        // 订单存在 → status=0，交由 /pay/order/v1/state 返回最终支付状态（未付则 state 推进 times 并返回 101 重试）
+        result.put("status", 0);
+        result.put("msg", "ok");
+        ArknightsApplication.LOGGER.info("[pay] order/v2/check/{} orderId={} → status=0（times={}/{}）",
+                payment, orderId, order.getIntValue("times"), requiredTimes());
         return result;
     }
 
@@ -349,16 +475,56 @@ public class pay {
                 modified.put("status", statusDelta(status));
 
                 JSONObject receiveItem = new JSONObject(true);
-                receiveItem.put("id", 4002);
+                // 官方 confirmOrder 回包：receiveItems.items[].id 是字符串 "4002"（legacy-ark confirm_result.json）
+                receiveItem.put("id", "4002");
                 receiveItem.put("count", amount);
                 receiveItem.put("type", "DIAMOND");
                 items.add(receiveItem);
+
+                // 采购记录：官方 confirmOrder 会更新 shop.CASH.info（累计购买数量，见 legacy-ark confirm_result.json）
+                JSONObject ushop = user.getJSONObject("shop");
+                if (ushop == null) {
+                    ushop = new JSONObject(true);
+                    user.put("shop", ushop);
+                }
+                JSONObject cashNode = ushop.getJSONObject("CASH");
+                if (cashNode == null) {
+                    cashNode = new JSONObject(true);
+                    ushop.put("CASH", cashNode);
+                }
+                JSONArray cashInfo = cashNode.getJSONArray("info");
+                if (cashInfo == null) {
+                    cashInfo = new JSONArray();
+                    cashNode.put("info", cashInfo);
+                }
+                boolean cashFound = false;
+                for (int ci = 0; ci < cashInfo.size(); ci++) {
+                    JSONObject rec = cashInfo.getJSONObject(ci);
+                    if (rec != null && GoodId != null && GoodId.equals(rec.getString("id"))) {
+                        rec.put("count", rec.getIntValue("count") + 1);
+                        cashFound = true;
+                        break;
+                    }
+                }
+                if (!cashFound) {
+                    JSONObject rec = new JSONObject(true);
+                    rec.put("id", GoodId);
+                    rec.put("count", 1);
+                    cashInfo.add(rec);
+                }
+                JSONObject cashDelta = new JSONObject(true);
+                cashDelta.put("info", cashInfo);
+                JSONObject shopDelta = new JSONObject(true);
+                shopDelta.put("CASH", cashDelta);
+                modified.put("shop", shopDelta);
 
                 // ---- 4/5. 先落库发奖，成功后才删订单 ----
                 JSONArray pmCash = com.hypergryph.arknights.core.function.MedalHelper
                         .syncAndPutDelta(user, modified, null);
                 userDao.setUserData(account.getUid(), user);
                 int deleted = orderIdDao.DelTable(orderId);
+                // 记住已核销订单：SDK 的 check/orderState 可能在轮询确认之后才到，仍应视为已支付
+                rememberConfirmed(orderId);
                 if (deleted <= 0) {
                     ArknightsApplication.LOGGER.warn("[pay] confirmOrder 订单 {} 发货后回收行数为 0（可能并发已回收）",
                             orderId);
@@ -421,6 +587,8 @@ public class pay {
                         .syncAndPutDelta(user, modified, null);
                 userDao.setUserData(uid, user);
                 orderIdDao.DelTable(orderId);
+                // 记住已核销订单（GP 组合包/月卡）：SDK 的 check/orderState 后到也视为已支付
+                rememberConfirmed(orderId);
 
                 JSONObject receiveItems = new JSONObject();
                 receiveItems.put("items", items);
@@ -545,8 +713,15 @@ public class pay {
 
     /**
      * 未确认订单轮询（官服 / B 服客户端每几十秒调一次，抓包里出现 30 次）。
-     * <pre>POST /pay/pollUnconfirmedOrders {} → {"orderList":[]}</pre>
-     * 只返回「已支付、待确认」的订单号，不下发任何存档增量，也不删表。
+     * <pre>POST /pay/pollUnconfirmedOrders {} → {"orderList":[{"id":"<orderId>","type":"UNREDEEMED"}]}</pre>
+     *
+     * <p>客户端把 {@code orderList} 反序列化为 {@code List<UnconfirmedOrderInfo>}，而
+     * {@code UnconfirmedOrderInfo = { id: string, type: UnconfirmedOrderSourceType{UNREDEEMED, PLATFORM} }}
+     * （IL2CPP global-metadata 实测）。之前这里直接返回订单号字符串数组，客户端每次轮询都会抛
+     * {@code Cannot convert "..." to Torappu.UnconfirmedOrderInfo}；修复后客户端
+     * {@code UnconfirmedOrderConsumeSystem} 会拿 {@code UNREDEEMED} 的订单调 {@code /pay/confirmOrder} 领取。
+     *
+     * <p>只返回「已支付、待确认」的订单，不下发任何存档增量，也不删表。
      */
     @PostMapping(value = {"/pollUnconfirmedOrders"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject pollUnconfirmedOrders(@RequestHeader(value = "secret", required = false) String secret,
@@ -555,12 +730,37 @@ public class pay {
                 + "] /pay/pollUnconfirmedOrders");
         JSONObject result = new JSONObject(true);
         try {
-            result.put("orderList", paidUnconfirmedOrderIds(secret));
+            result.put("orderList", unconfirmedOrderInfos(secret));
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("[pay] pollUnconfirmedOrders 查询失败: {}", e.toString());
             result.put("orderList", new JSONArray());
         }
         return result;
+    }
+
+    /**
+     * 未确认订单对象列表：{@code [{"id": "<orderId>", "type": "UNREDEEMED"}]}（官方 UnconfirmedOrderInfo 形状）。
+     * 「已支付未发货」订单属于 UNREDEEMED（未领取/未发货）→ 客户端会自动调 confirmOrder 领取。
+     */
+    private static JSONArray unconfirmedOrderInfos(String secret) {
+        JSONArray out = new JSONArray();
+        int requiredTimes = requiredTimes();
+        for (JSONObject order : orderIdDao.queryAllListBySecret(secret)) {
+            if (order == null) {
+                continue;
+            }
+            String orderId = order.getString("order_id");
+            if (orderId == null || orderId.isEmpty()) {
+                continue;
+            }
+            if (order.getIntValue("times") >= requiredTimes) {
+                JSONObject info = new JSONObject(true);
+                info.put("id", orderId);
+                info.put("type", "UNREDEEMED");
+                out.add(info);
+            }
+        }
+        return out;
     }
 
 }
