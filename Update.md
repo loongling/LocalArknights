@@ -44,6 +44,47 @@
 
 ---
 
+## 二·五、卫戍协议 V3_1_1「规程」真实规则接入（方案 A；12-19）
+
+> 用户 18:44 拍板：**目标 `act3autochess` V3_1_1（第三期下半，= 客户端当前版本）、不保留 V3_1 兼容、数据用 `C:\Users\lingj\Desktop\arkData\gamedata`（官方 CN 80.2.0 / 130334 / 2026-12-04）**。
+> 方案 A = 在 LocalArknights 内新增 Java 真实规则层；**不移植**上游 `Stronghold-Protocol` 的 GPL `server/sim` 代码（仅参考规则/公式后重写；数据由官方表经构建脚本生成，保留来源与 NOTICE）。
+> 依据：`work/tmp/stronghold/extract/{MVP_DATA,MVP_PROTO,MVP_ROOM_CONTEXT,MVP_VERIFY,MVP_RULES_API}.md`、`work/notes/_S_autochess_v3_1_1.md`、`work/tmp/stronghold/FINAL_ACCEPTANCE_AC_V3_1_1.md`。
+
+### 1. 数据（`LocalArknights_rootlocation/data/autochess/`：16 JSON / 6,620,159 B + README）
+- 由 `work/tools/_ac_build_data.py` 从 `arkData\gamedata` 调上游只读 `tools/build-data.mjs --version act3autochess@V3_1_1 --offline` 构建；与上游 commit 的 `data/versions/act3autochess-v3_1_1/*.json` **16/16 文件 SHA-256 全等**；`--check` PASS。
+- 覆盖 `activity_table` V3_1_1（37 表）+ 根 `autoChessData`（34 表）+ character/skill/uniequip/battle_equip/levels 等 58 表；`config/bands/bonds/bosses/chess/items/stages/enemies/waves/tuning/choices/effects/factions/garrisons/tokens/backups`。
+- `_ac_golden.mjs` 从上游 Node 只读产出 30 个 `(mode,seed)` 黄金样本 `ac_golden_r1.json`（RNG mulberry32/池/商店/ban/波次/升级/收入）。
+
+### 2. 规则引擎（新包 `game/autochessBattle/rules/`，11 文件；纯 Java 无 Spring/DB/网络）
+- `AutoChessRng`（mulberry32 + deriveSeed，与上游逐位一致）、`AutoChessData`（16 JSON 加载/索引/全部常量）、`AutoChessPositions`（棋盘 `(row<<16)|col`、手牌 `slot=-position`、部署图、PosUnit）、`AutoChessPlayerState` / `AutoChessMatchState`（`pool/itemPoolDebt/rngShopState/pendingFunds/bossOvertimeApplied/setup/offers/battle/result` 全字段快照）、`AutoChessPool`、`AutoChessBonds`（26 条基础激活/档位/调和/助力；模式生效 18/26）、`AutoChessWaves`（f5 兜底）、`AutoChessBattleReport`（311/313 输入）、`AutoChessResult`、`AutoChessRules`（init/startRound/refresh/freeze/upgrade/buy/sell/pickReward/pickChoice/movePositions/equip/reportBattle/finishRound/settle/endPrep/beginBattle/snapshot/fromJson/prepOf 等）。
+- 规则要点：R1 收入 4（`single_funny`=6；`band_lmlee` R1/R2=0、R3=15）；升级价 standard `[5,8,10,11,11]`、normal+ `[5,8,11,12,13]`；刷新 1；未花完资金清零（`band_cannot` 留钱+利息）；可见棋池 142 / 精英 3 份 / 2 合 1（`chess_char_2_18_a`）；商店 copy-weighted；普通/联防漏怪 `min(10,counted)` 每只 1 LP；Boss/隐秘团队 LP 用 `lpr`、150s 后每秒 1（按剩余 LP 比例分摊）；隐藏回合仅 r14 击败 Boss 且层数解锁（P1）→ 默认 r14 结算；`hiddenUnlocked` 可强制。
+- 对拍：黄金 30 用例 **1692 子项全过**；`T93AutoChessRulesTest` **723 项全过**（常量/对拍/经济/商店/布阵/羁绊/回合·LP·Boss·隐藏·淘汰/视图·SP·装备/快照回环/pendingFunds）。
+
+### 3. 服务器接线（802 / 300 / 6101 / HTTP / DB）
+- **`AutoChessPlan`**（与 802/300/规则同源、按 teamId 确定）：`stageSeed` 恒 `0x908D6AEE`；stage/boss/hidden 按 mode 池；bannedBonds（funny 2 addon / normal+hard 5 core+5 addon）、bannedChess（funny 32 / normal·hard 142）、bannedOptions、inactiveEnemyKeys、`activeBondIds`（18/26）、`bossHp=floor(blood×(alive+0.01))`。`RoomServer` 802 / `Op300` / `AutoChessBattleContext.register` 统一改用它；`actNode` 切 `V3_1_1`。
+- **`AutoChessServerRules`**（会话桥）：每队一份 `AutoChessRules`；init（plan 的 stage/boss/seed/bannedBonds/bannedChess）→ R1 → 每回合同步 ctx（hp/shopLv/bandId/dead）；开局建 `autochessBattle`+玩家行、`updateRound`、结束 `finishBattle`；`finishRound` 结果 → `settleGame`。
+- **`AutoChessPrepAdapter`**（规则状态 → Prep）：`302 f7 / 306 / 354` 同构同源；真实 store（level/coin/upgradePrice/refreshPrice/freeRefreshCnt/goods/refreshSeq）、charChess（instId/equipInstIds/identifier/soldPrice）、equipChess（EQUIP 全量，含已穿）、positions（上阵 `(row<<16)|col` + 手牌 `-handIdx` + 装备区 `-tempIdx, chessType=1`；已穿装备不进 positions）、bonds（funny 18 / normal 26，真实 isActive/charCnt/层数）、maxDeploymentCnt、playerSkillStatus（band effectId）、roundAnalytics。
+- **6101 行为**：
+  - `303`（整局刷怪表）优先驱动 f5/f9/f11；首回合等 303 就绪再推 kind3（1.2s 兜底）。
+  - `302`：f8 `hp=Σ存活玩家hp`、f11 真实 bossHp、f12 真实 hpCost（下一回合）、f7 真实 Prep；`306` 主动 Prep 实时流；`354` 仅 317 应答；`328` 回真实盟约（nUpdatedBonds 不再恒 0）；`379` 真实部署/装备/盟约。
+  - c2s：`315` 刷新→306(self)；`317`=ShopBuy→**仅 354**（`requestId|code 0/1|Prep 买后状态`）；`319` 冻结→320+306(+310/366)；`321` 升级→306+310+366:0002；`323` 装备→306；`325` 卖/销毁→306；`327` 布阵（整表校验归属/部署位/冲突/上限）→328+310+306；`331`→332；`376`→310+306；`355/357` 观察；`307` ready；`311/313`→规则 `reportBattle`→`finishRound`（真扣 LP/淘汰/下一回合/收入/清店/隐藏/结果，313 取最完整一份不重复计数）。
+  - `getSceneInfo` 地址修为 `ip:multiServer(6101)`（原 `ip:null`）；`syncInfo` 保持 battleInfo；`PICK_MODE`/`createTeam` 落 `modeId`。
+- **HTTP/结算**：`multiBattleFinish` 解密战报与规则结果 merge（补 `teamWin/killCnt/completeState/modeId/bandId/bossRecord/onStageChars/onStageBond/teamInfo/beginTs/endTs`）；`settleGame` 补 `playerDataDelta`（`autochessPerm.seasons.{act3autochess}.{farmCoin,trophyNum}` 累积值）。
+
+### 4. 验证（12-19 19:xx）
+- `mvnw -o compile` exit 0；`_regress_all.py` → **136 类 / 3189 项 FAIL=0**（新增 T93 723、T94 36；原 134 类/2430 项含 T25 19/T64 7 保持 PASS）。
+- 6101 真协议 2 人 funny 端到端（`work/tools/_ac_e2e.py`；测试号 10000002/10000003；日志 `work/tmp/stronghold/e2e4.out`）：AUTH→300→303→302 kind3（f5 真实 r1/r2；store 4 槽/资金 4/18 bonds）→317 买棋（354 code=0，扣 2 金、入手牌 -9）→315 刷新（扣 1/seq2）→319 冻结（320+306 全店 F）→327 布阵 `(10,4)`（328=141B 含 18 bonds、310、306 `pos=a0004`）→321 升级（p2 R2：lv2/扣 5/新增 slot4/366:0002）→307 ready→311 漏 1→kind5→313→R2（p1 hp 24→23、f5 r2 真实、p1 收入 5）→R2 311 空→R3（p1 23、p2 24、p2 lv2、收入 6）全部符合。
+- HTTP：`getSceneInfo` → `address=10.169.155.108:6101`；`syncInfo` 正常；`T94` 覆盖 Plan 确定/模式差异/禁棋/18·26 盟约/买装备装棋卖棋/306·354 字节往返/311 漏 2→LP 22→R2/快照回环。
+- `PacingVerify` 期望已按真实规则更新并复跑：**260 PASS / 0 FAIL**（328 141B/nBond=18、379 18/26、r14 未击败 Boss 结束不推 r15）；`validate_pacing.py` 的旧硬断言（空 store/f7/f11、恒 26 bonds）属 V3_1 占位，不在 `_regress_all`，待 P1 更新/加 `--real-rules`。
+
+### 5. 已知限制 / P1（本轮）
+1. **规则层 P1 未做**（接口/字段已留）：羁绊层数效果（层数恒 0；隐藏核心默认不解锁）、策略指令链与多数经济钩子（仅 `coin_carry_over`/`give_coin_in_round`/`bandInitialFunds`；其余见 `MVP_DATA §12.0`）、装备/道具效果与消耗型装备、机变选项效果、驻守/召唤物/自选/补位/悬赏、协防 helper 算法、Boss 配对/部位/奖杯、单人核心选组重建池。
+2. **待真机确认**：V3_1_1 真机 303↔f5 逐行（当前以 046 V3_1 303 形状验证）、`317` 失败 code 语义、`328 nUpdatedBonds` 具体内容、f8 4 人分组、f11 血池公式、`isSpecial` COMB 特招、f6/f13/f14 真值、SP 选人 `331` 全员/超时→302 kind3、`376` 技能效果。
+3. **重连**：规则引擎内存态（快照可 `snapshot()/fromJson` 序列化），尚未落 DB；服重启/掉线重连恢复为 P1。
+4. **旧基线**：`PacingVerify` 已更新但未入 `_regress_all`；`validate_pacing.py` 旧断言待改；`T25/T64/T93/T94` 已入全量回归。
+
+---
+
 ## 三、修复清单（生息演算 sandboxPerm / SANDBOX_V3「重启锚点」）
 
 > 依据：2026-12-16 官服 4 个抓包会话（`2612161424`/`2612161500`/`2612161538`/`2612161541`，99 条 sandbox 请求 + 全程 syncData）；规范 `work/notes/_S_sandbox.md`、验收 `_S_sandbox_acceptance.md`、验证 `_S_sandbox_verify.md`。
@@ -300,11 +341,11 @@
 
 ## 五、仍然有的问题 / 已知近似
 
-### 卫戍协议（沿用）
-1. **无法买干员**：商店 `store` 仍静态空表（coin=0、goods 空）；`315/321/319` 及 `341/371/367` 等只记日志，不写棋盘。
-2. **开局不发资金**：未按官方初始金币/商店/商品表生成 `store`。
-3. **倒计时**：已按阶段截止时间显示；战斗/联防/Boss 为近似上限；阶段可因“全员准备/战斗结束/联防结束”提前切换（设计如此）；SP 25s 为折中值。
-4. 地图无干员/无法布阵；单方准备仍等满；观战/表情/装备/技能只记日志；服务端不模拟战斗、hpCost 只写 f12 不实际扣 hp；f5 细节近似；断线重连等未验证。
+### 卫戍协议（V3_1_1 真实规则已接入，见 §二·五；以下为剩余 P1/近似）
+1. **规则层 P1 未做**：羁绊层数/效果、策略指令链与多数经济钩子（仅 `coin_carry_over`/`give_coin_in_round`/`bandInitialFunds`）、装备/道具效果与消耗型装备、机变选项效果、驻守/召唤物/自选/补位/悬赏、协防 helper、Boss 配对/部位/奖杯、单人核心选组重建池；隐藏核心默认不解锁（r14 击败后结算；`hiddenUnlocked` 可强制）。
+2. **真机待确认**：V3_1_1 真机 303↔f5 逐行、317 失败 code、328 nUpdatedBonds、f8 4 人分组、f11 血池、isSpecial COMB、f6/f13/f14 真值、331 全员/超时→kind2/3、376 技能效果。
+3. **重连/持久化**：规则状态在内存（可 `snapshot()/fromJson` 序列化，未落 DB）；服重启/掉线恢复为 P1；`autochessBattle` 行已建/更新，`settleGame` 补 `playerDataDelta`。
+4. **旧近似（V3_1 时代）已不再适用**：商店/资金/买人/布阵/装备/卖棋/刷冻升/漏怪扣血/回合推进/Boss 结算均为真实规则；战斗仍由客户端原生演算（311/313/371 上报为准，不移植上游 sim）。旧 `validate_pacing.py` 硬断言（空 store/f7/f11、恒 26 bonds 等）属占位口径，待更新。
 
 ### 生息演算
 1. **V2 仅教学局流程**：官方 22 步回放逐值 0 差异；非教学局与未抓到的 V2 端点（baseUpgrade/alchemy/cook/eatFood/racing/rift/challenge/shopBuy/setSquad/setSupply/discardAp/startMission/switchMode/unlockTech/load/settleDay 等）保持 `/**` 兜底（200 空 delta，不 500/404）；需再抓包补。
@@ -326,7 +367,7 @@
 ## 六、验证记录 & 部署
 
 - `mvnw -o compile` exit 0；`_regress_all.py` → **131 类 / 2050 项 FAIL=0**（T71 51、T86 124、T87 99、T88 80、T89 401）。
-- 卫戍：`PacingVerify` 268/268、`validate_pacing` 237/237、`Op300` 自检；真机 2 人 funny 连续到 r10+。
+- 卫戍（V3_1 旧基线；V3_1_1 见 §二·五）：`PacingVerify` 268/268、`validate_pacing` 237/237、`Op300` 自检；真机 2 人 funny 连续到 r10+。
 - 生息演算：离线 99 步 0 BUG；medal 专项 0 BUG/0 WARN；HTTP 冒烟 BUG=0（21:14:28 jar）；采购平台 PASS=9；BUG 台账 6/6 verified（B01–B06）。
 - 12-17 生息演算 V2+V3 新抓包：V2 官方 22 步逐值 0 差异；V3 旧 4 会话 99 步 0 回归；新抓包 **S2 37/38 干净（HTTP 38/38）、S1 219/229 干净（deltaDiff/stateDiff=0；9 dirty 均 battleFinish 跨模块 dexNav）**；**finishStory HTTP PASS 20/20**（instId=14、modified 仅 status+sandboxPerm）；HTTP 持久化==合并态、`sandboxPermMeta` 0 泄漏、10000002 原样还原；T86=124/T87=99/T88=80/T90=322/T91=33；全量回归 **134 类 / 2430 项 FAIL=0**；jar **19:25:48 第二版**部署（19:26:02 Started，10029/6101/6001），用户实机已试玩 V2 全流程（两局）+V3 多局（0 ERROR/0 兜底）；BUG 台账 64 条 open 0 / resolved 49 / verified 3 / accepted 12。详见 §三·五、`work/tmp/sandbox2/verify/FINAL_ACCEPTANCE.md`、`work/notes/_S_sandbox2*.md`。
 - 12-17 生息演算 S3（V3 商店族，抓包 `2612171934-1797507253`）：官方 S3 回放 62/62 PASS（S3 起始==S2 终态、idx 22/23/24）；实现回放/HTTP **S3 62/62 干净**（剩余 RNG/±1s：shop.slots、nextDay 事件抽取、windDir、battleId、招募随机列表、时钟）；新增 `T92SandboxV3ShopTest=22/0`；全量回归 **134 类 / 2430 项 FAIL=0**；jar **20:13:29** 部署（20:13:35 Started；10029/6101/6001）；BUG 台账 79 条 **open 0 / resolved 49 / verified 15（含 S3 SBX3-001..012）/ accepted 15（approx/record）**。详见 §三·六、`work/tmp/sandbox3/`、`work/notes/_S_sandbox3*.md`。

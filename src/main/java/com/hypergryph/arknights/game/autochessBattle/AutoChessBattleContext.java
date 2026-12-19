@@ -65,7 +65,14 @@ public final class AutoChessBattleContext {
         public String modeId = "mode_multi_funny";
         public String stageId = "act3autochess_m01";
         public String bossId = "";
-        /** 对局号与地图种子：来自 autochessBattle 表，op300 的 stageSeed 字段用它 */
+        /** 2026-12-19：开局计划（模式/难度/地图/Boss/禁用盟约/被禁棋子/种子）——802/300/规则同源 */
+        public AutoChessPlan plan;
+        public String hiddenBossId = "";
+        public String difficulty = "FUNNY";
+        public final List<String> bannedBonds = new ArrayList<>();
+        public final java.util.Set<String> bannedChess = new java.util.HashSet<>();
+        public final java.util.Set<String> inactiveEnemyKeys = new java.util.HashSet<>();
+        /** 对局号与地图种子：来自 autochessBattle 表（无行时用计划值），op300 的 stageSeed 字段用它 */
         public String sceneId;
         public int stageSeed;
         public final List<Player> players = new ArrayList<>();
@@ -100,20 +107,39 @@ public final class AutoChessBattleContext {
                     ctx.bossId = String.valueOf(b);
                 }
             }
-            // 对局号与地图种子在 autochessBattle 表（房间表没有），用于 op300 的 stageSeed
+            // 2026-12-19：按 teamId + 真实模式算开局计划（与 RoomServer 802 同源、确定性）
+            AutoChessPlan plan = AutoChessPlan.forTeam(teamId, ctx.modeId);
+            ctx.plan = plan;
+            ctx.modeId = plan.modeId;
+            ctx.difficulty = plan.difficulty;
+            ctx.stageId = plan.stageId;
+            ctx.bossId = plan.bossId;
+            ctx.hiddenBossId = plan.hiddenBossId;
+            ctx.stageSeed = plan.stageSeed;
+            ctx.sceneId = teamId;
+            ctx.bannedBonds.addAll(plan.bannedBonds);
+            ctx.bannedChess.addAll(plan.bannedChess);
+            ctx.inactiveEnemyKeys.addAll(plan.inactiveEnemyKeys);
+            // 对局号与地图种子在 autochessBattle 表（若已建行则以它为准），用于 op300 的 stageSeed
             try {
                 Map<String, Object> battle =
                         com.hypergryph.arknights.core.dao.autochessBattleDao.queryByTeam(teamId);
                 if (battle != null) {
                     Object sc = battle.get("sceneId");
-                    ctx.sceneId = sc == null ? null : String.valueOf(sc);
+                    if (sc != null && !String.valueOf(sc).isEmpty()) {
+                        ctx.sceneId = String.valueOf(sc);
+                    }
                     Object seed = battle.get("stageSeed");
-                    if (seed instanceof Number) {
+                    if (seed instanceof Number && ((Number) seed).intValue() != 0) {
                         ctx.stageSeed = ((Number) seed).intValue();
                     }
                     Object sm = battle.get("stageId");
                     if (sm != null && !String.valueOf(sm).isEmpty()) {
                         ctx.stageId = String.valueOf(sm);
+                    }
+                    Object bm = battle.get("bossId");
+                    if (bm != null && !String.valueOf(bm).isEmpty()) {
+                        ctx.bossId = String.valueOf(bm);
                     }
                 }
             } catch (Exception e) {

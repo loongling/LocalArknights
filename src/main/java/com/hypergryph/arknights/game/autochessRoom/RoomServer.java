@@ -589,6 +589,14 @@ public class RoomServer implements InitializingBean, DisposableBean {
                     case AutoChessProtocol.PICK_MODE -> {
                         String mode = AutoChessProtocol.readStr(body);
                         ArknightsApplication.LOGGER.info("[autochess][room] pick mode=" + mode);
+                        // 2026-12-19：把房间选择的真实模式落库（802/6101/规则引擎都以 room.modeId 为准）
+                        try {
+                            if (mode != null && mode.startsWith("mode_") && roomId != null) {
+                                com.hypergryph.arknights.core.dao.autochessRoomDao.updateMode(roomId, mode);
+                            }
+                        } catch (Exception e) {
+                            ArknightsApplication.LOGGER.warn("[autochess][room] 落库模式失败: " + e);
+                        }
                         ByteBuf p = Unpooled.buffer();
                         AutoChessProtocol.writeStr(p, mode);
                         broadcast(roomId, AutoChessProtocol.MODE_SYNC, p);
@@ -597,6 +605,14 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         ByteBuf p = Unpooled.buffer(body.readableBytes());
                         p.writeBytes(body);
                         broadcast(roomId, AutoChessProtocol.EMOTE_S2C, p);
+                    }
+                    case 105 -> {   // 105 = 退出前通知（退出 TCP 帧）：回 110(07) 并关闭连接
+                        ArknightsApplication.LOGGER.info("[autochess][room] 105 退出前通知 uid=" + uid + " room=" + roomId + " → 回 110(0x07) 并关闭 TCP");
+                        ByteBuf p110 = Unpooled.buffer(1);
+                        p110.writeByte(0x07);
+                        send(ctx, 110, p110);
+                        ctx.flush();
+                        ctx.executor().schedule(() -> ctx.close(), 150, java.util.concurrent.TimeUnit.MILLISECONDS);
                     }
                     case 603 -> {   // ACTeamLeaveUp：离开或解散房间
                         long leaver = -1L;
@@ -1351,40 +1367,33 @@ public class RoomServer implements InitializingBean, DisposableBean {
             try { ownerUid = Long.parseLong(uid); } catch (Exception ignore) { }
         }
         AutoChessProtocol.writeStr(b, String.valueOf(ownerUid));   // ownerUid
-        // ===== 本局随机量：按 teamId 做确定性随机（每次推送快照结果一致，官服同样是整局固定）=====
+        // ===== 本局计划（2026-12-19）：V3_1_1 数据驱动、与 6101 Context/规则同源 =====
         // modeId 必须和对局服 op300 下发的完全一致，否则客户端按 802 的模式算禁用数
         // 会和 battle 里查 battleDataDict 用到的模式对不上
         String modeId = com.hypergryph.arknights.game.autochessBattle
                 .AutoChessBattleContext.normMode(roomModeRaw);
-        long roomSeed = (teamId == null ? 0L : (long) teamId.hashCode()) * 1000003L + 17L;
-        java.util.Random roomRnd = new java.util.Random(roomSeed);
-        // 禁用盟约：官服 funny=2 条 / normal,hard=10 条
+        com.hypergryph.arknights.game.autochessBattle.AutoChessPlan plan =
+                com.hypergryph.arknights.game.autochessBattle.AutoChessPlan.forTeam(teamId, modeId);
+        modeId = plan.modeId;
+        // 禁用盟约：V3_1_1 按 config.bans[difficulty]（funny 0 核心+2 附加；normal/hard/abyss 5 核心+5 附加）
         java.util.List<Object[]> bans = new java.util.ArrayList<>();
         if (teamState >= 5) {
-            java.util.List<String> allBonds = new java.util.ArrayList<>(BOND_IDS.keySet());
-            java.util.Collections.sort(allBonds);
-            java.util.Collections.shuffle(allBonds, roomRnd);
-            int want = Math.min(banCountOf(modeId), allBonds.size());
-            for (int i = 0; i < want; i++) {
-                String bn = allBonds.get(i);
-                bans.add(new Object[]{bn, BOND_IDS.get(bn)});
+            for (String bn : plan.bannedBonds) {
+                int[] ids = plan.bannedOptions.get(bn);
+                bans.add(new Object[]{bn, ids == null ? new int[0] : ids});
             }
         }
-        // monsterKeys：官服 8 选 3，state=1 时为空，state>=5 才有
-        java.util.List<String> mpool = new java.util.ArrayList<>(java.util.Arrays.asList(MONSTER_POOL));
-        java.util.Collections.shuffle(mpool, roomRnd);
-        String[] bannedMonsters = mpool.subList(0, 3).toArray(new String[0]);
+        // monsterKeys：官服 8 选 3，state=1 时为空，state>=5 才有（plan 内确定性生成）
         if (teamState >= 5) {
-            b.writeShort(bannedMonsters.length);
-            for (String mk : bannedMonsters) {
+            b.writeShort(plan.monsterKeys.size());
+            for (String mk : plan.monsterKeys) {
                 AutoChessProtocol.writeStr(b, mk);
             }
         } else {
             b.writeShort(0);
         }
-        // bossId：官服按模式从 boss 池随机（funny:1/2/3/12/13，normal:6/7/11，hard:11）
-        String[] bpool = bossPoolOf(modeId);
-        String bossId = (teamState >= 5) ? bpool[roomRnd.nextInt(bpool.length)] : "";
+        // bossId：按 config.modes[mode].bossWeights 加权（funny/normal/hard/abyss 见 V3_1_1 config）
+        String bossId = (teamState >= 5) ? plan.bossId : "";
         AutoChessProtocol.writeStr(b, bossId);                     // bossId
 
         if (members == null || members.isEmpty()) {
@@ -1442,7 +1451,7 @@ public class RoomServer implements InitializingBean, DisposableBean {
         if (teamState < 6) {
             b.writeShort(0);
             b.writeByte(0);                                // matchFlag
-            AutoChessProtocol.writeStr(b, "act3autochess_m01");
+            AutoChessProtocol.writeStr(b, plan.stageId);   // 2026-12-19：地图与 6101/计划同源
             return b;
         }
         // ===== StrategyDecisionBrief.choices =====
@@ -1460,7 +1469,7 @@ public class RoomServer implements InitializingBean, DisposableBean {
         }
 
         b.writeByte(0);                                    // 10. matchFlag（元数据里在 stageId 之前）
-        AutoChessProtocol.writeStr(b, "act3autochess_m01");// 11. stageId
+        AutoChessProtocol.writeStr(b, plan.stageId);       // 11. stageId（2026-12-19：与 6101/计划同源）
 
         // 调试：把实际发出的 802 字节打出来，便于和官服样本 diff
         if (teamState >= 1) {

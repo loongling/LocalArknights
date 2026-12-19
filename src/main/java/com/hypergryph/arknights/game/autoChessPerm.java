@@ -301,11 +301,13 @@ public class autoChessPerm {
         int farmCoinDelta = Math.max(0, killCnt) * coinPerKill;
         int trophy = teamWin ? trophyPerWin : 0;
         int farmCoin = 0;
+        int trophyTotal = 0;
         if (userSyncData != null) {
             JSONObject season = acpSeason(userSyncData, activityId);
             farmCoin = season.getIntValue("farmCoin") + farmCoinDelta;
+            trophyTotal = season.getIntValue("trophyNum") + trophy;
             season.put("farmCoin", farmCoin);
-            season.put("trophyNum", season.getIntValue("trophyNum") + trophy);
+            season.put("trophyNum", trophyTotal);
             season.remove("battleInfo");
             userDao.setUserData(uid, userSyncData);
         }
@@ -317,6 +319,23 @@ public class autoChessPerm {
         JSONObject result = new JSONObject(true);
         result.put("result", 0);
         result.put("gameSettleData", g);
+        // 2026-12-19（ac-proto）：官方 settleGame 带 playerDataDelta（最小：seasons.{act3autochess}.{farmCoin,trophyNum} 累积值）
+        try {
+            JSONObject sea = new JSONObject(true);
+            sea.put("farmCoin", farmCoin);
+            sea.put("trophyNum", trophyTotal);
+            JSONObject seasons = new JSONObject(true);
+            seasons.put(activityId == null ? "act3autochess" : activityId, sea);
+            JSONObject acp = new JSONObject(true);
+            acp.put("seasons", seasons);
+            JSONObject modified = new JSONObject(true);
+            modified.put("autochessPerm", acp);
+            JSONObject pdelta = new JSONObject(true);
+            pdelta.put("modified", modified);
+            pdelta.put("deleted", new JSONObject(true));
+            result.put("playerDataDelta", pdelta);
+        } catch (Exception ignore) {
+        }
         if (secretErr != null) {
             result.put("msg", secretErr);
         }
@@ -351,8 +370,20 @@ public class autoChessPerm {
                     JSONObject battle = com.hypergryph.arknights.core.decrypt.Utils
                             .BattleData_decrypt(data, String.valueOf(loginTs));
                     if (battle != null) {
+                        // 2026-12-19：客户端解密战报 + 规则侧结果合并（补 teamWin/bossRecord/onStage*/teamInfo/modeId/bandId）
+                        JSONObject merged = battle;
+                        try {
+                            if (com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.state(sceneId) != null) {
+                                merged = com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.mergeClientReport(
+                                        sceneId,
+                                        com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.byTeam(sceneId),
+                                        battle);
+                            }
+                        } catch (Exception me) {
+                            ArknightsApplication.LOGGER.warn("[autoChessPerm] 合并规则结果失败 scene={}: {}", sceneId, me.toString());
+                        }
                         com.hypergryph.arknights.core.dao.autochessBattleDao
-                                .finishBattle(sceneId, battle.toJSONString());
+                                .finishBattle(sceneId, merged.toJSONString());
                         JSONObject season = acpSeason(userSyncData, activityId);
                         season.remove("battleInfo");
                         userDao.setUserData(account.getUid(), userSyncData);
@@ -444,6 +475,10 @@ public class autoChessPerm {
         JSONObject result = new JSONObject(true);
         JSONObject team = new JSONObject();
         String actId = jsonBody.getString("activityId");
+        // 2026-12-19：房间表 modeId 要落客户端选择的真实模式（mode_multi_funny/normal/hard/abyss…），
+        // 之前一律写 actId（act3autochess）→ normMode 只能兜底成 funny，选难度无效。
+        String reqMode = jsonBody.getString("modeId");
+        String roomMode = (reqMode != null && reqMode.startsWith("mode_")) ? reqMode : actId;
         if (!ArknightsApplication.enableServer) {
             response.setStatus(400);
             return createErrorResponse(400, "服务器维护中");
@@ -476,8 +511,8 @@ public class autoChessPerm {
                     com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId);
             if (existRoom == null) {
                 com.hypergryph.arknights.core.dao.autochessRoomDao.createRoom(
-                        teamId, uid, secret, actId, 900);
-                ArknightsApplication.LOGGER.info("ACP createTeam 落库: team=" + teamId + " ttl=900s");
+                        teamId, uid, secret, roomMode, 900);
+                ArknightsApplication.LOGGER.info("ACP createTeam 落库: team=" + teamId + " mode=" + roomMode + " ttl=900s");
             } else {
                 ArknightsApplication.LOGGER.info("ACP createTeam 复用已有房间: team=" + teamId
                         + " expireTs=" + existRoom.get("expireTs"));
@@ -579,6 +614,14 @@ public class autoChessPerm {
         // 登记成员（每人独立 token）
         try {
             com.hypergryph.arknights.core.dao.autochessRoomDao.joinRoom(teamId, uid, secret, false);
+            // 2026-12-19：若建房时 modeId 仍落成活动 id（旧房/旧客户端），加入时按请求的 modeId 修正
+            String jm = jsonBody.getString("modeId");
+            Object curMode = room.get("modeId");
+            if (jm != null && jm.startsWith("mode_")
+                    && (curMode == null || !String.valueOf(curMode).startsWith("mode_"))) {
+                com.hypergryph.arknights.core.dao.autochessRoomDao.updateMode(teamId, jm);
+                ArknightsApplication.LOGGER.info("ACP joinTeam 修正房间模式: team=" + teamId + " mode=" + jm);
+            }
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("ACP joinTeam 落库失败", e);
         }
@@ -861,8 +904,11 @@ public class autoChessPerm {
         Account account = accounts.get(0);
         String address;
         try {
+            // 2026-12-19 修复：config 的 server 节点没有 port（只有 http/https/autochess），
+            // 之前返回 "ip:null"；对局服端口与 RoomServer 802 同源（server.autochess.multiServer，默认 6101）
             JSONObject server = ArknightsApplication.serverConfig.getJSONObject("server");
-            address = server.getString("ip") + ":" + server.getString("port");
+            address = server.getString("ip") + ":"
+                    + com.hypergryph.arknights.game.autochessRoom.AutoChessProtocol.port("multiServer", 6101);
         } catch (Exception e) {
             address = "127.0.0.1:6101";
         }

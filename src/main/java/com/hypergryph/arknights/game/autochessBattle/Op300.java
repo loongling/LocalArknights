@@ -843,6 +843,10 @@ final class Op300 {
      * </ol>
      */
     static java.util.List<String> bannedBondsOf(AutoChessBattleContext.Ctx ctx, String mode) {
+        // 2026-12-19：优先用本局计划（与 802 同源，V3_1_1 config.bans 生成）
+        if (ctx != null && ctx.plan != null && !ctx.plan.bannedBonds.isEmpty()) {
+            return new java.util.ArrayList<>(ctx.plan.bannedBonds);
+        }
         String cfg = cfgString("bannedBonds");
         if (cfg != null && !cfg.trim().isEmpty()) {
             java.util.List<String> out = new java.util.ArrayList<>();
@@ -879,13 +883,22 @@ final class Op300 {
         return 2;
     }
 
-    /** 玩家拥有的干员 → 棋子池（chessId 列表，按表内顺序）。 */
+    /**
+     * 棋子池（chessId 列表，按表内顺序）—— **2026-12-19 真机修正：全量商店棋，不再按账号 owned 过滤**。
+     *
+     * <p>真机问题：规则引擎的商店池 = 全部 visible 商店棋（约 144 枚），但旧实现这里只收「账号 troop.chars 里拥有的
+     * 干员」，本地账号常见缺 dry/老干员（如 char_127_estell / char_143_ghost / char_325_bison）→ 300 的 squad /
+     * chessEntry 里没有 `chess_char_1_02_a` / `1_03_a` / `1_14_a`；规则照常把它们抽进商店 → 客户端查不到该棋的
+     * chessEntry/charId/skin → 商店卡片显示「未知商品」，买下后进战斗 `BattleDataConverter` 取 CharacterData 得到
+     * 空 key → `GameDataException: Failed to get CharacterData: [], patch []` + NullReferenceException → 该客户端
+     * 战斗加载失败、永远不发 311（表现就是「准备了却不开始战斗 / 一个客户端收不到东西」，另一个正常）。
+     *
+     * <p>现在 squad = 全部非 DIY 的 {@code charShopChessDatas}（含 isHidden 的 3_23_a/5_22_a 等，官方 squad 也含）；
+     * 无账号练度的棋由 {@link #writeChessEntry} 走表默认值（charId/defaultUniEquipId/base#1 skin / 未精英 aceffect_char_1）。
+     * 这样规则商店能抽到的每一枚棋都在 300 squad 里，客户端都能解析。
+     */
     static java.util.List<String> chessPoolOf(java.util.Collection<String> ownedCharIds) {
         java.util.List<String> out = new java.util.ArrayList<>();
-        if (ownedCharIds == null || ownedCharIds.isEmpty()) {
-            return out;
-        }
-        java.util.Set<String> owned = new java.util.HashSet<>(ownedCharIds);
         JSONObject shop = shopChessTable();
         for (String chessId : shop.keySet()) {
             JSONObject e = shop.getJSONObject(chessId);
@@ -898,7 +911,7 @@ final class Op300 {
                 continue;
             }
             String charId = e.getString("charId");
-            if (charId != null && owned.contains(charId)) {
+            if (charId != null && !charId.isEmpty()) {
                 out.add(chessId);
             }
         }
@@ -1354,7 +1367,7 @@ final class Op300 {
     }
 
     // ════════════════════════════════════════════════════════════════════
-    //  表加载（统一一次 parse，版本固定 V3_1）
+    //  表加载（统一一次 parse，版本固定 V3_1_1；2026-12-19 起不再兼容 V3_1）
     // ════════════════════════════════════════════════════════════════════
 
     private static volatile JSONObject ACT_NODE = null;
@@ -1362,10 +1375,11 @@ final class Op300 {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /**
-     * {@code activity.AUTOCHESS.act3autochess.V3_1}（回放对应的版本；若无 V3_1 再取字典序最大）。
+     * {@code activity.AUTOCHESS.act3autochess.V3_1_1}（当前线上「规程·第三期下半」，2026-12-02 起；
+     * 若无 V3_1_1 再取字典序最大）。
      *
-     * <p>§34.194：V3_1_1 的棋子→干员 / identifier 映射与官方 op300 不符（例如
-     * {@code chess_char_4_21_a → char_609_acguad} 只在 V3_1 成立），所以固定优先 V3_1。
+     * <p>V3_1_1 相对 V3_1 有 98 个棋子 identifier 重排、道具/羁绊/策略/Boss 更新；本服客户端已是
+     * V3_1_1（{@code versionInfoDict} 自 2026-12-02 生效），按用户口径只做 V3_1_1，不兼容 V3_1。
      */
     static JSONObject actNode() {
         JSONObject t = ACT_NODE;
@@ -1389,9 +1403,9 @@ final class Op300 {
                 act = act == null ? null : act.getJSONObject("AUTOCHESS");
                 act = act == null ? null : act.getJSONObject("act3autochess");
                 if (act != null) {
-                    JSONObject best = act.getJSONObject("V3_1");
+                    JSONObject best = act.getJSONObject("V3_1_1");
                     if (best != null) {
-                        ver = "V3_1";
+                        ver = "V3_1_1";
                     } else {
                         String bestKey = null;
                         for (String k : act.keySet()) {
