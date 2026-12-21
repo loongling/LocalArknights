@@ -58,6 +58,12 @@ public final class AutoChessPlan {
     public int stageSeed = DEFAULT_STAGE_SEED;
     /** 本局被禁的盟约 id（core 在前、addon 在后；顺序与 802 bannedOptions 一致）。 */
     public final List<String> bannedBonds = new ArrayList<>();
+    /** 单人规程 V3_1_1：核心盟约洗牌后分两组（每组 floor(n/2)），玩家二选一；多人为空。 */
+    public final List<List<String>> bondChoiceGroups = new ArrayList<>();
+    /** 单人规程：附加盟约抽样（每个选项组都附带这些 addon）。 */
+    public final List<String> soloAddonBonds = new ArrayList<>();
+    /** 单人 802 bannedOptions 的两个选项组（= 核心组 + soloAddonBonds）；多人空。 */
+    public final List<List<String>> banOptionGroups = new ArrayList<>();
     /** 盟约 id → 该盟约下会被禁用的棋子 identifier（升序；802 bannedOptions 用）。 */
     public final Map<String, int[]> bannedOptions = new LinkedHashMap<>();
     /** 被禁用的棋子 chessId（含 base/golden；规则引擎池过滤用）。 */
@@ -165,6 +171,7 @@ public final class AutoChessPlan {
             mcfg = modes == null ? null : modes.getJSONObject(mode);
         }
         plan.modeId = mode;
+        boolean solo = mode.startsWith("mode_single_");
         plan.difficulty = mcfg == null ? "FUNNY" : mcfg.getString("difficulty");
         if (plan.difficulty == null || plan.difficulty.isEmpty()) {
             plan.difficulty = mode.contains("hard") ? "HARD" : mode.contains("normal") ? "NORMAL"
@@ -179,9 +186,26 @@ public final class AutoChessPlan {
         JSONObject bonds = bonds();
         List<String> coreAll = new ArrayList<>();
         List<String> addonAll = new ArrayList<>();
+        java.util.Set<String> soloInactive = new java.util.HashSet<>();
+        if (mcfg != null && mcfg.getJSONArray("inactiveBondIds") != null) {
+            JSONArray ia = mcfg.getJSONArray("inactiveBondIds");
+            for (int i = 0; i < ia.size(); i++) {
+                soloInactive.add(ia.getString(i));
+            }
+        }
         for (String bid : bonds.keySet()) {
             JSONObject b = bonds.getJSONObject(bid);
             if (b == null) {
+                continue;
+            }
+            // 禁用盟约必须在当前 V3_1_1 表里真的有棋子（官方 multi 的 bannedOptions 每条约 5~10 枚）；
+            // 0 枚的盟约（如 suntShip 空壳）会写出 unitN=0，客户端 1/3 禁用盟约界面渲染失败/消失。
+            if (Op300.bandChessIds(bid).length == 0) {
+                continue;
+            }
+            // 单人/多人统一：只在 weight>0 且非本模式静态禁用的盟约里抽（与 rules.drawDisabledBonds 同口径）；
+            // 否则会抽出本模式不存在的盟约（如 miraShip/suntShip），禁用列表出现 0 枚/无效盟约。
+            if (!(b.get("weight") instanceof Number) || b.getDoubleValue("weight") <= 0 || soloInactive.contains(bid)) {
                 continue;
             }
             if (b.getBooleanValue("isCore")) {
@@ -212,25 +236,39 @@ public final class AutoChessPlan {
         } else {
             Collections.shuffle(coreAll, rnd);
             Collections.shuffle(addonAll, rnd);
-            for (int i = 0; i < Math.min(nCore, coreAll.size()); i++) {
-                plan.bannedBonds.add(coreAll.get(i));
-            }
-            for (int i = 0; i < Math.min(nAddon, addonAll.size()); i++) {
-                plan.bannedBonds.add(addonAll.get(i));
-            }
-        }
-        Set<String> greyCore = new HashSet<>();
-        Set<String> greyAddon = new HashSet<>();
-        for (String b : plan.bannedBonds) {
-            JSONObject bo = bonds.getJSONObject(b);
-            if (bo != null && bo.getBooleanValue("isCore")) {
-                greyCore.add(b);
+            if (solo) {
+                // 单人规程：核心盟约整表洗牌后分两组（每组 floor(n/2)），玩家开局二选一；
+                // 附加盟约仍抽 nAddon 个、附在每个选项组里（802 bannedOptions 出 2 个选项组）。
+                int half = coreAll.size() / 2;
+                List<String> g0 = new ArrayList<>(coreAll.subList(0, half));
+                List<String> g1 = new ArrayList<>(coreAll.subList(half, Math.min(coreAll.size(), half * 2)));
+                plan.bondChoiceGroups.add(g0);
+                plan.bondChoiceGroups.add(g1);
+                for (int i = 0; i < Math.min(nAddon, addonAll.size()); i++) {
+                    plan.soloAddonBonds.add(addonAll.get(i));
+                }
+                plan.bannedBonds.addAll(plan.soloAddonBonds);
+                for (List<String> g : plan.bondChoiceGroups) {
+                    List<String> opt = new ArrayList<>(g);
+                    opt.addAll(plan.soloAddonBonds);
+                    plan.banOptionGroups.add(opt);
+                }
             } else {
-                greyAddon.add(b);
+                for (int i = 0; i < Math.min(nCore, coreAll.size()); i++) {
+                    plan.bannedBonds.add(coreAll.get(i));
+                }
+                for (int i = 0; i < Math.min(nAddon, addonAll.size()); i++) {
+                    plan.bannedBonds.add(addonAll.get(i));
+                }
             }
         }
-
-        // 2) 被禁棋子：任一 core 被禁，或（有 addon 且全部 addon 被禁）
+        // 2) 被禁棋子：与官服/上游 gamedata.bondsExclude + 规则引擎同一口径——
+        //    有核心盟约的干员：**全部核心盟约**都被禁才禁（任一核心仍亮 → 该干员仍可用，例如 3_02_a 萨尔贡被禁但莱塔尼亚亮着）；
+        //    无核心盟约的干员：**全部附加盟约**都被禁才禁。
+        //    旧实现用「任一核心被禁」+ 把两个选项组都算灰 → 过度禁用整盟约干员，官服 238 抓包已证伪。
+        //    注意：802 bannedOptions / 1/3 界面仍按「每个被禁盟约列出该盟约全部棋子」展示（那是展示清单，不是实际禁用口径）。
+        java.util.Set<String> offActive = new java.util.LinkedHashSet<>(plan.bannedBonds);
+        offActive.addAll(soloInactive);        // 与规则引擎 bannedChessForBonds(drawn, staticInactiveBonds) 同口径：模式静态禁用盟约也算灰
         JSONObject chess = chess();
         for (String cid : chess.keySet()) {
             JSONObject c = chess.getJSONObject(cid);
@@ -238,36 +276,47 @@ public final class AutoChessPlan {
                 continue;
             }
             JSONArray bl = c.getJSONArray("bonds");
-            boolean hasCore = false;
-            boolean anyCoreBanned = false;
-            boolean hasAddon = false;
-            boolean allAddonBanned = true;
-            if (bl != null) {
-                for (int k = 0; k < bl.size(); k++) {
-                    String b = bl.getString(k);
-                    JSONObject bo = bonds.getJSONObject(b);
-                    boolean isCore = bo != null && bo.getBooleanValue("isCore");
-                    if (isCore) {
-                        hasCore = true;
-                        if (greyCore.contains(b)) {
-                            anyCoreBanned = true;
-                        }
-                    } else {
-                        hasAddon = true;
-                        if (!greyAddon.contains(b)) {
-                            allAddonBanned = false;
-                        }
-                    }
+            if (bl == null || bl.isEmpty()) {
+                continue;
+            }
+            List<String> coreBonds = new ArrayList<>();
+            List<String> allBonds = new ArrayList<>();
+            for (int k = 0; k < bl.size(); k++) {
+                String b = bl.getString(k);
+                if (b == null || b.isEmpty()) {
+                    continue;
+                }
+                allBonds.add(b);
+                JSONObject bo = bonds.getJSONObject(b);
+                if (bo != null && bo.getBooleanValue("isCore")) {
+                    coreBonds.add(b);
                 }
             }
-            boolean banned = anyCoreBanned || (hasAddon && allAddonBanned);
+            List<String> relevant = coreBonds.isEmpty() ? allBonds : coreBonds;
+            if (relevant.isEmpty()) {
+                continue;
+            }
+            boolean banned = true;
+            for (String b : relevant) {
+                if (!offActive.contains(b)) {
+                    banned = false;
+                    break;
+                }
+            }
             if (banned) {
                 plan.bannedChess.add(cid);
             }
         }
 
         // 3) 802 bannedOptions：每个被禁盟约 → 该盟约下会被禁用的棋子 identifier（升序）
-        for (String b : plan.bannedBonds) {
+        java.util.Set<String> optionBonds = new java.util.LinkedHashSet<>();
+        for (List<String> opt : plan.banOptionGroups) {
+            optionBonds.addAll(opt);
+        }
+        if (optionBonds.isEmpty()) {
+            optionBonds.addAll(plan.bannedBonds);
+        }
+        for (String b : optionBonds) {
             plan.bannedOptions.put(b, Op300.bandChessIds(b));
         }
 
@@ -321,7 +370,8 @@ public final class AutoChessPlan {
         // 8) 802 monsterKeys：官服 8 选 3（沿用既有形状；与 V3_1_1 的 9 类敌人调度无直接关系）
         List<String> pool = new ArrayList<>(Arrays.asList(MONSTER_POOL));
         Collections.shuffle(pool, rnd);
-        for (int i = 0; i < Math.min(3, pool.size()); i++) {
+        int monsterCnt = solo ? 2 : 3;   // 官服 237：单人有 2 个 monsterKeys（CRITIC/TIMES）
+        for (int i = 0; i < Math.min(monsterCnt, pool.size()); i++) {
             plan.monsterKeys.add(pool.get(i));
         }
         return plan;

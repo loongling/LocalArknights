@@ -67,6 +67,27 @@ public final class AutoChessServerRules {
             if (r != null) {
                 return r;
             }
+            // 2026-12-21：内存无规则但 DB 有本局快照（服重启/缓存被清）→ 直接恢复，不要重新 init 覆盖进度
+            try {
+                String snap = com.hypergryph.arknights.core.dao.autochessBattleDao.loadSnapshot(teamId);
+                if (snap != null && !snap.isEmpty()) {
+                    JSONObject wrap = JSONObject.parseObject(snap);
+                    JSONObject rj = wrap == null ? null : wrap.getJSONObject("rules");
+                    AutoChessRules restored = rj != null
+                            ? AutoChessRules.fromJson(dataDir(), rj.toJSONString())
+                            : AutoChessRules.fromJson(dataDir(), snap);
+                    if (restored.state() != null && restored.state().round > 0 && !restored.state().ended) {
+                        RULES.put(teamId, restored);
+                        String ph = wrap == null ? "PREP" : wrap.getString("phase");
+                        AutoChessBattleServer.restoreRuntimeFromSnapshot(teamId, ph, restored.state().round);
+                        ArknightsApplication.LOGGER.info("[autochess][rules] rulesFor 恢复快照 team={} round={} phase={}",
+                                teamId, restored.state().round, ph);
+                        return restored;
+                    }
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autochess][rules] rulesFor 尝试恢复快照失败 team=" + teamId + ": " + e);
+            }
             try {
                 r = new AutoChessRules(dataDir());
                 AutoChessRules.InitConfig cfg = new AutoChessRules.InitConfig();
@@ -76,9 +97,27 @@ public final class AutoChessServerRules {
                 cfg.bossId = bc.bossId;
                 cfg.hiddenBossId = bc.hiddenBossId;
                 cfg.stageSeed = (bc.stageSeed & 0xFFFFFFFFL);
-                cfg.bannedBonds = new ArrayList<>(bc.bannedBonds);
-                cfg.bannedChess = bannedChessBaseList(bc);
+                boolean soloChoice = bc.modeId != null && bc.modeId.startsWith("mode_single_")
+                        && bc.optionGroups != null && !bc.optionGroups.isEmpty();
+                if (soloChoice) {
+                    // 单人规程：禁约由「两个选项组 + addon + 选中组」决定，规则引擎据此重建池
+                    cfg.bondChoiceGroups = new ArrayList<>();
+                    for (java.util.List<String> g : bc.optionGroups) {
+                        cfg.bondChoiceGroups.add(new ArrayList<>(g));
+                    }
+                    cfg.addonBonds = new ArrayList<>(bc.addonBonds);
+                    cfg.bondGroupPicked = bc.chosenGroup;
+                    cfg.bannedBonds = null;
+                    cfg.bannedChess = null;
+                } else {
+                    cfg.bannedBonds = new ArrayList<>(bc.bannedBonds);
+                    cfg.bannedChess = bannedChessBaseList(bc);
+                }
                 cfg.bannedEnemyKeys = new ArrayList<>(bc.inactiveEnemyKeys);
+                // 干员过滤器：只允许玩家已拥有干员（∩ 官方 chessSquad）对应的棋子进池，避免客户端缺干员/棋子数据
+                if (bc.allowedChess != null && !bc.allowedChess.isEmpty()) {
+                    cfg.allowedChess = new ArrayList<>(bc.allowedChess);
+                }
                 int i = 0;
                 for (AutoChessBattleContext.Player pl : bc.players) {
                     if (pl == null || pl.uidStr == null) {
@@ -177,6 +216,10 @@ public final class AutoChessServerRules {
             }
             pl.dead = !ps.alive;
         }
+        // 2026-12-21：规则状态变更后做防抖落库（快照包含棋盘/商店/资金/HP/盟约层数/boss HP 等，重连恢复用）
+        if (st.round > 0 && !st.ended) {
+            markSnapshotDirty(bc.teamId);
+        }
     }
 
     /** 该玩家当前 Prep（302 f7 / 306 / 354 同源）；无规则/无玩家 → null。 */
@@ -246,6 +289,141 @@ public final class AutoChessServerRules {
         try {
             com.hypergryph.arknights.core.dao.autochessBattleDao.updateRound(teamId, round);
         } catch (Exception ignore) {
+        }
+    }
+
+    // ── 2026-12-21：局内状态落库（重连恢复）──────────────────────────────────
+
+    /** 防抖落库调度器（单线程守护；每次状态变更 600ms 后合并写一次）。 */
+    private static final java.util.concurrent.ScheduledExecutorService SNAP_EXEC =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
+                Thread t = new Thread(r, "autochess-snapshot");
+                t.setDaemon(true);
+                return t;
+            });
+    private static final Map<String, java.util.concurrent.ScheduledFuture<?>> SNAP_PENDING = new ConcurrentHashMap<>();
+    private static final Map<String, Long> SNAP_LAST_LOG = new ConcurrentHashMap<>();
+
+    /** 标记状态脏 → 防抖落库（安全时机：每个动作处理完 600ms 后；不阻塞客户端链路）。 */
+    public static void markSnapshotDirty(String teamId) {
+        if (teamId == null) {
+            return;
+        }
+        AutoChessRules r = RULES.get(teamId);
+        if (r == null || r.state() == null || r.state().round <= 0 || r.state().ended) {
+            return;
+        }
+        SNAP_PENDING.computeIfAbsent(teamId, k -> {
+            try {
+                return SNAP_EXEC.schedule(() -> {
+                    SNAP_PENDING.remove(k);
+                    saveSnapshotNow(k);
+                }, 600L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (Exception e) {
+                return null;
+            }
+        });
+    }
+
+    /**
+     * 立即落库（同步；用于 进战斗前 / 回合切换 / 断线 / 主动放弃等关键点）。
+     * 包装格式：{@code {v:1, phase:"PREP|BATTLE|...", round, ts, rules:<AutoChessRules.toJson()>}}；
+     * rules 快照已含玩家棋盘/手牌/商店/资金/HP/盟约层数(stackPersistCnt/tmp)/boss 剩余血量。
+     */
+    public static void saveSnapshotNow(String teamId) {
+        if (teamId == null) {
+            return;
+        }
+        AutoChessRules r = RULES.get(teamId);
+        if (r == null || r.state() == null || r.state().round <= 0 || r.state().ended) {
+            return;
+        }
+        try {
+            AutoChessMatchState st = r.state();
+            String phase = AutoChessBattleServer.phaseNameSafe(teamId);
+            int round = Math.max(st.round, AutoChessBattleServer.roundOf(teamId));
+            JSONObject wrap = new JSONObject(true);
+            wrap.put("v", 1);
+            wrap.put("phase", phase);
+            wrap.put("round", round);
+            wrap.put("ts", System.currentTimeMillis() / 1000L);
+            wrap.put("rules", r.toJson());
+            String json = wrap.toJSONString();
+            int n = com.hypergryph.arknights.core.dao.autochessBattleDao.saveSnapshot(teamId, json);
+            if (n > 0) {
+                for (AutoChessPlayerState ps : st.players) {
+                    try {
+                        long uid = Long.parseLong(ps.uid);
+                        com.hypergryph.arknights.core.dao.autochessBattleDao.setHp(teamId, uid, Math.max(0, ps.lp));
+                    } catch (Exception ignore) {
+                    }
+                }
+                updateRoundRow(teamId, round);
+                long now = System.currentTimeMillis();
+                Long last = SNAP_LAST_LOG.get(teamId);
+                if (last == null || now - last > 5000L) {
+                    SNAP_LAST_LOG.put(teamId, now);
+                    ArknightsApplication.LOGGER.info("[autochess][rules] 快照落库 team={} round={} phase={} bytes={} 玩家={}",
+                            teamId, round, phase, json.length(), st.players.size());
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][rules] 快照落库失败 team=" + teamId + ": " + e);
+        }
+    }
+
+    /** 从 DB 快照恢复对局（服重启/内存上下文丢失后的重连）：重建 ctx + rules，并回填运行时 round/phase。 */
+    public static AutoChessBattleContext.Ctx restoreFromDb(long uid, String preferScene) {
+        try {
+            Map<String, Object> row = null;
+            if (preferScene != null && !preferScene.isEmpty()) {
+                Map<String, Object> cand = com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(preferScene);
+                if (cand != null && cand.get("endTs") == null
+                        && !(cand.get("state") instanceof Number && ((Number) cand.get("state")).intValue() >= 2)
+                        && cand.get("expireTs") instanceof Number
+                        && ((Number) cand.get("expireTs")).longValue() > System.currentTimeMillis() / 1000L) {
+                    row = cand;
+                }
+            }
+            if (row == null) {
+                row = com.hypergryph.arknights.core.dao.autochessBattleDao.findActiveBattleByUid(uid);
+            }
+            if (row == null) {
+                return null;
+            }
+            String sceneId = row.get("sceneId") == null ? preferScene : String.valueOf(row.get("sceneId"));
+            if (sceneId == null || sceneId.isEmpty()) {
+                return null;
+            }
+            String snap = com.hypergryph.arknights.core.dao.autochessBattleDao.loadSnapshot(sceneId);
+            if (snap == null || snap.isEmpty()) {
+                ArknightsApplication.LOGGER.info("[autochess][rules] 快照恢复失败 team={} uid={}：无 snapshot",
+                        sceneId, uid);
+                return null;
+            }
+            JSONObject wrap = JSONObject.parseObject(snap);
+            JSONObject rulesJson = wrap == null ? null : wrap.getJSONObject("rules");
+            AutoChessRules r = rulesJson != null
+                    ? AutoChessRules.fromJson(dataDir(), rulesJson.toJSONString())
+                    : AutoChessRules.fromJson(dataDir(), snap);
+            if (r.state() == null || r.state().round <= 0) {
+                return null;
+            }
+            AutoChessBattleContext.Ctx bc = AutoChessBattleContext.adoptFromRules(r, sceneId);
+            if (bc == null) {
+                return null;
+            }
+            RULES.put(sceneId, r);
+            String phase = wrap == null ? "PREP" : wrap.getString("phase");
+            int round = r.state().round;
+            AutoChessBattleServer.restoreRuntimeFromSnapshot(sceneId, phase, round);
+            syncCtx(bc, r);
+            ArknightsApplication.LOGGER.info("[autochess][rules] 快照恢复成功 team={} uid={} round={} phase={} 玩家={} bytes={}",
+                    sceneId, uid, round, phase, bc.players.size(), snap.length());
+            return bc;
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][rules] 快照恢复异常 uid=" + uid + ": " + e);
+            return null;
         }
     }
 

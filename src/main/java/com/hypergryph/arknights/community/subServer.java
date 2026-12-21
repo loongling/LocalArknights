@@ -22,7 +22,19 @@ public class subServer {
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] 请求社区频道用户红点提示 /sub-server/communication-channel/api/user-notice");
         JSONObject result = new JSONObject();
         JSONObject data = new JSONObject();
-        data.put("redDot", false);
+        // 红点：存在比上次 mark-read 更新的帖子（官服 005-01 初始 true，标记已读后 142/172/... 为 false）
+        boolean redDot = false;
+        try {
+            com.alibaba.fastjson.JSONArray posts = loadPosts();
+            if (posts != null && !posts.isEmpty()) {
+                String latest = posts.getJSONObject(0).getString("id");
+                String seen = readLastSeen();
+                redDot = latest != null && !latest.equals(seen);
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[community] 计算红点失败: " + e.getMessage());
+        }
+        data.put("redDot", redDot);
         result.put("data", data);
         result.put("code", 0);
         result.put("msg", "");
@@ -78,8 +90,14 @@ public class subServer {
 
         JSONObject data = new JSONObject();
         Long uid = ((Account) accounts.get(0)).getUid();
-        data.put("accessToken", token);
-        data.put("uid", uid);
+        // 官服实测（009-02）：accessToken = base64url("uid:exp") + "." + 43 位随机串；uid 为字符串
+        long exp = System.currentTimeMillis() / 1000L + 7200L;
+        String payload = uid + ":" + exp;
+        String accessToken = java.util.Base64.getUrlEncoder().withoutPadding()
+                .encodeToString(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                + "." + randomUrlToken(32);
+        data.put("accessToken", accessToken);
+        data.put("uid", String.valueOf(uid));
         JSONObject UserSyncData = JSONObject.parseObject(accounts.get(0).getUser());
         String nickName = UserSyncData.getJSONObject("status").getString("nickName");
         String nickNumber =  UserSyncData.getJSONObject("status").getString("nickNumber");
@@ -248,6 +266,87 @@ public class subServer {
         return favorited(false);
     }
 
+    /** 官服 011-02 新增：POST /posts/mark-read {"lastSeenId":"..."} → {"code":0,"data":{"ok":true},"msg":""} */
+    @PostMapping("/posts/mark-read")
+    public static JSONObject markRead(@RequestBody(required = false) JSONObject body,
+                                      HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        String lastSeenId = body == null ? null : body.getString("lastSeenId");
+        Long uid = currentUid(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] 社区频道标记已读 lastSeenId=" + lastSeenId + " uid=" + uid);
+        if (lastSeenId != null && !lastSeenId.isEmpty()) {
+            writeLastSeen(lastSeenId);
+        }
+        JSONObject data = new JSONObject(true);
+        data.put("ok", true);
+        JSONObject result = new JSONObject(true);
+        result.put("code", 0);
+        result.put("msg", "");
+        result.put("data", data);
+        return result;
+    }
+
+    private static String readLastSeen() {
+        try {
+            java.nio.file.Path p = communityStatePath();
+            if (!java.nio.file.Files.exists(p)) {
+                return null;
+            }
+            String txt = new String(java.nio.file.Files.readAllBytes(p), java.nio.charset.StandardCharsets.UTF_8);
+            JSONObject o = JSONObject.parseObject(txt);
+            return o == null ? null : o.getString("lastSeenId");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static void writeLastSeen(String lastSeenId) {
+        try {
+            java.nio.file.Path p = communityStatePath();
+            java.nio.file.Files.createDirectories(p.getParent());
+            JSONObject o = new JSONObject(true);
+            o.put("lastSeenId", lastSeenId);
+            o.put("ts", System.currentTimeMillis() / 1000L);
+            java.nio.file.Files.write(p, o.toJSONString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[community] 写入已读状态失败: " + e.getMessage());
+        }
+    }
+
+    private static java.nio.file.Path communityStatePath() {
+        return java.nio.file.Paths.get(System.getProperty("user.dir"), "data", "community", "read.json");
+    }
+
+    private static String randomUrlToken(int bytes) {
+        byte[] buf = new byte[bytes];
+        new java.security.SecureRandom().nextBytes(buf);
+        return java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(buf);
+    }
+
+    /** 解析新格式 accessToken：base64url("uid:exp") + "." + sig；过期/畸形返回 null */
+    private static Long uidFromAccessToken(String token) {
+        if (token == null || !token.contains(".")) {
+            return null;
+        }
+        try {
+            String payload = token.substring(0, token.indexOf('.'));
+            byte[] raw = java.util.Base64.getUrlDecoder().decode(payload);
+            String s = new String(raw, java.nio.charset.StandardCharsets.UTF_8);
+            String[] parts = s.split(":");
+            if (parts.length < 2) {
+                return null;
+            }
+            long uid = Long.parseLong(parts[0].trim());
+            long exp = Long.parseLong(parts[1].trim());
+            if (exp + 60 < System.currentTimeMillis() / 1000L) {
+                return null;
+            }
+            return uid;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
     private static Long currentUid(HttpServletRequest request) {
         String auth = request.getHeader("Authorization");
         if (auth == null || auth.isEmpty()) {
@@ -262,6 +361,11 @@ public class subServer {
         }
         if (token.isEmpty()) {
             return null;
+        }
+        // 新格式 accessToken（base64url("uid:exp").sig）；兼容旧格式（直接传 account secret）
+        Long fromToken = uidFromAccessToken(token);
+        if (fromToken != null) {
+            return fromToken;
         }
         try {
             List<Account> accounts = userDao.queryAccountBySecret(token);

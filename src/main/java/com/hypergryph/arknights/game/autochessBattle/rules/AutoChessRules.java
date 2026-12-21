@@ -145,8 +145,16 @@ public final class AutoChessRules {
         public List<InitPlayer> players = new ArrayList<>();
         /** 本局随机禁用的盟约（lead 的 AutoChessPlan.bannedBonds）；null/空 = 引擎按 config.bans 抽。 */
         public List<String> bannedBonds;
+        /** 单人规程：802 的两个核心禁约选项组（外部 AutoChessPlan 生成，规则引擎按选中组重建池）。 */
+        public List<List<String>> bondChoiceGroups;
+        /** 单人规程：每个选项组附带的附加盟约抽样。 */
+        public List<String> addonBonds;
+        /** 单人规程：玩家选中的选项组（0/1，-1=未选）。 */
+        public int bondGroupPicked = -1;
         /** 被禁用的基础棋子；null/空 = 由 bannedBonds 按 bondsExclude 推导（或引擎抽取）。 */
         public List<String> bannedChess;
+        /** 干员/棋子白名单（账号已拥有干员 ∩ 官方 chessSquad 的棋）；null/空 = 不限制（离线测试/无存档）。 */
+        public List<String> allowedChess;
         /** 额外禁敌 key（并入 mode.inactiveEnemyKeys，影响 pick）；可为 null。 */
         public List<String> bannedEnemyKeys;
         /** 是否强制解锁隐秘核心（P1 层数未实现时，lead 可显式置 true）。 */
@@ -174,7 +182,19 @@ public final class AutoChessRules {
                 }
             }
             c.bannedBonds = strList(o.getJSONArray("bannedBonds"));
+            JSONArray bcg = o.getJSONArray("bondChoiceGroups");
+            if (bcg != null) {
+                c.bondChoiceGroups = new ArrayList<>();
+                for (int i = 0; i < bcg.size(); i++) {
+                    c.bondChoiceGroups.add(strList(bcg.getJSONArray(i)));
+                }
+            }
+            c.addonBonds = strList(o.getJSONArray("addonBonds"));
+            if (o.containsKey("bondGroupPicked")) {
+                c.bondGroupPicked = o.getIntValue("bondGroupPicked");
+            }
             c.bannedChess = strList(o.getJSONArray("bannedChess"));
+            c.allowedChess = strList(o.getJSONArray("allowedChess"));
             c.bannedEnemyKeys = strList(o.getJSONArray("bannedEnemyKeys"));
             c.hiddenUnlocked = o.getBooleanValue("hiddenUnlocked");
             if (o.containsKey("instIdStart")) {
@@ -278,7 +298,22 @@ public final class AutoChessRules {
         s.staticInactiveBonds = staticOff;
 
         boolean externalBans = cfg.bannedBonds != null && !cfg.bannedBonds.isEmpty();
-        if (externalBans) {
+        boolean externalChoice = cfg.bondChoiceGroups != null && !cfg.bondChoiceGroups.isEmpty();
+        if (externalChoice) {
+            // 单人规程：外部计划给出的两个核心组 + addon，按玩家选中组重建禁用盟约/棋池
+            s.bondChoiceGroups = new ArrayList<>();
+            for (List<String> g : cfg.bondChoiceGroups) {
+                s.bondChoiceGroups.add(new ArrayList<>(g));
+            }
+            s.bondAddonBonds = cfg.addonBonds == null ? new ArrayList<>() : new ArrayList<>(cfg.addonBonds);
+            s.bondGroupPicked = cfg.bondGroupPicked;
+            List<String> chosen = new ArrayList<>();
+            if (s.bondGroupPicked >= 0 && s.bondGroupPicked < s.bondChoiceGroups.size()) {
+                chosen.addAll(s.bondChoiceGroups.get(s.bondGroupPicked));
+            }
+            chosen.addAll(s.bondAddonBonds);
+            s.disabledBonds = new ArrayList<>(new TreeSet<>(chosen));
+        } else if (externalBans) {
             s.disabledBonds = new ArrayList<>(new TreeSet<>(cfg.bannedBonds));
             s.bondChoiceGroups = new ArrayList<>();
             s.bondGroupPicked = -1;
@@ -292,6 +327,17 @@ public final class AutoChessRules {
             s.bannedChess = new ArrayList<>(new TreeSet<>(cfg.bannedChess));
         } else {
             s.bannedChess = bannedChessForBonds(gd, s.disabledBonds, s.staticInactiveBonds);
+        }
+        // 干员过滤器：只允许白名单（账号拥有干员 ∩ 官方 chessSquad）内的棋子进池/进商店
+        if (cfg.allowedChess != null && !cfg.allowedChess.isEmpty()) {
+            Set<String> allow = new HashSet<>(cfg.allowedChess);
+            Set<String> b = new TreeSet<>(s.bannedChess);
+            for (String cid : gd.visibleChess()) {
+                if (!allow.contains(cid)) {
+                    b.add(cid);
+                }
+            }
+            s.bannedChess = new ArrayList<>(b);
         }
         Set<String> inactiveEnemies = new TreeSet<>(gd.inactiveEnemyKeys(modeId));
         inactiveEnemies.addAll(extraInactive);
@@ -494,6 +540,37 @@ public final class AutoChessRules {
 
     // ── 回合推进 ─────────────────────────────────────────────────────────────
 
+    /**
+     * 单人规程：选择核心禁约选项组（0/1）。仅在开 R1 前（round==0）允许；按选中组 + addon 重建
+     * disabledBonds / bannedChess / 棋池。
+     */
+    public AutoChessResult pickBondGroup(int index) {
+        AutoChessMatchState s = state;
+        if (s == null) {
+            return AutoChessResult.fail(AutoChessResult.NOT_INITIALIZED, "未初始化");
+        }
+        if (s.round != 0) {
+            return AutoChessResult.fail(AutoChessResult.WRONG_PHASE, "已开局，不能重新选禁约组");
+        }
+        if (s.bondChoiceGroups.isEmpty()) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "非单人禁约选项组模式");
+        }
+        if (index < 0 || index >= s.bondChoiceGroups.size()) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "选项组越界: " + index);
+        }
+        List<String> chosen = new ArrayList<>(s.bondChoiceGroups.get(index));
+        chosen.addAll(s.bondAddonBonds);
+        s.bondGroupPicked = index;
+        s.disabledBonds = new ArrayList<>(new TreeSet<>(chosen));
+        s.bannedChess = bannedChessForBonds(gd, s.disabledBonds, s.staticInactiveBonds);
+        s.pool = AutoChessPool.create(gd, s.modeId, s.bannedChess);
+        JSONObject ch = new JSONObject(true);
+        ch.put("bondGroupPicked", index);
+        ch.put("disabledBonds", new JSONArray(new ArrayList<>(s.disabledBonds)));
+        ch.put("bannedChess", new JSONArray(new ArrayList<>(s.bannedChess)));
+        return AutoChessResult.ok(ch);
+    }
+
     public AutoChessResult startRound() {
         return startRound(-1);
     }
@@ -564,6 +641,8 @@ public final class AutoChessRules {
             p.roundArts = 0;
             p.ready = false;
             p.offers.clear();
+            // 临时层数（stackTmpCnt）只作用于本场战斗；进入下一休整期清空（规程·序列Ⅰ规则）
+            p.tmpLayers.clear();
             // 升级价：r>1 才 −1
             int beforeUpgrade = p.shop.upgradePrice;
             if (newRound > 1) {
@@ -590,7 +669,7 @@ public final class AutoChessRules {
             if (bandOverride != null) {
                 baseIncome = Math.max(0, bandOverride);
             }
-            int pending = Math.max(0, p.pendingFunds);
+            int pending = Math.max(0, p.pendingFunds) + Math.max(0, p.perRoundIncomeBonus);
             p.pendingFunds = 0;
             int income = Math.max(0, baseIncome + interest) + pending;
             p.funds += income;
@@ -611,6 +690,8 @@ public final class AutoChessRules {
                     g.isFrozen = false;
                 }
             }
+            // 延迟生效装备（博士投影 5_04_a）：回合开始销毁装备并晋升携带者
+            processDelayedUpgrades(p);
             // 重算羁绊
             AutoChessBonds.compute(gd, state.modeId, p);
             pc.put("shopLevel", p.shop.level);
@@ -831,6 +912,97 @@ public final class AutoChessRules {
     }
 
     /** 手动刷新（315）：优先消耗免费次数，否则扣 refreshPrice；手动刷新取消冻结并重 roll 全部槽；refreshSeq++。 */
+    /**
+     * 2026-12-21 真机（盟约层数不叠 / 卫戍推荐信）：休整期结束（进入战斗前）结算 {@code prep_end_act_bond} 道具：
+     * 「卫戍推荐信」等装备在干员身上时，对**该干员所属且当前已激活**的每个盟约 +count 层永久层数（stackPersistCnt）。
+     * 官服由服务端战斗/休整结算产生永久层；本服此前只处理 339/341 客户端上报（本局客户端一次都没上报），
+     * 导致 1_04 随身身份牌以外的层数全为 0。这里补齐该道具的 prep_end 结算，并由 startBattle 调用（每回合一次）。
+     *
+     * @return 每条 {@code {uid, bondId, add}}，无变化时为空数组
+     */
+    public JSONArray applyPrepEndItemEffects() {
+        JSONArray out = new JSONArray();
+        if (state == null || state.players == null) {
+            return out;
+        }
+        boolean changed = false;
+        for (AutoChessPlayerState p : state.players) {
+            if (p == null || !p.alive) {
+                continue;
+            }
+            AutoChessBonds.compute(gd, state.modeId, p);
+            for (Piece holder : p.allChess()) {
+                if (holder == null || holder.items == null || holder.items.isEmpty()) {
+                    continue;
+                }
+                for (Piece it : holder.items) {
+                    if (it == null || it.id == null) {
+                        continue;
+                    }
+                    JSONObject rec = gd.item(it.id);
+                    if (rec == null) {
+                        continue;
+                    }
+                    JSONArray buffs = rec.getJSONArray("buffs");
+                    if (buffs == null) {
+                        continue;
+                    }
+                    for (int bi = 0; bi < buffs.size(); bi++) {
+                        JSONObject buf = buffs.getJSONObject(bi);
+                        if (buf == null || !"prep_end_act_bond".equals(buf.getString("key"))) {
+                            continue;
+                        }
+                        int n = 0;
+                        JSONObject bb = buf.getJSONObject("bb");
+                        if (bb != null && bb.get("count") instanceof Number) {
+                            n = bb.getIntValue("count");
+                        }
+                        if (n <= 0) {
+                            JSONObject pm = rec.getJSONObject("params");
+                            if (pm != null && pm.get("count") instanceof Number) {
+                                n = pm.getIntValue("count");
+                            }
+                        }
+                        if (n <= 0) {
+                            n = 1;
+                        }
+                        for (String bid : AutoChessBonds.pieceBonds(gd, holder)) {
+                            boolean active = false;
+                            if (p.bonds != null) {
+                                for (AutoChessPlayerState.BondView bv : p.bonds) {
+                                    if (bv != null && bid.equals(bv.bondId) && bv.isActive) {
+                                        active = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            if (!active) {
+                                continue;
+                            }
+                            p.layers.merge(bid, n, Integer::sum);
+                            JSONObject row = new JSONObject();
+                            row.put("uid", p.uid);
+                            row.put("bondId", bid);
+                            row.put("add", n);
+                            row.put("source", it.id);
+                            row.put("holder", holder.id);
+                            out.add(row);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (changed) {
+            for (AutoChessPlayerState p : state.players) {
+                if (p != null) {
+                    recompute(p);
+                }
+            }
+        }
+        return out;
+    }
+
     public AutoChessResult refresh(String uid) {
         AutoChessPlayerState p = state == null ? null : state.player(uid);
         AutoChessResult g = gatePrep(p);
@@ -1194,8 +1366,8 @@ public final class AutoChessRules {
                 return AutoChessResult.fail(AutoChessResult.INVALID_POSITION, "未知实例 " + u.instId);
             }
             if ("equipped".equals(loc.area)) {
-                // 2026-12-19 真机修正：官方 327 会继续上报已装备道具的 position（046：inst 169 pos=0 t=1）；
-                // 不再拒绝 —— 只记录槽位（不移动/不占 temp 槽），否则客户端每次装备后 327 都失败（328 报错）。
+                // 2026-12-19 真机：官方 327 会继续上报已装备道具的 position（046：inst 169 pos=0 t=1），不拒绝；
+                // 2026-12-20：已穿戴道具不再占装备放置区槽位（只在 equipChess/equipInstIds），position 忽略（见下方应用循环）。
                 if ("item".equals(loc.piece.kind) && u.position <= 0) {
                     continue;
                 }
@@ -1255,43 +1427,35 @@ public final class AutoChessRules {
                 }
             }
         }
-        // 2) 最终上阵数校验
+        // 2) 最终上阵数校验（2026-12-21 真机修正：旧实现把「从棋盘 A 格挪到空 B 格」重复计两次，
+        //    8 人上阵只是换个站位就报「上阵数 11/13 超过上限 8」→ 327 被拒；客户端先按请求乐观摆位，
+        //    随后收到的 306 仍是旧站位 → 表现为「普通战斗有些干员放不上去 / boss 战改站位后刷新商店又弹回旧站位」。）
+        //    精确口径：未在本次移动列表里的旧棋盘干员（留在原格）+ 本次移动列表里最终 position>0 的干员。
         int finalDeploy = 0;
         for (Map.Entry<String, Piece> e : p.board.entrySet()) {
             Piece occ = e.getValue();
             if (occ == null || !"chess".equals(occ.kind)) {
                 continue;
             }
-            if (byInst.containsKey(occ.instId)) {
-                PosUnit u = byInst.get(occ.instId);
-                if (u.position > 0) {
-                    finalDeploy++;
-                }
-            } else {
-                finalDeploy++;
+            if (!byInst.containsKey(occ.instId)) {
+                finalDeploy++;                 // 未移动的在场干员
             }
         }
         for (PosUnit u : units) {
             if (u.position <= 0) {
                 continue;
             }
-            String tk = AutoChessPositions.tileKey(AutoChessPositions.rowOf(u.position), AutoChessPositions.colOf(u.position));
-            Piece cur = p.board.get(tk);
-            if (cur == null) {
-                // 从手牌/空位上台
-                finalDeploy++;
-            } else if (cur.instId != u.instId) {
-                // 目标格当前占用者：若它也在移动且最终不在板上（回手牌），则 u 是净增；否则占用者已在上面的 board 循环计入
-                PosUnit occU = byInst.get(cur.instId);
-                if (occU != null && occU.position <= 0) {
-                    finalDeploy++;
-                }
+            Loc ul = p.find(u.instId);
+            if (ul != null && "chess".equals(ul.piece.kind)) {
+                finalDeploy++;                 // 本次移动后仍在场上的干员（换格/上台/交换都只算一次）
             }
         }
         if (finalDeploy > deployCap) {
             return AutoChessResult.fail(AutoChessResult.BOARD_FULL, "上阵数 " + finalDeploy + " 超过上限 " + deployCap);
         }
-        // 3) 应用：先全部摘下，再放置
+        // 3) 应用：先全部定位（必须在任何 detach 之前！），再统一摘下，最后放置。
+        // 2026-12-20 真机：327 可能把已穿戴道具排在其持有干员**前面**（官方 046 例：item pos=0 在 chars 前）；
+        // 旧实现边找边 detach：先摘掉干员（board/hand 移除）后，再 find 该干员身上的已穿戴道具 → 找不到 → "未知实例"。
         Map<Integer, Loc> locs = new HashMap<>();
         for (PosUnit u : units) {
             Loc loc = p.find(u.instId);
@@ -1299,7 +1463,10 @@ public final class AutoChessRules {
                 return AutoChessResult.fail(AutoChessResult.INVALID_POSITION, "未知实例 " + u.instId);
             }
             locs.put(u.instId, loc);
-            if (!"equipped".equals(loc.area)) {
+        }
+        for (PosUnit u : units) {
+            Loc loc = locs.get(u.instId);
+            if (loc != null && !"equipped".equals(loc.area)) {
                 p.detach(loc);
             }
         }
@@ -1310,8 +1477,9 @@ public final class AutoChessRules {
             }
             Piece piece = uloc.piece;
             if ("equipped".equals(uloc.area)) {
-                // 已装备道具：仅记录装备行 position（不离开 holder.items）
-                piece.equipPos = u.position;
+                // 2026-12-20 真机（官方 046 f7：已穿戴道具不在 positions，只在 equipChess/charChess.equipInstIds）：
+                // 官方 327/328 仍会报已穿戴道具的 pos（如 inst 169 pos=0），但装备放置区位置只有**未穿戴**道具占；
+                // 这里忽略已穿戴道具的 position（equipPos 保持 MIN），不占 0..-4 槽、不与新道具撞位。
                 continue;
             }
             if (u.position > 0) {
@@ -1396,7 +1564,7 @@ public final class AutoChessRules {
             }
             for (Piece it : chr.items) {
                 if (it != self && !byInst.containsKey(it.instId)
-                        && (it.equipPos == Integer.MIN_VALUE ? 0 : it.equipPos) == position) {
+                        && (it.equipPos != Integer.MIN_VALUE && it.equipPos == position)) {
                     return true;
                 }
             }
@@ -1407,7 +1575,7 @@ public final class AutoChessRules {
             }
             for (Piece it : chr.items) {
                 if (it != self && !byInst.containsKey(it.instId)
-                        && (it.equipPos == Integer.MIN_VALUE ? 0 : it.equipPos) == position) {
+                        && (it.equipPos != Integer.MIN_VALUE && it.equipPos == position)) {
                     return true;
                 }
             }
@@ -1418,7 +1586,7 @@ public final class AutoChessRules {
             }
             for (Piece it : chr.items) {
                 if (it != self && !byInst.containsKey(it.instId)
-                        && (it.equipPos == Integer.MIN_VALUE ? 0 : it.equipPos) == position) {
+                        && (it.equipPos != Integer.MIN_VALUE && it.equipPos == position)) {
                     return true;
                 }
             }
@@ -1478,8 +1646,32 @@ public final class AutoChessRules {
             return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "replaceUid 不是目标已装备的道具");
         }
         String kind = irec.getString("kind");
-        if (kind != null && kind.startsWith("consume_on_equip")) {
-            return AutoChessResult.fail(AutoChessResult.NOT_IMPLEMENTED, "消耗型装备效果 P1 未实现: " + item.id);
+        JSONArray buffsArr = irec.getJSONArray("buffs");
+        String buffKey = buffsArr != null && buffsArr.size() > 0 ? buffsArr.getJSONObject(0).getString("key") : "";
+        boolean consume = kind != null && kind.startsWith("consume_on_equip");
+        // 2026-12-20 真机（一部分 item 无法装备）：consume_on_equip 系列不能直接 NOT_IMPLEMENTED 拒绝！
+        // 除「博士投影 a」延迟生效（装备保留到回合开始）外，其余装备时销毁并结算效果（资金/盟约层/商店/晋升等）。
+        if (consume && !"equip_round_start_upgrade_char".equals(buffKey)) {
+            p.detach(iloc);
+            releaseItemStock(item);
+            p.itemsEquipped++;
+            JSONObject eff = applyConsumeItem(p, item, target, irec, buffKey);
+            recompute(p);
+            JSONObject ch = new JSONObject();
+            ch.put("uid", p.uid);
+            ch.put("itemUid", itemUid);
+            ch.put("targetUid", targetUid);
+            ch.put("itemId", item.id);
+            ch.put("targetChessId", target.id);
+            ch.put("consumed", true);
+            ch.put("effect", eff);
+            ch.put("funds", p.funds);
+            ch.put("equipCount", target.items.size());
+            JSONArray ds = new JSONArray();
+            ds.add(item.id);
+            ch.put("destroyed", ds);
+            ch.put("bonds", bondsJson(p, true));
+            return AutoChessResult.ok("EQUIP", "装备（消耗）" + item.id + " → " + target.id, ch);
         }
         int cap = gd.equipSlots(target.id);
         List<Piece> destroyed = new ArrayList<>();
@@ -1501,20 +1693,17 @@ public final class AutoChessRules {
             destroyed.add(old);
             replaceUid = 0;
         }
-        // 2026-12-19：装备后道具仍在装备行有位置（官方 046：equipChess+positions，pos 0）→ 记住原槽位；
-        // 已有 equipPos（已装备/已摆位，或从旧干员转移）保持不变。
-        if (item.equipPos == Integer.MIN_VALUE) {
-            if ("temp".equals(iloc.area)) {
-                item.equipPos = iloc.idx - (p.temp.length - 1);
-            } else if ("hand".equals(iloc.area)) {
-                item.equipPos = AutoChessPositions.encodeHand(iloc.idx);
-            } else {
-                item.equipPos = 0;
-            }
-        }
+        // 2026-12-20 真机修正（对照官方 046 f7：已穿戴道具不在 positions，只在 equipChess + charChess.equipInstIds）：
+        // 装备后道具离开装备放置区（不再占 0..-4 槽位、不让新道具撞位）；equipPos 置 MIN 表示"已穿戴无行位置"。
+        // 旧实现保留/写入 equipPos 并让 adapter 把已穿戴道具也写进 positions → 客户端装备后仍显示在装备放置区。
+        item.equipPos = Integer.MIN_VALUE;
         p.detach(iloc);
         target.items.add(item);
         p.itemsEquipped++;
+        if (consume) {
+            // 博士投影 a：装备先挂在干员身上，下回合开始时销毁并晋升（见 startRound → processDelayedUpgrades）
+            p.delayedUpgrades.add(new int[]{item.instId, target.instId});
+        }
         checkItemMerges(p);
         recompute(p);
         JSONObject ch = new JSONObject();
@@ -1530,6 +1719,413 @@ public final class AutoChessRules {
         }
         ch.put("destroyed", ds);
         return AutoChessResult.ok("EQUIP", "装备 " + item.id + " → " + target.id, ch);
+    }
+
+    // ── 消耗型装备（consume_on_equip）效果（2026-12-20 真机：装备即销毁并结算，不再 NOT_IMPLEMENTED） ──
+
+    private String firstBondOf(String chessId) {
+        if (chessId == null) {
+            return null;
+        }
+        JSONObject c = gd.chess(chessId);
+        JSONArray bs = c == null ? null : c.getJSONArray("bonds");
+        return bs != null && bs.size() > 0 ? bs.getString(0) : null;
+    }
+
+    private void shuffleList(List<String> l, AutoChessRng rng) {
+        for (int i = l.size() - 1; i > 0; i--) {
+            int j = (int) Math.floor(rng.next() * (i + 1));
+            String t = l.get(i);
+            l.set(i, l.get(j));
+            l.set(j, t);
+        }
+    }
+
+    /** 从可见干员里随机挑一个满足条件的（按 id 升序后随机）。 */
+    private String pickChar(AutoChessRng rng, java.util.function.Predicate<String> pred, List<String> exclude) {
+        List<String> c = new ArrayList<>();
+        for (String id : gd.visibleChess()) {
+            if (!gd.isPlayableChess(id)) {
+                continue;                       // 道具/机变随机不抽无模型干员（否则客户端建手牌 dummy NRE 卡死）
+            }
+            if (isChessBanned(id) || (exclude != null && exclude.contains(id))) {
+                continue;
+            }
+            if (pred.test(id)) {
+                c.add(id);
+            }
+        }
+        if (c.isEmpty()) {
+            return null;
+        }
+        return c.get((int) Math.floor(rng.next() * c.size()));
+    }
+
+    private String pickBondChar(AutoChessRng rng, String bond, int maxTier, List<String> exclude) {
+        if (bond == null) {
+            return null;
+        }
+        return pickChar(rng, id -> bond.equals(firstBondOf(id)) && gd.tierOf(id) <= Math.max(1, maxTier), exclude);
+    }
+
+    private String pickCharOfTier(AutoChessRng rng, int tier, List<String> exclude) {
+        for (int t = Math.max(1, tier); t >= 1; t--) {
+            final int tt = t;
+            String id = pickChar(rng, cid -> gd.tierOf(cid) == tt, exclude);
+            if (id != null) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    private List<String> pickEquips(AutoChessRng rng, int maxTier, int count, List<String> exclude) {
+        List<String> pool = new ArrayList<>();
+        for (int t = Math.max(1, maxTier); t >= 1; t--) {
+            for (String id : gd.shopItemsOfTier(t)) {
+                if (!gd.isGolden(id) && !exclude.contains(id)) {
+                    pool.add(id);
+                }
+            }
+        }
+        shuffleList(pool, rng);
+        List<String> out = new ArrayList<>();
+        for (String id : pool) {
+            if (out.size() >= count) {
+                break;
+            }
+            out.add(id);
+        }
+        return out;
+    }
+
+    private void addItemOffer(AutoChessPlayerState p, String source, List<String> ids, String kind, int picks) {
+        if (ids == null || ids.isEmpty()) {
+            return;
+        }
+        Offer offer = new Offer();
+        offer.tier = p.shop.level;
+        offer.source = source;
+        offer.picks = Math.max(1, picks);
+        offer.taken = 0;
+        offer.due = 0;
+        for (String id : ids) {
+            OfferSlot s = new OfferSlot();
+            s.kind = kind;
+            s.id = id;
+            s.price = 0;
+            s.sold = false;
+            offer.slots.add(s);
+        }
+        p.offers.add(offer);
+    }
+
+    /** 装备销毁/移出后把干员变精英（保留棋盘格、方向、已穿戴装备；池份按 goldenCopies 补足）。 */
+    private Piece upgradePieceToGolden(AutoChessPlayerState p, Piece target) {
+        if (target == null || !"chess".equals(target.kind)) {
+            return null;
+        }
+        if (gd.isGolden(target.id)) {
+            return target;
+        }
+        String base = gd.baseIdOf(target.id);
+        String goldenId = gd.goldenIdOf(base);
+        if (goldenId == null) {
+            return null;
+        }
+        Loc loc = p.find(target.instId);
+        int copies = Math.max(0, target.poolCopies);
+        copies += state.pool.take(base, Math.max(0, gd.goldenCopies() - copies), true);
+        Piece elite = newPiece("chess", goldenId, copies);
+        elite.dir = target.dir;
+        List<Piece> items = new ArrayList<>(target.items);
+        target.items.clear();
+        boolean onBoard = false;
+        if (loc != null) {
+            if ("board".equals(loc.area)) {
+                p.detach(loc);
+                p.board.put(loc.key, elite);
+                onBoard = true;
+            } else {
+                p.detach(loc);
+            }
+        }
+        if (!onBoard) {
+            p.stow(gd, elite, true);
+        }
+        for (Piece it : items) {
+            it.equipPos = Integer.MIN_VALUE;
+            elite.items.add(it);
+        }
+        checkItemMerges(p);
+        return elite;
+    }
+
+    /** 道具效果销毁目标干员（信标）：归还池份、退回装备（不退款）。 */
+    private void destroyChessForItem(AutoChessPlayerState p, Piece target) {
+        if (target == null || !"chess".equals(target.kind)) {
+            return;
+        }
+        Loc loc = p.find(target.instId);
+        if (loc != null) {
+            p.detach(loc);
+        }
+        List<Piece> items = new ArrayList<>(target.items);
+        target.items.clear();
+        for (Piece it : items) {
+            it.equipPos = Integer.MIN_VALUE;
+            p.stow(gd, it, true);
+        }
+        returnCopies(p, target);
+    }
+
+    /** 博士投影 a：回合开始销毁装备并晋升携带者。 */
+    private void processDelayedUpgrades(AutoChessPlayerState p) {
+        if (p.delayedUpgrades == null || p.delayedUpgrades.isEmpty()) {
+            return;
+        }
+        List<int[]> list = new ArrayList<>(p.delayedUpgrades);
+        p.delayedUpgrades.clear();
+        for (int[] d : list) {
+            if (d == null || d.length < 2) {
+                continue;
+            }
+            Loc il = p.find(d[0]);
+            if (il == null || !"equipped".equals(il.area) || il.holder == null || il.holder.instId != d[1]) {
+                continue;
+            }
+            Piece item = il.piece;
+            Piece holder = il.holder;
+            holder.items.remove(item);
+            releaseItemStock(item);
+            upgradePieceToGolden(p, holder);
+        }
+    }
+
+    /**
+     * 结算 consume_on_equip 道具效果（道具已被 p.detach/releaseItemStock；target 仍持有原 instId）。
+     * 覆盖 items.json 全部 25 种 consume buff：资金/回合收入/盟约层/调度中心/获得干员/装备三选一/晋升/部署上限等。
+     */
+    private JSONObject applyConsumeItem(AutoChessPlayerState p, Piece item, Piece target, JSONObject irec, String buffKey) {
+        JSONObject eff = new JSONObject();
+        eff.put("buff", buffKey == null ? "" : buffKey);
+        JSONObject params = irec.getJSONObject("params");
+        if (params == null) {
+            params = new JSONObject();
+        }
+        AutoChessRng rng = AutoChessRng.fromState(state.rngShopState);
+        String targetChessId = target == null ? null : target.id;
+        String baseId = targetChessId == null ? null : gd.baseIdOf(targetChessId);
+        String bond = firstBondOf(targetChessId);
+        String key = buffKey == null ? "" : buffKey;
+        int count = Math.max(1, params.getIntValue("count"));
+        try {
+            switch (key) {
+                case "equip_destory_gain_random_coin": {
+                    int min = Math.max(0, params.getIntValue("min"));
+                    int max = Math.max(min, params.getIntValue("max"));
+                    int v = min + (int) Math.floor(rng.next() * (max - min + 1));
+                    p.funds += v;
+                    p.fundsGained += v;
+                    eff.put("gainFunds", v);
+                    break;
+                }
+                case "equip_destory_gain_coin": {
+                    int v = Math.max(0, params.containsKey("value") ? params.getIntValue("value") : 1);
+                    p.funds += v;
+                    p.fundsGained += v;
+                    eff.put("gainFunds", v);
+                    break;
+                }
+                case "gain_coin_when_round_start": {
+                    p.perRoundIncomeBonus += count;
+                    eff.put("perRoundIncomeBonus", p.perRoundIncomeBonus);
+                    break;
+                }
+                case "use_equip_next_gold": {
+                    p.pendingFunds += count;
+                    eff.put("pendingFunds", p.pendingFunds);
+                    break;
+                }
+                case "equip_use_deploy": {
+                    p.deployCapMin = Math.max(p.deployCapMin, count);
+                    eff.put("deployCapMin", p.deployCapMin);
+                    break;
+                }
+                case "use_equip_bond_layer": {
+                    int layer = Math.max(0, params.getIntValue("layer"));
+                    JSONObject c = targetChessId == null ? null : gd.chess(targetChessId);
+                    JSONArray bs = c == null ? null : c.getJSONArray("bonds");
+                    JSONArray applied = new JSONArray();
+                    if (bs != null && layer > 0) {
+                        for (int i = 0; i < bs.size(); i++) {
+                            String bid = bs.getString(i);
+                            if (bid == null || bid.isEmpty()) {
+                                continue;
+                            }
+                            p.layers.merge(bid, layer, Integer::sum);
+                            applied.add(bid);
+                        }
+                    }
+                    eff.put("bondLayerBonds", applied);
+                    eff.put("bondLayer", layer);
+                    break;
+                }
+                case "use_equip_take_shop": {
+                    List<AutoChessPlayerState.Good> cand = new ArrayList<>();
+                    for (AutoChessPlayerState.Good g : p.shop.slots) {
+                        if (g != null && !g.sold && "chess".equals(g.kind) && g.id != null && !g.id.isEmpty()) {
+                            cand.add(g);
+                        }
+                    }
+                    // 用 rng 派生种子打乱（保持可复现）
+                    Collections.shuffle(cand, new java.util.Random((long) (rng.next() * 1.0e15)));
+                    JSONArray got = new JSONArray();
+                    for (AutoChessPlayerState.Good g : cand) {
+                        if (got.size() >= count) {
+                            break;
+                        }
+                        if (g.sold) {
+                            continue;
+                        }
+                        g.sold = true;
+                        Piece owned = acquireChess(p, g.id, "item", true);
+                        got.add(g.id);
+                        if (owned != null) {
+                            eff.put("lastInstId", owned.instId);
+                        }
+                    }
+                    eff.put("takenFromShop", got);
+                    break;
+                }
+                case "equip_destory_first_bond_char": {
+                    List<String> chosen = new ArrayList<>();
+                    JSONArray got = new JSONArray();
+                    for (int i = 0; i < count; i++) {
+                        String id = pickBondChar(rng, bond, 6, chosen);
+                        if (id == null) {
+                            break;
+                        }
+                        chosen.add(id);
+                        Piece owned = acquireChess(p, id, "item", true);
+                        got.add(id);
+                        if (owned != null) {
+                            eff.put("lastInstId", owned.instId);
+                        }
+                    }
+                    eff.put("granted", got);
+                    break;
+                }
+                case "use_equip_spe_goods_first_bond": {
+                    int optionCount = Math.max(1, params.getIntValue("option_count"));
+                    int selectCount = Math.max(1, params.getIntValue("select_count"));
+                    List<String> chosen = new ArrayList<>();
+                    for (int i = 0; i < optionCount; i++) {
+                        String id = pickBondChar(rng, bond, p.shop.level, chosen);
+                        if (id == null) {
+                            break;
+                        }
+                        chosen.add(id);
+                    }
+                    addItemOffer(p, "item_first_bond", chosen, "chess", selectCount);
+                    eff.put("offerChess", chosen);
+                    break;
+                }
+                case "use_equip_spe_goods_equip": {
+                    int optionCount = Math.max(1, params.getIntValue("option_count"));
+                    int selectCount = Math.max(1, params.getIntValue("select_count"));
+                    List<String> chosen = pickEquips(rng, p.shop.level, optionCount, new ArrayList<>());
+                    addItemOffer(p, "item_equip", chosen, "item", selectCount);
+                    eff.put("offerItems", chosen);
+                    break;
+                }
+                case "equip_tier_recr_gift": {
+                    int t = targetChessId == null ? 1 : gd.tierOf(baseId);
+                    int choiceCnt = Math.max(1, params.getIntValue("choice_cnt"));
+                    destroyChessForItem(p, target);
+                    eff.put("destroyedTarget", targetChessId);
+                    List<String> chosen = new ArrayList<>();
+                    for (int i = 0; i < 2; i++) {
+                        String id = pickCharOfTier(rng, t, chosen);
+                        if (id == null) {
+                            break;
+                        }
+                        chosen.add(id);
+                    }
+                    addItemOffer(p, "item_tier_recr", chosen, "chess", choiceCnt);
+                    eff.put("offerChess", chosen);
+                    break;
+                }
+                case "use_equip_reward_same_tier": {
+                    List<String> got = new ArrayList<>();
+                    int own = p.countNormalCopies(gd, baseId);
+                    String id = null;
+                    if (own >= 2) {
+                        id = baseId;
+                    } else {
+                        id = pickCharOfTier(rng, gd.tierOf(baseId), new ArrayList<>());
+                    }
+                    if (id != null) {
+                        Piece owned = acquireChess(p, id, "item", true);
+                        got.add(id);
+                        if (owned != null) {
+                            eff.put("lastInstId", owned.instId);
+                        }
+                    }
+                    eff.put("granted", got);
+                    break;
+                }
+                case "use_equip_upgrade_char": {
+                    Piece elite = upgradePieceToGolden(p, target);
+                    eff.put("upgraded", elite != null);
+                    eff.put("goldenId", elite == null ? null : elite.id);
+                    if (elite != null) {
+                        eff.put("goldenInstId", elite.instId);
+                    }
+                    break;
+                }
+                case "equip_destory_skill_pool": {
+                    // 投机骰子：本服 P1 尚未实现「指令池选择」（策略固定 band effect）→ 仅销毁；记录跳过
+                    eff.put("skipped", "skill_pool");
+                    break;
+                }
+                case "equip_use_main_bond": {
+                    // 人事部记录：立刻特殊刷新 1 次调度中心，优先出现目标第一盟约干员
+                    rollShop(p, false, rng);
+                    JSONArray repl = new JSONArray();
+                    for (AutoChessPlayerState.Good g : p.shop.slots) {
+                        if (g == null || g.sold || !"chess".equals(g.kind) || g.id == null || g.id.isEmpty()) {
+                            continue;
+                        }
+                        String nid = pickBondChar(rng, bond, p.shop.level, new ArrayList<>());
+                        if (nid == null) {
+                            nid = pickBondChar(rng, bond, 6, new ArrayList<>());
+                        }
+                        if (nid != null) {
+                            g.id = nid;
+                            int pr = Math.max(0, gd.chessPrice(state.modeId, nid));
+                            g.basePrice = pr;
+                            g.price = pr;
+                            repl.add(nid);
+                        }
+                    }
+                    p.shop.specialRefresh = true;
+                    eff.put("specialRefresh", true);
+                    eff.put("shopChess", repl);
+                    break;
+                }
+                default: {
+                    eff.put("skipped", key);
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            eff.put("error", e.toString());
+            System.err.println("[autochess][rules] consume item 效果异常 item=" + (item == null ? "?" : item.id)
+                    + " buff=" + key + ": " + e);
+        }
+        state.rngShopState = rng.getState();
+        return eff;
     }
 
     // ── 羁绊 / 视图 ──────────────────────────────────────────────────────────
@@ -1721,7 +2317,9 @@ public final class AutoChessRules {
             a.battle.hpCost += loss;
             a.battle.leakLoss += leakPart;
             a.battle.overtimeLoss += otPart;
-            a.battle.perfect = (a == p ? counted == 0 : a.battle.counted == 0) && a.battle.hpCost == 0;
+            // 2026-12-20：超时未上报（311-missing）不算完美（Boss 团队结算也不能把未上报者判完美）
+            a.battle.perfect = (a == p ? counted == 0 : a.battle.counted == 0) && a.battle.hpCost == 0
+                    && !"311-missing".equals(a.battle.source);
             a.lastHpCost = a.battle.hpCost;
             a.lastHpLoss = a.battle.hpCost;
             a.lastLeakLoss = a.battle.leakLoss;
@@ -1965,6 +2563,31 @@ public final class AutoChessRules {
         ch2.put("settled", settled);
         ch2.put("eliminated", eliminated);
         return AutoChessResult.ok("ROUND_ADVANCED", "回合 " + round + " 结算，进入回合 " + state.round, ch2);
+    }
+
+    /**
+     * 2026-12-20 真机（Boss 战超时直接 GameOver）：服务端 Boss 战超时兜底时强制按「Boss 未击败」收尾。
+     * <ul>
+     *   <li>R14 最终攻势：失败 → {@code boss_not_defeated} → 客户端 EndingStatus=GAME_OVER；</li>
+     *   <li>R15 隐秘核心：失败不影响通关 → {@code hidden_failed} → HIDE_BOSS_FAIL；</li>
+     *   <li>已结束（endgame 已发生）→ 幂等返回，不覆盖已有结果。</li>
+     * </ul>
+     */
+    public AutoChessResult forceBossTimeoutFail() {
+        JSONObject ch = new JSONObject();
+        ch.put("timeout", true);
+        ch.put("round", state.round);
+        if (state.ended || AutoChessMatchState.PHASE_RESULT.equals(state.phase)) {
+            ch.put("alreadyEnded", true);
+            return AutoChessResult.ok("ALREADY_ENDED", "对局已结束（忽略超时强杀）", ch);
+        }
+        state.bossDefeated = false;
+        boolean hidden = state.hiddenRound > 0 && state.round == state.hiddenRound;
+        if (hidden) {
+            state.hiddenCleared = false;
+            return endGame(state.bossBaselineDefeated, false, "hidden_failed", ch);
+        }
+        return endGame(false, false, "boss_not_defeated", ch);
     }
 
     /** 结算别名（lead 调用）。 */
@@ -2235,6 +2858,94 @@ public final class AutoChessRules {
             return AutoChessResult.ok("SP_CHOICE_RECORDED", "已记录机变选择（效果 P1）", ch);
         }
         return AutoChessResult.fail(AutoChessResult.SPECIAL_NOT_AVAILABLE, "当前没有可选项（offers 为空且非 SP 回合）");
+    }
+
+    /**
+     * 2026-12-20 真机（叠层）：客户端战斗计算盟约层数增量，经 c2s <b>339 SelfBattleAddBondUp</b> 上报：
+     * {@code u32 sourceInstId | u16 reqSeq | u16 n | n×{u8 isTemp | u8 bondIdentifier | u16 addCount | u16 totalCount}}。
+     *
+     * <p>服务端只做权威存储 + 广播：{@code isTemp=0 → layers(永久 stackPersistCnt)}，{@code isTemp=1 → tmpLayers(临时 stackTmpCnt)}；
+     * 永久层取 max(现有, totalCount)（保护道具/助力等服务器侧层数不被旧客户端 total 覆盖），临时层直接取 totalCount。
+     * 随后由调用方广播 306（Prep bonds 带新 stackPersistCnt/stackTmpCnt）。
+     *
+     * @param entries 每条 {@code {isTemp, bondIdentifier, addCount, totalCount}}
+     */
+    public AutoChessResult applyBondStackAdd(String uid, int sourceInstId, List<int[]> entries) {
+        AutoChessPlayerState p = state == null ? null : state.player(uid);
+        if (p == null) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "未知玩家: " + uid);
+        }
+        if (entries == null || entries.isEmpty()) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "339 无 bondAddInfos");
+        }
+        JSONArray applied = new JSONArray();
+        for (int[] e : entries) {
+            if (e == null || e.length < 4) {
+                continue;
+            }
+            boolean tmp = e[0] != 0;
+            String bondId = gd.bondIdByIdentifier(e[1]);
+            if (bondId == null) {
+                continue;
+            }
+            int add = Math.max(0, e[2]);
+            int total = Math.max(0, e[3]);
+            Map<String, Integer> m = tmp ? p.tmpLayers : p.layers;
+            int cur = m.getOrDefault(bondId, 0);
+            int nv = tmp ? total : Math.max(cur, total);
+            if (nv > 0) {
+                m.put(bondId, nv);
+            } else {
+                m.remove(bondId);
+            }
+            JSONObject a = new JSONObject();
+            a.put("bondId", bondId);
+            a.put("bondIdentifier", e[1]);
+            a.put("isTemp", tmp);
+            a.put("addCount", add);
+            a.put("totalCount", total);
+            a.put("now", nv);
+            applied.add(a);
+        }
+        recompute(p);
+        JSONObject ch = new JSONObject();
+        ch.put("uid", p.uid);
+        ch.put("sourceInstId", sourceInstId);
+        ch.put("applied", applied);
+        return AutoChessResult.ok("BOND_ADD", "盟约叠层 +" + applied.size() + " 条", ch);
+    }
+
+    /**
+     * 2026-12-20 真机（机变「选择道具」选了不给）：SP 道具补给（funny r3 equip_free_1 / normal r6 artifact_paid_1）
+     * 选择后**免费发放所选道具**（进装备行/暂存；可能触发道具 2 合 1）。
+     */
+    public AutoChessResult spGrantItem(String uid, String itemId) {
+        AutoChessPlayerState p = state == null ? null : state.player(uid);
+        AutoChessResult g = gatePrep(p);
+        if (g != null) {
+            return g;
+        }
+        if (itemId == null || gd.item(itemId) == null) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "未知道具: " + itemId);
+        }
+        Piece owned = acquireItem(p, itemId, "sp", true);
+        if (owned == null) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "道具发放失败（库存/数据）: " + itemId);
+        }
+        p.grantedItems++;
+        recompute(p);
+        // 把所选 id 记进 selfChoice 便于回放/排查
+        if (p.selfChoice != null) {
+            p.selfChoice.put("pickedId", itemId);
+            p.selfChoice.put("granted", true);
+        }
+        JSONObject ch = new JSONObject();
+        ch.put("uid", p.uid);
+        ch.put("itemId", itemId);
+        ch.put("instId", owned.instId);
+        ch.put("ownedId", owned.id);
+        ch.put("note", "SP 机变道具已发放");
+        return AutoChessResult.ok("SP_ITEM", "机变获得道具 " + itemId, ch);
     }
 
     /** 当前待选/机变信息（供 302 f6 / selfChoice；MVP：SP 回合返回排期节点，否则 null）。 */

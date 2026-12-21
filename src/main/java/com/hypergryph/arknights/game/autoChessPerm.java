@@ -37,6 +37,69 @@ public class autoChessPerm {
     }
 
 
+    /** 单人对局已走 quitGame 的 uid（settleGame 据此按「主动退出」结算：gameFinished=true / 无奖励） */
+    private static final java.util.Set<Long> QUIT_UIDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 2026-12-21：多人对局中已主动退出（QUIT）的 uid —— 其后续 multiBattleFinish/quitGame/settleGame
+     * 只能清自己、返回空结算，绝不能结束/删除仍有人继续的团队对局。
+     */
+    private static final java.util.Set<Long> MULTI_QUIT_UIDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final java.util.Map<Long, String> MULTI_QUIT_SCENE = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public static void markMultiQuit(long uid) {
+        MULTI_QUIT_UIDS.add(uid);
+    }
+
+    public static void markMultiQuit(long uid, String sceneId) {
+        MULTI_QUIT_UIDS.add(uid);
+        if (sceneId != null && !sceneId.isEmpty()) {
+            MULTI_QUIT_SCENE.put(uid, sceneId);
+        }
+    }
+
+    static void clearMultiQuitMark(long uid) {
+        MULTI_QUIT_UIDS.remove(uid);
+        MULTI_QUIT_SCENE.remove(uid);
+    }
+
+    /**
+     * 只清该玩家自己的恢复状态（battleInfo/team/soloGroup + 自己在 autochessBattlePlayer 的行），
+     * 不影响同队其他玩家、不结束对局行、不清 ctx/rules/房间。
+     */
+    public static void clearPlayerBattleInfoOnly(long uid, String reason) {
+        try {
+            List<Account> accounts = userDao.queryAccountByUid(uid);
+            if (accounts.size() != 1) {
+                return;
+            }
+            Account account = accounts.get(0);
+            JSONObject userSyncData = JSONObject.parseObject(account.getUser());
+            JSONObject season = acpSeason(userSyncData, "act3autochess");
+            JSONObject oldBi = season == null ? null : season.getJSONObject("battleInfo");
+            String gameId = oldBi == null ? null : oldBi.getString("gameId");
+            if (gameId != null && !gameId.isEmpty()) {
+                MULTI_QUIT_SCENE.putIfAbsent(uid, gameId);
+            }
+            if (season != null) {
+                season.remove("battleInfo");
+                season.remove("team");
+                season.remove("soloGroup");
+            }
+            userDao.setUserData(uid, userSyncData);
+            if (gameId != null && !gameId.isEmpty()) {
+                try {
+                    com.hypergryph.arknights.core.dao.autochessBattleDao.deleteBattlePlayer(gameId, uid);
+                } catch (Exception ignore) {
+                }
+            }
+            ArknightsApplication.LOGGER.info("[autoChessPerm] 已清理玩家个人对局状态（保留团队对局） uid={} gameId={} 原因={}",
+                    uid, gameId, reason);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autoChessPerm] clearPlayerBattleInfoOnly 失败 uid={}: {}", uid, e.toString());
+        }
+    }
+
     @PostMapping(
             value = {"/syncInfo"},
             produces = {"application/json;charset=UTF-8"}
@@ -73,9 +136,19 @@ public class autoChessPerm {
                 JSONObject seasonNode = seasonsNode == null ? null : seasonsNode.getJSONObject(actId);
                 JSONObject battleInfo = seasonNode == null ? null : seasonNode.getJSONObject("battleInfo");
                 if (battleInfo != null && !battleInfo.isEmpty()) {
-                    result.put("battleInfo", battleInfo);
-                    ArknightsApplication.LOGGER.info("[autoChessPerm] syncInfo 带对局恢复信息: {}",
-                            battleInfo.toJSONString());
+                    // 2026-12-21 真机：对局已结束/服重启丢内存/上局残留的 battleInfo 必须自愈清掉，
+                    // 否则客户端永远停在「对局恢复」，联机模式进不去、局外放弃也清不掉。
+                    String staleReason = staleBattleReason(battleInfo);
+                    if (staleReason != null) {
+                        long uid0 = accounts.get(0).getUid();
+                        ArknightsApplication.LOGGER.info("[autoChessPerm] syncInfo 清理过期对局 battleInfo={} 原因={}",
+                                battleInfo.toJSONString(), staleReason);
+                        clearBattleStateForUid(uid0, "syncInfo 自愈: " + staleReason);
+                    } else {
+                        result.put("battleInfo", battleInfo);
+                        ArknightsApplication.LOGGER.info("[autoChessPerm] syncInfo 带对局恢复信息: {}",
+                                battleInfo.toJSONString());
+                    }
                 }
             }
         } catch (Exception e) {
@@ -197,6 +270,148 @@ public class autoChessPerm {
         return result;
     }
 
+    /**
+     * 单人模式退出（客户端 AutoChessQuitGameRequest {activityId, gameId}）。
+     * 点「放弃/退出」→ 对局服 372 → HTTP quitGame；返回 result + playerDataDelta + battleInfo，
+     * 客户端据此清掉进行中的 battleInfo 并回到外层主页。幂等：重复调用都返回成功。
+     */
+    @PostMapping(
+            value = {"/quitGame", "/quitGame2"},
+            produces = {"application/json;charset=UTF-8"}
+    )
+    public JSONObject quitGame(@RequestHeader(value = "secret", required = false) String secret,
+                               @RequestBody(required = false) JSONObject jsonBody,
+                               HttpServletRequest request, HttpServletResponse response) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] 单人模式退出 /autoChessPerm/quitGame " + jsonBody);
+        JSONObject result = new JSONObject(true);
+        result.put("result", 0);
+        String activityId = jsonBody == null || jsonBody.getString("activityId") == null
+                ? "act3autochess" : jsonBody.getString("activityId");
+        String gameId = jsonBody == null ? null : jsonBody.getString("gameId");
+        String modeId = null;
+        if (gameId != null && !gameId.isEmpty()) {
+            try {
+                java.util.Map<String, Object> brow =
+                        com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(gameId);
+                if (brow != null && brow.get("modeId") != null) {
+                    modeId = String.valueOf(brow.get("modeId"));
+                }
+            } catch (Exception ignore) {
+            }
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() == 1) {
+            Account account = accounts.get(0);
+            JSONObject userSyncData = JSONObject.parseObject(account.getUser());
+            JSONObject season = acpSeason(userSyncData, activityId);
+            JSONObject team = season.getJSONObject("team");
+            if ((modeId == null || modeId.isEmpty()) && team != null) {
+                modeId = team.getString("modeId");
+            }
+            JSONObject oldBi = season.getJSONObject("battleInfo");
+            if ((modeId == null || modeId.isEmpty()) && oldBi != null) {
+                modeId = oldBi.getString("modeId");
+            }
+            if (modeId == null || modeId.isEmpty()) {
+                modeId = "mode_single_1";
+            }
+            // 官服 quitGame 响应（2612202333 抓包）：
+            // {"result":0,"battleInfo":{"modeId":"mode_single_1","gameId":"<sceneId>","status":2,"curRound":0},
+            //  "playerDataDelta":{"modified":{},"deleted":{}}}
+            JSONObject outBi = new JSONObject(true);
+            outBi.put("modeId", modeId);
+            outBi.put("gameId", gameId == null ? "" : gameId);
+            outBi.put("status", 2);
+            outBi.put("curRound", 0);
+            result.put("battleInfo", outBi);
+            // 2026-12-21：多人对局中还有人存活时，某一人的 quitGame 不能结束整队对局/清队友状态
+            long uidQ = account.getUid();
+            boolean multiContinueQ = false;
+            try {
+                if (gameId != null && !gameId.isEmpty()) {
+                    multiContinueQ = com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                            .hasOtherActivePlayers(gameId, uidQ);
+                }
+            } catch (Exception ignore) {
+            }
+            if (multiContinueQ) {
+                try {
+                    if (!com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                            .isPlayerQuit(gameId, uidQ)) {
+                        com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                                .handleExitFromHttp(gameId, uidQ, "多人 quitGame 退出");
+                    }
+                } catch (Exception ignore) {
+                }
+                clearPlayerBattleInfoOnly(uidQ, "多人 quitGame 退出");
+                ArknightsApplication.LOGGER.info("[autoChessPerm] quitGame 多人局中退出：仅清个人状态，团队对局继续 uid={} gameId={}",
+                        uidQ, gameId);
+            } else {
+                // 清掉进行中的 team / battleInfo；之后 syncInfo 不再带 battleInfo
+                season.remove("battleInfo");
+                season.remove("team");
+                userDao.setUserData(account.getUid(), userSyncData);
+                QUIT_UIDS.add(account.getUid());
+                // 2026-12-21：真正「放弃」才结束对局（暂退只有 372+multiBattleFinish，不会到这里）。
+                // 若之前暂退时暂存过客户端战报（result），以它为底补 quit 标记；并清运行时不删参战玩家行（settleGame 还要用）。
+                if (gameId != null && !gameId.isEmpty()) {
+                    try {
+                        java.util.Map<String, Object> rowQ =
+                                com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(gameId);
+                        if (rowQ != null && rowQ.get("endTs") == null) {
+                            String pending = com.hypergryph.arknights.core.dao.autochessBattleDao.loadResult(gameId);
+                            JSONObject fin = null;
+                            if (pending != null && !pending.isEmpty()) {
+                                try {
+                                    fin = JSONObject.parseObject(pending);
+                                } catch (Exception ignore) {
+                                }
+                            }
+                            if (fin == null) {
+                                fin = new JSONObject(true);
+                            }
+                            fin.put("gameFinished", true);
+                            fin.put("teamWin", false);
+                            fin.put("killCnt", 0);
+                            fin.put("giveUp", true);
+                            fin.put("interrupt", true);
+                            com.hypergryph.arknights.core.dao.autochessBattleDao.finishBattle(
+                                    gameId, fin.toJSONString());
+                            ArknightsApplication.LOGGER.info("[autoChessPerm] quitGame 结束对局并落结算 gameId={}（暂存战报={}）",
+                                    gameId, pending != null && !pending.isEmpty());
+                        }
+                        com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.clear(gameId);
+                        com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.remove(gameId);
+                        com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer.clearKindState(gameId);
+                        com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.remove(gameId);
+                        // 单人房 quitGame 收尾：同时删房间行（否则残留 15 分钟、还占 autochessRoom）
+                        if (modeId != null && modeId.startsWith("mode_single_")) {
+                            com.hypergryph.arknights.core.dao.autochessRoomDao.deleteRoom(gameId);
+                        }
+                    } catch (Exception eQ) {
+                        ArknightsApplication.LOGGER.warn("[autoChessPerm] quitGame 结束对局失败 gameId={}: {}",
+                                gameId, eQ.toString());
+                    }
+                }
+                ArknightsApplication.LOGGER.info("[autoChessPerm] quitGame 完成 uid={} gameId={} mode={}",
+                        account.getUid(), gameId, modeId);
+            }
+        } else if (gameId != null) {
+            JSONObject outBi = new JSONObject(true);
+            outBi.put("modeId", modeId == null ? "mode_single_1" : modeId);
+            outBi.put("gameId", gameId);
+            outBi.put("status", 2);
+            outBi.put("curRound", 0);
+            result.put("battleInfo", outBi);
+        }
+        JSONObject delta = new JSONObject(true);
+        delta.put("modified", new JSONObject(true));
+        delta.put("deleted", new JSONObject(true));
+        result.put("playerDataDelta", delta);
+        return result;
+    }
+
     @PostMapping(
             value = {"/settleGame"},
             produces = {"application/json;charset=UTF-8"}
@@ -238,6 +453,77 @@ public class autoChessPerm {
             Account account = accounts.get(0);
             uid = account.getUid();
             userSyncData = JSONObject.parseObject(account.getUser());
+            // 2026-12-21：多人对局中已退出的玩家调 settleGame → 返回空结算，绝不能 queryLatestFinished/删队友玩家行
+            try {
+                JSONObject season0 = acpSeason(userSyncData, activityId);
+                JSONObject bi0 = season0 == null ? null : season0.getJSONObject("battleInfo");
+                String scene0 = bi0 == null ? null : bi0.getString("gameId");
+                if (scene0 == null || scene0.isEmpty()) {
+                    scene0 = MULTI_QUIT_SCENE.get(uid);
+                }
+                boolean markedQ = MULTI_QUIT_UIDS.contains(uid);
+                boolean activeQ = scene0 != null && !scene0.isEmpty()
+                        && com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                        .isQuitWithTeamActive(scene0, uid);
+                if ((markedQ || activeQ) && scene0 != null && !scene0.isEmpty()) {
+                    String mqMode = bi0 == null ? null : bi0.getString("modeId");
+                    String mqBand = "band_amiya";
+                    long mqStart = now - 60L;
+                    try {
+                        com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.Ctx cMq =
+                                com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.byTeam(scene0);
+                        if (cMq != null) {
+                            if (mqMode == null || mqMode.isEmpty()) {
+                                mqMode = cMq.modeId;
+                            }
+                            com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.Player pMq =
+                                    com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.playerOf(
+                                            cMq, String.valueOf(uid));
+                            if (pMq != null && pMq.bandId != null && !pMq.bandId.isEmpty()) {
+                                mqBand = pMq.bandId;
+                            }
+                        }
+                        if (season0.getJSONObject("team") != null
+                                && season0.getJSONObject("team").getLongValue("startTs") > 0L) {
+                            mqStart = season0.getJSONObject("team").getLongValue("startTs");
+                        }
+                    } catch (Exception ignore) {
+                    }
+                    if (mqMode == null || mqMode.isEmpty()) {
+                        mqMode = "mode_multi_funny";
+                    }
+                    JSONObject gq = new JSONObject(true);
+                    gq.put("modeId", mqMode);
+                    gq.put("bandId", mqBand);
+                    gq.put("startTs", mqStart);
+                    gq.put("endTs", now);
+                    gq.put("gameFinished", false);
+                    gq.put("teamWin", false);
+                    gq.put("isViolation", false);
+                    gq.put("bossRecord", new com.alibaba.fastjson.JSONArray());
+                    gq.put("onStageChars", new com.alibaba.fastjson.JSONArray());
+                    gq.put("onStageBond", new com.alibaba.fastjson.JSONArray());
+                    gq.put("teamInfo", new com.alibaba.fastjson.JSONArray());
+                    JSONObject rq = new JSONObject(true);
+                    rq.put("trophy", 0);
+                    rq.put("farmCoinDelta", 0);
+                    rq.put("farmCoin", 0);
+                    gq.put("recordInfos", rq);
+                    JSONObject outQ = new JSONObject(true);
+                    outQ.put("result", 0);
+                    outQ.put("gameSettleData", gq);
+                    JSONObject dq = new JSONObject(true);
+                    dq.put("modified", new JSONObject(true));
+                    dq.put("deleted", new JSONObject(true));
+                    outQ.put("playerDataDelta", dq);
+                    clearPlayerBattleInfoOnly(uid, "多人退出 settleGame");
+                    ArknightsApplication.LOGGER.info("[autoChessPerm] settleGame 多人退出者 uid={} scene={} → 返回空结算（不影响仍在进行的团队对局）",
+                            uid, scene0);
+                    return outQ;
+                }
+            } catch (Exception eMq) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] settleGame 多人退出判定异常 uid={}: {}", uid, eMq.toString());
+            }
             try {
                 row = com.hypergryph.arknights.core.dao.autochessBattleDao.queryLatestFinished(uid);
                 if (row != null && row.get("result") != null) {
@@ -248,6 +534,7 @@ public class autoChessPerm {
             }
         }
 
+        boolean quitGame = uid != 0L && QUIT_UIDS.remove(uid);
         JSONObject g = new JSONObject(true);
         long startTs = now - 1800;
         long endTs = now;
@@ -291,6 +578,12 @@ public class autoChessPerm {
             g.put("onStageChars", new com.alibaba.fastjson.JSONArray());
             g.put("onStageBond", new com.alibaba.fastjson.JSONArray());
             g.put("teamInfo", new com.alibaba.fastjson.JSONArray());
+        }
+        if (quitGame) {
+            // 单人主动退出（quitGame 后 settleGame）：官服 gameFinished=true、teamWin=false、无奖励
+            gameFinished = true;
+            teamWin = false;
+            killCnt = 0;
         }
         g.put("startTs", startTs);
         g.put("endTs", endTs);
@@ -339,6 +632,14 @@ public class autoChessPerm {
         if (secretErr != null) {
             result.put("msg", secretErr);
         }
+        // 2026-12-21：结算完成，删掉本局参战玩家行（旧实现 autochessBattlePlayer 只增不删）
+        try {
+            if (row != null && row.get("sceneId") != null) {
+                com.hypergryph.arknights.core.dao.autochessBattleDao.deleteBattlePlayers(
+                        String.valueOf(row.get("sceneId")));
+            }
+        } catch (Exception ignore) {
+        }
         ArknightsApplication.LOGGER.info(
                 "[autoChessPerm] settleGame 结算完成 kill={} win={} → farmCoin+{}(共{}) trophy+{}",
                 killCnt, teamWin, farmCoinDelta, farmCoin, trophy);
@@ -358,6 +659,43 @@ public class autoChessPerm {
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] 卫戍对局结算 /autoChessPerm/multiBattleFinish sceneId="
                 + (jsonBody == null ? null : jsonBody.getString("sceneId"))
                 + " dataLen=" + (data == null ? 0 : data.length()));
+
+        // 2026-12-21：多人对局中某玩家退出(105)后，客户端仍会发 multiBattleFinish 上报战报。
+        // 若团队还有人存活继续：绝不能 finishBattle/清团队 → 只忽略该战报并清退出者个人 battleInfo。
+        long callerUidMbf = 0L;
+        try {
+            List<Account> aMbf = userDao.queryAccountBySecret(secret);
+            if (aMbf.size() == 1) {
+                callerUidMbf = aMbf.get(0).getUid();
+            }
+        } catch (Exception ignore) {
+        }
+        if (sceneId != null && callerUidMbf > 0L) {
+            try {
+                if (com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                        .hasOtherActivePlayers(sceneId, callerUidMbf)) {
+                    ArknightsApplication.LOGGER.info("[autoChessPerm] multiBattleFinish 来自多人对局退出者 scene={} uid={} → 忽略战报、不结束团队对局（仅清个人状态）",
+                            sceneId, callerUidMbf);
+                    try {
+                        if (!com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                                .isPlayerQuit(sceneId, callerUidMbf)) {
+                            com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                                    .handleExitFromHttp(sceneId, callerUidMbf, "多人放弃 multiBattleFinish");
+                        }
+                    } catch (Exception ignore) {
+                    }
+                    clearPlayerBattleInfoOnly(callerUidMbf, "多人放弃 multiBattleFinish");
+                    JSONObject outMbf = new JSONObject(true);
+                    outMbf.put("result", 0);
+                    JSONObject dMbf = new JSONObject(true);
+                    dMbf.put("modified", new JSONObject(true));
+                    dMbf.put("deleted", new JSONObject(true));
+                    outMbf.put("playerDataDelta", dMbf);
+                    return outMbf;
+                }
+            } catch (Exception ignore) {
+            }
+        }
 
         // 战报解密：key = md5("pM6Umv*^hVQuB6t&" + login_time)，login_time = pushFlags.status
         if (data != null && !data.isEmpty() && sceneId != null) {
@@ -382,10 +720,59 @@ public class autoChessPerm {
                         } catch (Exception me) {
                             ArknightsApplication.LOGGER.warn("[autoChessPerm] 合并规则结果失败 scene={}: {}", sceneId, me.toString());
                         }
-                        com.hypergryph.arknights.core.dao.autochessBattleDao
-                                .finishBattle(sceneId, merged.toJSONString());
+                        // 2026-12-21：区分「单人暂退」与「放弃」——
+                        //   暂退：372 → multiBattleFinish（客户端报告带 interrupt/giveUp）→ syncInfo 期望还能恢复；
+                        //   放弃：随后还有 quitGame → settleGame。
+                        // 旧实现这里无条件 finishBattle（state=2/endTs/snapshot=NULL）→ 暂退后 syncInfo 自愈清掉 battleInfo，
+                        // 没有恢复数据。现在单人只暂存战报（result），保持对局 active + snapshot；quitGame 才真正结束。
+                        String modeId = merged.getString("modeId");
+                        if (modeId == null || modeId.isEmpty()) {
+                            try {
+                                java.util.Map<String, Object> brow =
+                                        com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(sceneId);
+                                if (brow != null && brow.get("modeId") != null) {
+                                    modeId = String.valueOf(brow.get("modeId"));
+                                }
+                            } catch (Exception ignore) {
+                            }
+                        }
+                        boolean singleModeFinish = modeId != null && modeId.startsWith("mode_single_");
+                        if (singleModeFinish) {
+                            com.hypergryph.arknights.core.dao.autochessBattleDao
+                                    .setPendingResult(sceneId, merged.toJSONString());
+                            ArknightsApplication.LOGGER.info("[autoChessPerm] 单人暂退/战报暂存 scene={}（不结束对局，等 quitGame 才结算；snapshot 保留用于恢复）",
+                                    sceneId);
+                        } else {
+                            com.hypergryph.arknights.core.dao.autochessBattleDao
+                                    .finishBattle(sceneId, merged.toJSONString());
+                        }
                         JSONObject season = acpSeason(userSyncData, activityId);
-                        season.remove("battleInfo");
+                        // 官方单人退出时序（2612202333 抓包）：
+                        //   372 → multiBattleFinish(返回空 delta) → syncInfo(仍带 battleInfo status=1,curRound=N)
+                        //   → quitGame(返回 battleInfo status=2,curRound=0) → settleGame → syncInfo(无 battleInfo)
+                        // 暂退时客户端不会发 quitGame，battleInfo/row/snapshot 必须保留；quitGame 才收尾清掉。
+                        if (modeId != null && modeId.startsWith("mode_single_")) {
+                            JSONObject bi = season.getJSONObject("battleInfo");
+                            if (bi == null) {
+                                bi = new JSONObject(true);
+                                bi.put("modeId", modeId);
+                                bi.put("gameId", sceneId);
+                            }
+                            int curRound = 1;
+                            try {
+                                com.hypergryph.arknights.game.autochessBattle.rules.AutoChessMatchState ms =
+                                        com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.state(sceneId);
+                                if (ms != null && ms.round > 0) {
+                                    curRound = ms.round;
+                                }
+                            } catch (Exception ignore) {
+                            }
+                            bi.put("status", 1);
+                            bi.put("curRound", curRound);
+                            season.put("battleInfo", bi);
+                        } else {
+                            season.remove("battleInfo");
+                        }
                         userDao.setUserData(account.getUid(), userSyncData);
                         ArknightsApplication.LOGGER.info("[autoChessPerm] 战报解密成功 scene={} 字段={}",
                                 sceneId, battle.keySet());
@@ -397,6 +784,51 @@ public class autoChessPerm {
             } catch (Exception e) {
                 ArknightsApplication.LOGGER.warn("[autoChessPerm] 战报处理异常: {}", e.toString());
             }
+        }
+        // 兜底（解密失败/空 data 时也要保证单人 battleInfo 状态正确）：
+        // 单人在 multiBattleFinish 后、quitGame 前，syncInfo 应带 battleInfo {status:1, curRound:N}
+        try {
+            if (sceneId != null && !sceneId.isEmpty()) {
+                List<Account> accs = userDao.queryAccountBySecret(secret);
+                if (accs.size() == 1) {
+                    Account acc = accs.get(0);
+                    JSONObject usd = JSONObject.parseObject(acc.getUser());
+                    JSONObject season = acpSeason(usd, activityId);
+                    JSONObject bi = season.getJSONObject("battleInfo");
+                    String mode = bi == null ? null : bi.getString("modeId");
+                    if (mode == null || mode.isEmpty()) {
+                        try {
+                            java.util.Map<String, Object> brow =
+                                    com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(sceneId);
+                            if (brow != null && brow.get("modeId") != null) {
+                                mode = String.valueOf(brow.get("modeId"));
+                            }
+                        } catch (Exception ignore) {
+                        }
+                    }
+                    if (mode != null && mode.startsWith("mode_single_")) {
+                        if (bi == null) {
+                            bi = new JSONObject(true);
+                            bi.put("modeId", mode);
+                            bi.put("gameId", sceneId);
+                        }
+                        int cr = 1;
+                        try {
+                            com.hypergryph.arknights.game.autochessBattle.rules.AutoChessMatchState ms =
+                                    com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.state(sceneId);
+                            if (ms != null && ms.round > 0) {
+                                cr = ms.round;
+                            }
+                        } catch (Exception ignore) {
+                        }
+                        bi.put("status", 1);
+                        bi.put("curRound", cr);
+                        season.put("battleInfo", bi);
+                        userDao.setUserData(acc.getUid(), usd);
+                    }
+                }
+            }
+        } catch (Exception ignore) {
         }
         // 官服返回：{"result":0,"playerDataDelta":{"modified":{},"deleted":{}}}
         JSONObject result = new JSONObject(true);
@@ -428,18 +860,61 @@ public class autoChessPerm {
                 JSONObject userSyncData = JSONObject.parseObject(account.getUser());
                 JSONObject season = acpSeason(userSyncData, activityId);
                 String modeId = "mode_multi_normal";
+                boolean rowActive = false;
+                boolean liveMem = false;
                 try {
                     java.util.Map<String, Object> row =
                             com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(sceneId);
                     if (row != null && row.get("modeId") != null) {
                         modeId = String.valueOf(row.get("modeId"));
+                    } else {
+                        // 对局行还没建（客户端 303 晚到/多人生成时序）时，别默认 mode_multi_normal：
+                        // 先从内存 ctx 或房间表取真实模式，否则单人会被写成 multi_normal → syncInfo 自愈误清。
+                        try {
+                            com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.Ctx cM =
+                                    com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.byTeam(sceneId);
+                            if (cM != null && cM.modeId != null && !cM.modeId.isEmpty()) {
+                                modeId = cM.modeId;
+                            } else {
+                                java.util.Map<String, Object> rm = com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(sceneId);
+                                if (rm != null && rm.get("modeId") != null) {
+                                    String rmMode = String.valueOf(rm.get("modeId"));
+                                    if (rmMode.startsWith("mode_")) {
+                                        modeId = rmMode;
+                                    }
+                                }
+                            }
+                        } catch (Exception ignore) {
+                        }
                     }
+                    boolean ended = row == null || row.get("endTs") != null
+                            || (row.get("state") instanceof Number && ((Number) row.get("state")).intValue() >= 2);
+                    long createTs = row != null && row.get("createTs") instanceof Number
+                            ? ((Number) row.get("createTs")).longValue() : 0L;
+                    // 2026-12-21：只有本进程创建、未结束的对局才允许写 battleInfo；过期/已结束的旧 scene
+                    // （例如服重启后残留的上一局 gameId）绝不能覆盖成 mode_multi_normal，否则会卡死恢复流程。
+                    rowActive = !ended && createTs >= PROCESS_START_SEC - 5L;
+                    liveMem = com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.byTeam(sceneId) != null
+                            || com.hypergryph.arknights.game.autochessRoom.RoomServer.hasLiveRoom(sceneId)
+                            || com.hypergryph.arknights.game.autochessRoom.RoomServer.hasLiveRoom(teamIdOfRow(row));
                 } catch (Exception ignored) {
+                }
+                if (!rowActive && !liveMem) {
+                    ArknightsApplication.LOGGER.info("[autoChessPerm] multiBattleStart 忽略过期对局 scene={}（无活跃对局行/上下文，清理旧 battleInfo）",
+                            sceneId);
+                    clearBattleStateForUid(account.getUid(), "multiBattleStart 过期 scene");
+                    JSONObject empty = new JSONObject(true);
+                    empty.put("modified", new JSONObject(true));
+                    empty.put("deleted", new JSONObject(true));
+                    JSONObject rejected = new JSONObject(true);
+                    rejected.put("result", 0);
+                    rejected.put("playerDataDelta", empty);
+                    return rejected;
                 }
                 JSONObject battleInfo = new JSONObject(true);
                 battleInfo.put("modeId", modeId);
                 battleInfo.put("gameId", sceneId);
-                battleInfo.put("status", 2);
+                battleInfo.put("status", 1);   // 1=对局进行中/待退出确认；quitGame 后变 2
                 battleInfo.put("curRound", 0);
                 season.put("battleInfo", battleInfo);
                 userDao.setUserData(account.getUid(), userSyncData);
@@ -497,8 +972,15 @@ public class autoChessPerm {
         }
         JSONObject userSyncData = JSONObject.parseObject(((Account)accounts.get(0)).getUser());
         Long uid = ((Account)accounts.get(0)).getUid();
-        String server = ArknightsApplication.serverConfig.getJSONObject("server").getString("ip") + ":" + ArknightsApplication.serverConfig.getJSONObject("server").getJSONObject("autochess").getString("room");
+        clearMultiQuitMark(uid);
+        boolean soloMode = roomMode.startsWith("mode_single_");
+        // 单人房与多人房共用房间服监听（6001 已验证可达；6000 同样监听，官方抓包单人是 6000）
+        int roomPort = com.hypergryph.arknights.game.autochessRoom.AutoChessProtocol.port("room", 6001);
+        String server = ArknightsApplication.serverConfig.getJSONObject("server").getString("ip") + ":" + roomPort;
         String teamId = randomTeamId();
+        com.hypergryph.arknights.game.autochessRoom.RoomServer.rememberMatchFlags(teamId,
+                jsonBody.getIntValue("matchOpt"), jsonBody.getIntValue("matchFlag"));
+        com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.remove(teamId);
         for (int i = 0; i < 5; i++) {
             if (com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId) == null) {
                 break;
@@ -531,11 +1013,17 @@ public class autoChessPerm {
         team1.put("teamId", teamId);
         team1.put("startTs", (new Date()).getTime() / 1000L);
         team1.put("teamType", 2);
-        JSONObject activityId = new JSONObject();
-        activityId.put(actId, team1);
-        JSONObject seasons = new JSONObject();
-        seasons.put("seasons", activityId);
-        modified.put("autochessPerm", seasons);
+        // 官服 236-05/001-09：delta 结构 = autochessPerm.seasons.<actId>.{team:{teamId,startTs,teamType}, protectTs?(单人)}
+        JSONObject actNode = new JSONObject();
+        actNode.put("team", team1);
+        if (soloMode) {
+            actNode.put("protectTs", team1.getLongValue("startTs") + 20L);
+        }
+        JSONObject seasonsNode = new JSONObject();
+        seasonsNode.put(actId, actNode);
+        JSONObject acpDelta = new JSONObject();
+        acpDelta.put("seasons", seasonsNode);
+        modified.put("autochessPerm", acpDelta);
         playerDataDelta.put("modified", modified);
         playerDataDelta.put("deleted", new JSONObject(true));
         result.put("result", 0);
@@ -543,7 +1031,14 @@ public class autoChessPerm {
         result.put("team", team);
         // 老存档缺 autochessPerm/seasons/<actId> 时链式解引用会 500（audit-d）
         JSONObject acpRoot = ensurePath(userSyncData, "autochessPerm");
-        ensurePath(acpRoot, "seasons", actId).put("team", team1);
+        JSONObject seasonNode = ensurePath(acpRoot, "seasons", actId);
+        seasonNode.put("team", team1);
+        if (soloMode) {
+            seasonNode.put("protectTs", team1.getLongValue("startTs") + 20L);
+        }
+        // 2026-12-21：新建房间 = 新开一局，清掉上一局残留的恢复信息 / 单人禁约选择（否则新局会带着旧 battleInfo 或旧选组）
+        seasonNode.remove("battleInfo");
+        seasonNode.remove("soloGroup");
         userDao.setUserData(uid, userSyncData);
         return result;
     }
@@ -595,6 +1090,7 @@ public class autoChessPerm {
         }
         Account account = accounts.get(0);
         Long uid = account.getUid();
+        clearMultiQuitMark(uid);
 
         java.util.Map<String, Object> room =
                 com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId);
@@ -609,6 +1105,17 @@ public class autoChessPerm {
             delta.put("deleted", new JSONObject(true));
             err.put("playerDataDelta", delta);
             return err;
+        }
+
+        // 2026-12-21：接受邀请加入别人的队伍时，先离开自己旧房间（官方 2612211300：A 建过自己的房 2cd8…，
+        // 接受 B 邀请后 joinTeam 98dl…；旧房不留在房间表里当「当前队」）。
+        try {
+            String oldTeam = com.hypergryph.arknights.core.dao.autochessRoomDao.findTeamByUid(uid);
+            if (oldTeam != null && !oldTeam.isEmpty() && !oldTeam.equals(teamId)) {
+                com.hypergryph.arknights.core.dao.autochessRoomDao.leaveRoom(oldTeam, uid);
+                ArknightsApplication.LOGGER.info("ACP joinTeam 离开旧房: old={} new={} uid={}", oldTeam, teamId, uid);
+            }
+        } catch (Exception ignore) {
         }
 
         // 登记成员（每人独立 token）
@@ -634,27 +1141,37 @@ public class autoChessPerm {
         }
 
         JSONObject server = ArknightsApplication.serverConfig.getJSONObject("server");
-        String address = server.getString("ip") + ":" + server.getJSONObject("autochess").getString("room");
+        int roomPort = com.hypergryph.arknights.game.autochessRoom.AutoChessProtocol.port("room", 6001);
+        String address = server.getString("ip") + ":" + roomPort;
+        String actKey = actId == null || actId.isEmpty() ? "act3autochess" : actId;
 
-        JSONObject team = new JSONObject();
+        JSONObject team = new JSONObject(true);
         team.put("teamId", teamId);
         team.put("serverAddress", address);
         team.put("serverToken", secret);
 
-        JSONObject teamInfo = new JSONObject();
-        teamInfo.put("teamId", teamId);
+        // 官服 2612211300 joinTeam 响应/存档：autochessPerm.seasons.<act>.team = {teamId,startTs,teamType:2}
         Object startTs = room.get("createTs");
-        teamInfo.put("startTs", startTs == null ? (new java.util.Date()).getTime() / 1000L
-                : ((Number) startTs).longValue());
-        teamInfo.put("type", 2);
-        teamInfo.put("teamType", 2);
+        long sTs = startTs instanceof Number ? ((Number) startTs).longValue()
+                : (new java.util.Date()).getTime() / 1000L;
+        JSONObject team1 = new JSONObject(true);
+        team1.put("teamId", teamId);
+        team1.put("startTs", sTs);
+        team1.put("teamType", 2);
 
-        JSONObject act = new JSONObject();
-        act.put(actId == null ? "act3autochess" : actId, teamInfo);
-        JSONObject seasons = new JSONObject();
-        seasons.put("seasons", act);
+        JSONObject userSyncData = JSONObject.parseObject(account.getUser());
+        JSONObject nameCardStyle = userSyncData == null ? null : userSyncData.getJSONObject("nameCardStyle");
         JSONObject modified = new JSONObject(true);
-        modified.put("autochessPerm", seasons);
+        if (nameCardStyle != null) {
+            modified.put("nameCardStyle", nameCardStyle);
+        }
+        JSONObject actNode = new JSONObject(true);
+        actNode.put("team", team1);
+        JSONObject seasonsNode = new JSONObject(true);
+        seasonsNode.put(actKey, actNode);
+        JSONObject acpDelta = new JSONObject(true);
+        acpDelta.put("seasons", seasonsNode);
+        modified.put("autochessPerm", acpDelta);
 
         JSONObject playerDataDelta = new JSONObject(true);
         playerDataDelta.put("modified", modified);
@@ -663,6 +1180,18 @@ public class autoChessPerm {
         result.put("result", 0);
         result.put("team", team);
         result.put("playerDataDelta", playerDataDelta);
+        // 2026-12-21：加入者存档也要写 team（之前只回 delta 不落库 → 邀请发件人取不到队伍 / syncInfo 不一致）
+        if (userSyncData != null) {
+            try {
+                JSONObject seasonNode = ensurePath(ensurePath(userSyncData, "autochessPerm"), "seasons", actKey);
+                seasonNode.put("team", team1);
+                seasonNode.remove("battleInfo");
+                seasonNode.remove("soloGroup");
+                userDao.setUserData(uid, userSyncData);
+            } catch (Exception eJT) {
+                ArknightsApplication.LOGGER.warn("ACP joinTeam 写存档失败 uid=" + uid + ": " + eJT);
+            }
+        }
         ArknightsApplication.LOGGER.info("ACP joinTeam ok: team=" + teamId + " uid=" + uid + " addr=" + address);
         return result;
     }
@@ -959,6 +1488,198 @@ public class autoChessPerm {
         playerDataDelta.put("deleted", new JSONObject(true));
         out.put("playerDataDelta", playerDataDelta);
         return out;
+    }
+
+    // ═══════════════════════════════════════════════════════════════════════
+    // 2026-12-21 真机：多人「局外放弃」/ 残留 battleInfo 自愈 / 单人禁约选组跨重启持久化
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /** 本进程启动时刻（秒）。用于识别「服重启前遗留的对局」——内存上下文已丢，不能假装还能恢复。 */
+    public static final long PROCESS_START_SEC = System.currentTimeMillis() / 1000L;
+
+    /** 进程内唯一的对局表（autochessBattle）行 teamId。 */
+    static String teamIdOfRow(java.util.Map<String, Object> row) {
+        if (row == null) {
+            return null;
+        }
+        Object t = row.get("teamId");
+        if (t != null && !String.valueOf(t).isEmpty()) {
+            return String.valueOf(t);
+        }
+        Object s = row.get("sceneId");
+        return s == null ? null : String.valueOf(s);
+    }
+
+    /**
+     * 客户端「放弃多人模式」时会直接连战斗服发 105（不结算），然后期望 syncInfo 不再带 battleInfo；
+     * 另外服重启后内存上下文丢失，旧 battleInfo 也不能再恢复。这里统一清理：账号 season 的
+     * battleInfo/team/soloGroup + 战斗行标记放弃 + 房间/上下文/规则缓存释放。
+     */
+    public static void clearBattleStateForUid(long uid, String reason) {
+        clearBattleStateForUid(uid, reason, null);
+    }
+
+    /**
+     * @param sceneOverride 账号存档里没有 battleInfo 时的兜底对局号（例如 105 放弃时连接已带 teamId/
+     *                      或测试/异常路径未走 multiBattleStart）；不能因为存档缺 battleInfo 就漏删 battlePlayer/房间。
+     */
+    public static void clearBattleStateForUid(long uid, String reason, String sceneOverride) {
+        try {
+            List<Account> accounts = userDao.queryAccountByUid(uid);
+            if (accounts.size() != 1) {
+                return;
+            }
+            Account account = accounts.get(0);
+            JSONObject userSyncData = JSONObject.parseObject(account.getUser());
+            JSONObject season = acpSeason(userSyncData, "act3autochess");
+            JSONObject oldBi = season == null ? null : season.getJSONObject("battleInfo");
+            String gameId = oldBi == null ? null : oldBi.getString("gameId");
+            if ((gameId == null || gameId.isEmpty()) && sceneOverride != null && !sceneOverride.isEmpty()) {
+                gameId = sceneOverride;
+            }
+            if (season != null) {
+                season.remove("battleInfo");
+                season.remove("team");
+                season.remove("soloGroup");
+            }
+            userDao.setUserData(uid, userSyncData);
+            if (gameId != null && !gameId.isEmpty()) {
+                String teamId = gameId;
+                try {
+                    java.util.Map<String, Object> row =
+                            com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(gameId);
+                    if (row != null) {
+                        String tt = teamIdOfRow(row);
+                        if (tt != null && !tt.isEmpty()) {
+                            teamId = tt;
+                        }
+                        Object endTs = row.get("endTs");
+                        if (endTs == null) {
+                            JSONObject res = new JSONObject(true);
+                            res.put("abandoned", true);
+                            res.put("reason", reason == null ? "" : reason);
+                            com.hypergryph.arknights.core.dao.autochessBattleDao.finishBattle(gameId, res.toJSONString());
+                        }
+                    }
+                    java.util.Map<String, Object> room =
+                            com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId);
+                    if (room != null) {
+                        Object owner = room.get("ownerUid");
+                        boolean ownerIsMe = owner instanceof Number && ((Number) owner).longValue() == uid;
+                        String mode = room.get("modeId") == null ? "" : String.valueOf(room.get("modeId"));
+                        if (ownerIsMe || mode.startsWith("mode_single_")) {
+                            com.hypergryph.arknights.core.dao.autochessRoomDao.deleteRoom(teamId);
+                        } else {
+                            com.hypergryph.arknights.core.dao.autochessRoomDao.leaveRoom(teamId, uid);
+                        }
+                    }
+                } catch (Exception e) {
+                    ArknightsApplication.LOGGER.warn("[autoChessPerm] clearBattleState 清理对局行失败 uid={} game={}: {}",
+                            uid, gameId, e.toString());
+                }
+                try {
+                    com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.clear(teamId);
+                    com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.remove(teamId);
+                    com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.remove(teamId);
+                    com.hypergryph.arknights.game.autochessRoom.RoomServer.MATCH_FLAGS.remove(teamId);
+                    com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer.clearKindState(teamId);
+                } catch (Exception ignored) {
+                }
+                // 2026-12-21：放弃/过期清理时同步删掉参战玩家行（旧实现从不删）
+                try {
+                    com.hypergryph.arknights.core.dao.autochessBattleDao.deleteBattlePlayers(gameId);
+                } catch (Exception ignored) {
+                }
+            }
+            ArknightsApplication.LOGGER.info("[autoChessPerm] 已清理对局恢复状态 uid={} gameId={} 原因={}",
+                    uid, gameId, reason);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autoChessPerm] clearBattleState 失败 uid={}: {}", uid, e.toString());
+        }
+    }
+
+    /** syncInfo 自愈判定：返回 null=仍可恢复；否则返回过期原因。 */
+    static String staleBattleReason(JSONObject battleInfo) {
+        try {
+            String gameId = battleInfo == null ? null : battleInfo.getString("gameId");
+            if (gameId == null || gameId.isEmpty()) {
+                return "gameId 为空";
+            }
+            java.util.Map<String, Object> row =
+                    com.hypergryph.arknights.core.dao.autochessBattleDao.queryBattle(gameId);
+            if (row == null) {
+                return "对局行不存在";
+            }
+            String rowMode = row.get("modeId") == null ? null : String.valueOf(row.get("modeId"));
+            String biMode = battleInfo.getString("modeId");
+            if (rowMode != null && biMode != null && !rowMode.equals(biMode)) {
+                return "modeId 不一致(" + biMode + " vs " + rowMode + ")";
+            }
+            if (row.get("endTs") != null) {
+                return "对局行已结束 endTs=" + row.get("endTs");
+            }
+            if (row.get("state") instanceof Number && ((Number) row.get("state")).intValue() >= 2) {
+                return "对局行 state=" + row.get("state");
+            }
+            long createTs = row.get("createTs") instanceof Number ? ((Number) row.get("createTs")).longValue() : 0L;
+            long nowSec = System.currentTimeMillis() / 1000L;
+            if (row.get("expireTs") instanceof Number && ((Number) row.get("expireTs")).longValue() < nowSec) {
+                return "对局行已过期 expireTs=" + row.get("expireTs");
+            }
+            boolean hasSnap = com.hypergryph.arknights.core.dao.autochessBattleDao.hasSnapshot(gameId);
+            // 2026-12-21：有局内快照时，服重启前的对局也允许恢复（重连时按快照重放 302/306）；
+            // 只有「无快照 + 上一进程/无活跃上下文」才当作不可恢复的残留清掉。
+            if (createTs < PROCESS_START_SEC - 5L && !hasSnap) {
+                return "服重启前的旧对局且无快照 createTs=" + createTs + " < start=" + PROCESS_START_SEC;
+            }
+            String teamId = teamIdOfRow(row);
+            boolean live = com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.byTeam(gameId) != null
+                    || com.hypergryph.arknights.game.autochessRoom.RoomServer.hasLiveRoom(gameId)
+                    || com.hypergryph.arknights.game.autochessRoom.RoomServer.hasLiveRoom(teamId);
+            if (!live && !hasSnap) {
+                long age = nowSec - createTs;
+                if (age > 90L) {
+                    return "无活跃上下文/房间/快照且已 " + age + "s";
+                }
+            }
+        } catch (Exception e) {
+            return null;
+        }
+        return null;
+    }
+
+    /** 829 选单人禁约选项组 → 落账号 season（跨服重启保留，避免重连后被当成另一组）。 */
+    public static void saveSoloGroup(long uid, int group) {
+        try {
+            List<Account> accounts = userDao.queryAccountByUid(uid);
+            if (accounts.size() != 1) {
+                return;
+            }
+            Account account = accounts.get(0);
+            JSONObject userSyncData = JSONObject.parseObject(account.getUser());
+            JSONObject season = acpSeason(userSyncData, "act3autochess");
+            season.put("soloGroup", group);
+            userDao.setUserData(uid, userSyncData);
+            ArknightsApplication.LOGGER.info("[autoChessPerm] 保存单人禁约选组 uid={} group={}", uid, group);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autoChessPerm] saveSoloGroup 失败 uid={}: {}", uid, e.toString());
+        }
+    }
+
+    /** 读回 829 选组；无记录返回 null。 */
+    public static Integer loadSoloGroup(long uid) {
+        try {
+            List<Account> accounts = userDao.queryAccountByUid(uid);
+            if (accounts.size() != 1) {
+                return null;
+            }
+            JSONObject userSyncData = JSONObject.parseObject(accounts.get(0).getUser());
+            JSONObject season = acpSeason(userSyncData, "act3autochess");
+            Integer g = season == null ? null : season.getInteger("soloGroup");
+            return g;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
 }

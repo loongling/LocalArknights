@@ -170,7 +170,7 @@ public class prod {
      * （不写死 IP/端口；保留 query 与 {@code {code}} 占位符）。
      *
      * <p>回退顺序：新鲜缓存/上游 → 过期缓存 → config {@code announce.<kind>} 节点 → fallback 快照
-     * {@code data/announce_fallback/meta_{Android|IOS}_{kind}.json} → 空结构。
+     * {@code data/cdn/announce/fallback/meta_{Android|IOS}_{kind}.json} → 空结构。
      * 开启 {@code announce.disableUpstream} 时跳过上游与缓存，直接 config/fallback。
      */
     private static ResponseEntity<byte[]> announceMetaResponse(String platform, String kind) {
@@ -180,47 +180,57 @@ public class prod {
         boolean disabled = OfficialFetch.disableUpstream();
         String clientTag = platform + "->" + effPlatform;
 
+        // 取官方 base（上游/缓存 → 过期缓存 → config → fallback），随后融合本地公告（不删本地、不删官方）
+        String baseRaw = null;
+        String src = null;
         // 1) 上游（含新鲜内存/磁盘缓存；离线模式直接返回 null）
         OfficialFetch.FetchResult r = OfficialFetch.get(OfficialFetch.HOST_AK_CONF, upstreamPath, "meta");
         if (r != null && r.status == 200 && r.body != null) {
-            String out = OfficialFetch.rewriteMetaJson(new String(r.body, StandardCharsets.UTF_8), publicBase);
-            ArknightsApplication.LOGGER.info("[announce] announce_meta platform={} kind={} source={} bytes={} publicBase={}",
-                    clientTag, kind, r.source == null ? "upstream" : r.source,
-                    out.getBytes(StandardCharsets.UTF_8).length, publicBase);
-            return metaJsonResponse(out);
+            baseRaw = new String(r.body, StandardCharsets.UTF_8);
+            src = r.source == null ? "upstream" : r.source;
         }
-
         // 2) 过期缓存（上游失败时优先于 config/fallback）
-        if (!disabled) {
+        if (baseRaw == null && !disabled) {
             r = OfficialFetch.getStale(OfficialFetch.HOST_AK_CONF, upstreamPath);
             if (r != null && r.body != null) {
-                String out = OfficialFetch.rewriteMetaJson(new String(r.body, StandardCharsets.UTF_8), publicBase);
-                ArknightsApplication.LOGGER.info("[announce] announce_meta platform={} kind={} source={} bytes={} publicBase={}",
-                        clientTag, kind, r.source, out.getBytes(StandardCharsets.UTF_8).length, publicBase);
-                return metaJsonResponse(out);
+                baseRaw = new String(r.body, StandardCharsets.UTF_8);
+                src = r.source == null ? "stale" : r.source;
             }
         }
-
         // 3) config.json announce.<kind> 节点（用户显式配置时；同样做 URL 改写）
-        JSONObject configured = configuredAnnounceNode(kind);
-        if (configured != null) {
-            String out = OfficialFetch.rewriteMetaJson(configured.toJSONString(), publicBase);
-            ArknightsApplication.LOGGER.info("[announce] announce_meta platform={} kind={} source=config bytes={} publicBase={}",
-                    clientTag, kind, out.getBytes(StandardCharsets.UTF_8).length, publicBase);
-            return metaJsonResponse(out);
+        if (baseRaw == null) {
+            JSONObject configured = configuredAnnounceNode(kind);
+            if (configured != null) {
+                baseRaw = configured.toJSONString();
+                src = "config";
+            }
         }
-
         // 4) fallback 快照
-        String fbName = OfficialFetch.metaFallbackFile(effPlatform, kind);
-        byte[] fb = OfficialFetch.readFallback(fbName);
-        if (fb != null && fb.length > 0) {
-            String out = OfficialFetch.rewriteMetaJson(new String(fb, StandardCharsets.UTF_8), publicBase);
-            ArknightsApplication.LOGGER.info("[announce] announce_meta platform={} kind={} source=fallback bytes={} publicBase={} offline={}",
-                    clientTag, kind, out.getBytes(StandardCharsets.UTF_8).length, publicBase, disabled);
+        if (baseRaw == null) {
+            String fbName = OfficialFetch.metaFallbackFile(effPlatform, kind);
+            byte[] fb = OfficialFetch.readFallback(fbName);
+            if (fb != null && fb.length > 0) {
+                baseRaw = new String(fb, StandardCharsets.UTF_8);
+                src = "fallback";
+            }
+        }
+        // 5) 合并模式：本地公告融合进官方/fallback meta（本地在前、同 announceId 覆盖；preannouncement 原样）
+        boolean localMerge = com.hypergryph.arknights.announce.LocalAnnounce.enabled();
+        if (localMerge) {
+            String out = com.hypergryph.arknights.announce.LocalAnnounce.mergeMetaJson(kind, baseRaw, publicBase);
+            ArknightsApplication.LOGGER.info("[announce] announce_meta platform={} kind={} source={}+local bytes={} publicBase={} localFile={}",
+                    clientTag, kind, src == null ? "none" : src,
+                    out.getBytes(StandardCharsets.UTF_8).length, publicBase,
+                    com.hypergryph.arknights.announce.LocalAnnounce.localFilePath());
             return metaJsonResponse(out);
         }
-
-        // 5) 最终兜底：空结构（不 500）
+        // 6) 未开启本地公告：原样官方/fallback → 空结构兜底
+        if (baseRaw != null) {
+            String out = OfficialFetch.rewriteMetaJson(baseRaw, publicBase);
+            ArknightsApplication.LOGGER.info("[announce] announce_meta platform={} kind={} source={} bytes={} publicBase={} offline={}",
+                    clientTag, kind, src, out.getBytes(StandardCharsets.UTF_8).length, publicBase, disabled);
+            return metaJsonResponse(out);
+        }
         JSONObject empty = announceMeta(kind);
         ArknightsApplication.LOGGER.warn("[announce] announce_meta platform={} kind={} source=empty (upstream failed & fallback missing)",
                 clientTag, kind);

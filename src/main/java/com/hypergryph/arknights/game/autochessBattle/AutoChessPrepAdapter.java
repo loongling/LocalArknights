@@ -92,12 +92,11 @@ public final class AutoChessPrepAdapter {
         }
 
         // ── 收集全部棋子/道具 ─────────────────────────────────────────────────
-        // 2026-12-19 真机二次修正（对照官方 046 4P 回放 302 f7：equipChess 含全部道具、trapChess 恒空；
-        // positions = 装备行道具(0..-4, t=2) + 干员；已装备道具仍在 equipChess 且保留 position，charChess.equipInstIds 引用）：
+        // 2026-12-20 真机修正（对照官方 046 4P 回放 f7）：equipChess 含全部道具、trapChess 恒空；
+        // positions = **未穿戴**道具(装备行 0..-4, t=1) + 干员；已穿戴道具**不在 positions**，
+        // 只在 equipChess 与 charChess.equipInstIds（客户端据此画在干员身上、不占装备放置区）。
         //   equipChess = 所有 EQUIP 道具（已装备 + 未装备）；trapChess = 非 EQUIP 道具（V3_1_1 恒空）；
-        //   positions  = 先道具（装备行 0..-4，t=2），后干员；
         //   charChess.equipInstIds = 已穿戴道具。
-        // 旧实现把未穿戴道具塞 trapChess、已穿戴道具从 positions 移除 → 客户端装备区空/拖拽不触发 323（无法给干员带装备）。
         List<AutoChessPlayerState.Piece> chessPieces = new ArrayList<>();
         List<AutoChessPlayerState.Piece> itemPieces = new ArrayList<>();   // 全部道具（equipChess）
         List<AutoChessPlayerState.Piece> trapPieces = new ArrayList<>();   // 非 EQUIP 道具（trapChess；V3_1_1 恒空）
@@ -161,12 +160,28 @@ public final class AutoChessPrepAdapter {
             }
         }
 
-        // ── positions：先道具（装备行 0..-4，t=1 EQUIP），后干员（官方 046 顺序：装备行道具在干员前） ──
+        // ── 已穿戴道具集合：官方 046 f7 实测「已穿戴道具不在 positions，只在 equipChess + charChess.equipInstIds」──
+        // 之前误以为已穿戴道具仍留在 positions（pos 0）→ 真机表现为「给干员装备后道具还在装备放置区」。
+        Set<Integer> wornInstIds = new HashSet<>();
+        for (AutoChessPlayerState.Piece cp : chessPieces) {
+            if (cp.items != null) {
+                for (AutoChessPlayerState.Piece it : cp.items) {
+                    if (it != null) {
+                        wornInstIds.add(it.instId);
+                    }
+                }
+            }
+        }
+
+        // ── positions：先**未穿戴**道具（装备行 0..-4，t=1 EQUIP），后干员（官方 046 顺序：装备行道具在干员前） ──
         // 2026-12-19 真机修正：旧实现直接沿用 temp 下标 / equipPos，会出现「已装备道具在 -4、新买道具也在 -4」
         // 的 position 撞车 → 客户端两条道具互相覆盖（新装备不见、拖旧装备后新装备冒出来旧装备消失、干员消失）。
-        // 现在统一分配：已记录的 equipPos 优先保留，其余按 0..-4 取空位；所有道具写回唯一 equipPos。
+        // 现在统一分配：未穿戴道具保留已有 equipPos 优先，其余按 0..-4 取空位；已穿戴道具不进 positions、不占槽。
         java.util.Map<Integer, AutoChessPlayerState.Piece> slotOwner = new java.util.HashMap<>();
-        for (AutoChessPlayerState.Piece it : itemPieces) {        // 先保留已有合法位置（已装备/已摆过的道具）
+        for (AutoChessPlayerState.Piece it : itemPieces) {        // 先保留已有合法位置（未穿戴且已摆过的道具）
+            if (wornInstIds.contains(it.instId)) {
+                continue;
+            }
             boolean inRow = it.equipPos != Integer.MIN_VALUE || itemPos.containsKey(it.instId);
             int ep = it.equipPos;
             if (inRow && ep <= 0 && ep >= -4 && !slotOwner.containsKey(-ep)) {
@@ -175,6 +190,10 @@ public final class AutoChessPrepAdapter {
         }
         int scan = 0;
         for (AutoChessPlayerState.Piece it : itemPieces) {        // 其余找空位；无空位 → 不进 positions（暂存）
+            if (wornInstIds.contains(it.instId)) {                // 已穿戴：不占装备行位置
+                it.equipPos = Integer.MIN_VALUE;
+                continue;
+            }
             boolean inRow = it.equipPos != Integer.MIN_VALUE || itemPos.containsKey(it.instId);
             if (!inRow) {
                 it.equipPos = Integer.MIN_VALUE;
@@ -202,6 +221,9 @@ public final class AutoChessPrepAdapter {
             }
         }
         for (AutoChessPlayerState.Piece it : itemPieces) {
+            if (wornInstIds.contains(it.instId)) {                 // 已穿戴道具不上装备放置区（只在 equipChess/charChess）
+                continue;
+            }
             if (it.equipPos == Integer.MIN_VALUE || it.equipPos > 0 || it.equipPos < -4) {
                 continue;
             }

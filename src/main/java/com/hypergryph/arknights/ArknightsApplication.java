@@ -189,6 +189,9 @@ public class ArknightsApplication {
         if(userDao.tableExists("autochessBattle").isEmpty()) {
             autochessBattleDao.insertTable();
             LOGGER.info("卫戍协议战斗服务数据库不存在，已生成");
+        } else {
+            // 2026-12-21：老库补 snapshot 列（局内快照落库/重连恢复）+ 清理残留 autochessBattlePlayer
+            autochessBattleDao.ensureSchema();
         }
 
         if(userDao.tableExists("community").isEmpty()) {

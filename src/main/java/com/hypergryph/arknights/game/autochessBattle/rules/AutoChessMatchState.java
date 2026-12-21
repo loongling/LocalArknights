@@ -66,6 +66,8 @@ public final class AutoChessMatchState {
     /** 单人规程：核心盟约分两组（[group0, group1]），picked = -1 未选；联机为空。 */
     public List<List<String>> bondChoiceGroups = new ArrayList<>();
     public int bondGroupPicked = -1;
+    /** 单人规程：附加盟约抽样（每个核心选项组都附带；未选组前 disabledBonds 仅含这些 addon）。 */
+    public List<String> bondAddonBonds = new ArrayList<>();
 
     /** 共享有限棋池。 */
     public AutoChessPool pool = new AutoChessPool();
@@ -206,6 +208,7 @@ public final class AutoChessMatchState {
         }
         o.put("bondChoiceGroups", bg);
         o.put("bondGroupPicked", bondGroupPicked);
+        o.put("bondAddonBonds", new JSONArray(new ArrayList<>(bondAddonBonds)));
         o.put("pool", pool.toJson());
         JSONObject debt = new JSONObject();
         for (Map.Entry<String, Integer> e : itemPoolDebt.entrySet()) {
@@ -278,6 +281,7 @@ public final class AutoChessMatchState {
             }
         }
         s.bondGroupPicked = o.containsKey("bondGroupPicked") ? o.getIntValue("bondGroupPicked") : -1;
+        s.bondAddonBonds = strList(o.getJSONArray("bondAddonBonds"));
         s.pool = AutoChessPool.fromJson(o.getJSONObject("pool"));
         s.itemPoolDebt = new java.util.LinkedHashMap<>();
         JSONObject debt = o.getJSONObject("itemPoolDebt");

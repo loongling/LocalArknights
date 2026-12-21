@@ -22,7 +22,7 @@ import java.util.Locale;
  * <p>链路：
  * <ul>
  *   <li>{@code GET /gameBulletin}：官方公告中心 SPA 外壳（ak-webview.hypergryph.com），URL 改写后返回；
- *       失败回退 {@code data/announce_fallback/gameBulletin.html}；</li>
+ *       失败回退 {@code data/cdn/announce/fallback/gameBulletin.html}；</li>
  *   <li>{@code GET /api/game/bulletinList}：官方列表（19 项 + popup），失败回退 {@code bulletinList.json}；</li>
  *   <li>{@code GET /api/game/bulletin/{cid}}：官方详情，失败回退 {@code bulletins/{cid}.json}，再失败回 legacy not-found；</li>
  *   <li>{@code GET/POST /analytics/collect}：继续吞掉埋点。</li>
@@ -81,31 +81,44 @@ public class GameBulletinController {
     public ResponseEntity<String> gameBulletin(HttpServletRequest request) {
         String q = sanitizeQuery(request == null ? null : request.getQueryString());
         String fetchPath = q.isEmpty() ? "/gameBulletin" : "/gameBulletin?" + q;
-        OfficialFetch.FetchResult r = OfficialFetch.get(OfficialFetch.HOST_AK_WEBVIEW, fetchPath, "/gameBulletin", "html");
+        boolean localMode = LocalAnnounce.enabled();
+        boolean offline = OfficialFetch.disableUpstream();
+        // 合并模式：/gameBulletin SPA 壳仍照常取官方（本地公告通过 /api/game/bulletinList 融合进列表）；
+        // 只有 disableUpstream=true 才强制走本地 fallback 壳
+        boolean skipUpstream = offline;
         byte[] body = null;
         String src = null;
-        if (r != null && r.status == 200 && r.body != null) {
-            body = r.body;
-            src = r.source == null ? "upstream" : r.source;
+        if (!skipUpstream) {
+            OfficialFetch.FetchResult r = OfficialFetch.get(OfficialFetch.HOST_AK_WEBVIEW, fetchPath, "/gameBulletin", "html");
+            if (r != null && r.status == 200 && r.body != null) {
+                body = r.body;
+                src = r.source == null ? "upstream" : r.source;
+            } else {
+                body = OfficialFetch.readFallback("gameBulletin.html");
+                if (body != null) {
+                    src = "fallback";
+                } else {
+                    OfficialFetch.FetchResult st = OfficialFetch.getStale(OfficialFetch.HOST_AK_WEBVIEW, "/gameBulletin");
+                    if (st != null && st.body != null) {
+                        body = st.body;
+                        src = st.source;
+                    }
+                }
+            }
         } else {
+            // 本地公告/离线：不访问官方上游；SPA 壳用本地镜像的 fallback（其 JS 会请求本站 /api/game/bulletinList）
             body = OfficialFetch.readFallback("gameBulletin.html");
             if (body != null) {
-                src = "fallback";
-            } else {
-                OfficialFetch.FetchResult st = OfficialFetch.getStale(OfficialFetch.HOST_AK_WEBVIEW, "/gameBulletin");
-                if (st != null && st.body != null) {
-                    body = st.body;
-                    src = st.source;
-                }
+                src = localMode ? "local-fallback" : "fallback";
             }
         }
         if (body == null) {
-            logWarn("[announce] gameBulletin source=none (upstream failed & fallback missing)");
+            logWarn("[announce] gameBulletin source=none (local/offline & fallback missing)");
             return ResponseEntity.status(503).contentType(TEXT_HTML).body(MINIMAL_HTML);
         }
         String text = OfficialFetch.rewriteText(new String(body, StandardCharsets.UTF_8));
-        log("[announce] gameBulletin source={} bytes={} target={} offline={}",
-                src, text.getBytes(StandardCharsets.UTF_8).length, queryParam(q, "target"), OfficialFetch.disableUpstream());
+        log("[announce] gameBulletin source={} bytes={} target={} offline={} localEnabled={}",
+                src, text.getBytes(StandardCharsets.UTF_8).length, queryParam(q, "target"), offline, localMode);
         return ResponseEntity.ok().contentType(TEXT_HTML).body(text);
     }
 
@@ -135,11 +148,20 @@ public class GameBulletinController {
                 }
             }
         }
+        String baseJson = body == null ? null : new String(body, StandardCharsets.UTF_8);
+        // 2026-12-21 合并模式：官方列表（上游/缓存/fallback）+ 本地公告融合（本地在前、同 cid 覆盖、绝不删本地）
+        if (LocalAnnounce.enabled()) {
+            String merged = LocalAnnounce.mergeBulletinListJson(baseJson);
+            log("[announce] bulletinList source={}+local bytes={} target={} offline={} localFile={}",
+                    src == null ? "none" : src, merged.getBytes(StandardCharsets.UTF_8).length,
+                    queryParam(q, "target"), OfficialFetch.disableUpstream(), LocalAnnounce.localFilePath());
+            return jsonBytes(merged);
+        }
         if (body == null) {
             logWarn("[announce] bulletinList source=none -> empty list (upstream failed & fallback missing)");
             return jsonBytes(EMPTY_LIST_JSON);
         }
-        String out = OfficialFetch.rewriteText(new String(body, StandardCharsets.UTF_8));
+        String out = OfficialFetch.rewriteText(baseJson);
         log("[announce] bulletinList source={} bytes={} target={} offline={}",
                 src, out.getBytes(StandardCharsets.UTF_8).length, queryParam(q, "target"), OfficialFetch.disableUpstream());
         return jsonBytes(out);
@@ -154,6 +176,15 @@ public class GameBulletinController {
         if (!OfficialFetch.isSafeCid(cid)) {
             log("[announce] bulletinDetail cid=<invalid> source=notfound");
             return jsonBytes(NOT_FOUND_JSON);
+        }
+        // 2026-12-21 合并模式：本地存在的 cid 优先本地（同 cid 覆盖官方）；否则照常走官方/缓存/fallback
+        if (LocalAnnounce.enabled()) {
+            String localOut = LocalAnnounce.buildDetailJson(cid);
+            if (localOut != null) {
+                log("[announce] bulletinDetail cid={} source=local bytes={} localFile={}",
+                        cid, localOut.getBytes(StandardCharsets.UTF_8).length, LocalAnnounce.localFilePath());
+                return jsonBytes(localOut);
+            }
         }
         String fetchPath = "/api/game/bulletin/" + cid;
         OfficialFetch.FetchResult r = OfficialFetch.get(OfficialFetch.HOST_AK_WEBVIEW, fetchPath, "detail");
@@ -179,9 +210,46 @@ public class GameBulletinController {
             return jsonBytes(NOT_FOUND_JSON);
         }
         String out = OfficialFetch.rewriteText(new String(body, StandardCharsets.UTF_8));
-        log("[announce] bulletinDetail cid={} source={} bytes={} offline={}",
-                cid, src, out.getBytes(StandardCharsets.UTF_8).length, OfficialFetch.disableUpstream());
+        if ("fallback".equals(src)) {
+            out = normalizeDetailCid(out, cid);
+        }
+        log("[announce] bulletinDetail cid={} source={} bytes={} offline={} localEnabled={}",
+                cid, src, out.getBytes(StandardCharsets.UTF_8).length, OfficialFetch.disableUpstream(),
+                LocalAnnounce.enabled());
         return jsonBytes(out);
+    }
+
+    // ------------------------------------------------------------------
+    // 本地公告 HTML 页（announce_meta 的 webUrl 指向；由 data/announce_local 热生成）
+    // ------------------------------------------------------------------
+
+    @GetMapping(value = {"/loongling/localark/announce/local/{cid}.html"},
+            produces = "text/html;charset=UTF-8")
+    public ResponseEntity<String> localAnnouncePage(@PathVariable("cid") String cid) {
+        if (!OfficialFetch.isSafeCid(cid)) {
+            return ResponseEntity.notFound().build();
+        }
+        String html = LocalAnnounce.renderPage(cid);
+        if (html == null) {
+            log("[announce] localPage cid={} source=notfound", cid);
+            return ResponseEntity.notFound().build();
+        }
+        log("[announce] localPage cid={} source=local bytes={}", cid, html.getBytes(StandardCharsets.UTF_8).length);
+        return ResponseEntity.ok().contentType(TEXT_HTML).body(html);
+    }
+
+    /** fallback 详情里 data.cid 写错时按请求 cid 归一（避免串公告/客户端不显示）。 */
+    private static String normalizeDetailCid(String json, String cid) {
+        try {
+            JSONObject root = JSONObject.parseObject(json);
+            JSONObject data = root == null ? null : root.getJSONObject("data");
+            if (data != null && !cid.equals(data.getString("cid"))) {
+                data.put("cid", cid);
+                return root.toJSONString();
+            }
+        } catch (Exception ignore) {
+        }
+        return json;
     }
 
     // ------------------------------------------------------------------

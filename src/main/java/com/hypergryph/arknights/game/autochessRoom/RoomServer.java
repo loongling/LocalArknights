@@ -34,6 +34,47 @@ public class RoomServer implements InitializingBean, DisposableBean {
     private int port;
 
     private static final Map<String, ChannelGroup> ROOMS = new ConcurrentHashMap<>();
+    /** 802 头部两个标志字节（官方=createTeam 的 matchOpt / matchFlag；单人 1,1） */
+    public static final Map<String, int[]> MATCH_FLAGS = new ConcurrentHashMap<>();
+    /** 单人规程：玩家选中的禁约选项组（0/1；默认 1） */
+    public static final Map<String, Integer> SOLO_GROUP = new ConcurrentHashMap<>();
+
+    /**
+     * 802 头部两个标志字节（官方 38.7.61 实测顺序）：
+     *   [0] = matchFlag（是否搜索队友，对应客户端 827；createTeam.matchFlag）
+     *   [1] = modeRange/matchOpt（搜索队友的模式，对应客户端 819；createTeam.matchOpt）
+     */
+    public static void rememberMatchFlags(String teamId, int matchOpt, int matchFlag) {
+        if (teamId != null) {
+            MATCH_FLAGS.put(teamId, new int[]{matchFlag == 0 ? 0 : 1, matchOpt == 0 ? 0 : 1});
+        }
+    }
+
+    static int[] matchFlagsOf(String teamId) {
+        int[] f = teamId == null ? null : MATCH_FLAGS.get(teamId);
+        if (f == null) {
+            f = new int[]{1, 1};   // 新客户端 createTeam 缺省 matchFlag=1 / matchOpt=1
+            if (teamId != null) {
+                MATCH_FLAGS.put(teamId, f);
+            }
+        }
+        return f;
+    }
+
+    public static int soloGroup(String teamId) {
+        Integer v = teamId == null ? null : SOLO_GROUP.get(teamId);
+        return v == null ? 1 : v;
+    }
+
+    /** 该房间当前是否还有在线 TCP 连接（服重启/全员退出后为 false；用于识别假恢复）。 */
+    public static boolean hasLiveRoom(String teamId) {
+        if (teamId == null) {
+            return false;
+        }
+        ChannelGroup g = ROOMS.get(teamId);
+        return g != null && !g.isEmpty();
+    }
+
     /** 房间过期检查定时器 */
     private java.util.concurrent.ScheduledExecutorService expiryTimer;
     /** 每个连接上挂的 uid，供主动推送时重建快照用 */
@@ -43,24 +84,41 @@ public class RoomServer implements InitializingBean, DisposableBean {
     @Override
     public void afterPropertiesSet() throws Exception {
         port = AutoChessProtocol.port("room", 6001);
+        int singlePort = AutoChessProtocol.port("singleRoom", 6000);
         boss = new NioEventLoopGroup(1);
         worker = new NioEventLoopGroup();
-        ServerBootstrap b = new ServerBootstrap();
-        b.group(boss, worker)
-                .channel(NioServerSocketChannel.class)
-                .option(ChannelOption.SO_BACKLOG, 128)
-                .childOption(ChannelOption.TCP_NODELAY, true)
-                .childHandler(new ChannelInitializer<SocketChannel>() {
-                    @Override
-                    protected void initChannel(SocketChannel ch) {
-                        ch.pipeline()
-                                .addLast(new LengthFieldBasedFrameDecoder(1 << 20, 0, 4, 4, 4))
-                                .addLast(new FrameEncoder())
-                                .addLast(new Handler());
-                    }
-                });
-        b.bind(port).sync();
-        ArknightsApplication.LOGGER.info("[autochess] room server listening on " + port);
+        // 多人房 6001 + 单人（独立模拟）房 6000 共用同一套 Handler/房间表
+        java.util.LinkedHashSet<Integer> ports = new java.util.LinkedHashSet<>();
+        ports.add(port);
+        ports.add(singlePort);
+        for (int p : ports) {
+            ServerBootstrap b = new ServerBootstrap();
+            b.group(boss, worker)
+                    .channel(NioServerSocketChannel.class)
+                    .option(ChannelOption.SO_BACKLOG, 128)
+                    .childOption(ChannelOption.TCP_NODELAY, true)
+                    .childHandler(new ChannelInitializer<SocketChannel>() {
+                        @Override
+                        protected void initChannel(SocketChannel ch) {
+                            ch.pipeline()
+                                    .addLast(new LengthFieldBasedFrameDecoder(1 << 20, 0, 4, 4, 4))
+                                    .addLast(new FrameEncoder())
+                                    .addLast(new Handler());
+                        }
+                    });
+            try {
+                b.bind(p).sync();
+                ArknightsApplication.LOGGER.info("[autochess] room server listening on " + p);
+            } catch (Exception be) {
+                // 6000 是单人备用端口：若被官服抓包桥/capture-kit 占用则跳过；
+                // 802 实际对外通告的是 6001（主端口），不影响客户端连入。
+                if (p == port) {
+                    throw be;
+                }
+                ArknightsApplication.LOGGER.warn("[autochess] room 备用端口 " + p
+                        + " 绑定失败（可能被抓包桥占用），继续使用主端口 " + port + ": " + be.getMessage());
+            }
+        }
 
         // 每 10 秒检查一次房间是否过期（到点主动解散并通知房内玩家）
         expiryTimer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r -> {
@@ -218,15 +276,26 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         ArknightsApplication.LOGGER.info("[autochess][room] auth uid=" + uid + " team=" + teamId);
                         // 客户端重新进房间时把房间拉回 state=1（官服一局结束后也是回 1）。
                         // 否则上一次对局残留的 state=10 会让新进房的人直接看到"已开始"，禁用界面永远不出现。
+                        boolean soloAuth = false;
                         try {
                             java.util.Map<String, Object> rm0 =
                                     com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId);
                             // 只在「对局中/结算」之后重置回空闲。
                             // 之前是 state != 1 就重置，结果任何人重连/进房都会把
                             // 已经开始的 5/6/10 阶段打回 1 → 客户端被弹回房间，然后又被重新开始。
+                            if (rm0 != null && rm0.get("modeId") != null) {
+                                soloAuth = String.valueOf(rm0.get("modeId")).startsWith("mode_single_");
+                            }
                             if (rm0 != null && rm0.get("state") != null) {
                                 int old = ((Number) rm0.get("state")).intValue();
-                                if (old >= 7) {
+                                if (soloAuth) {
+                                    // 单人规程（官方 237）：进房先 802 state=4，紧接着自动进 state=5（禁用盟约）
+                                    com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(teamId, 4);
+                                    clearReady(teamId);
+                                    if (!MATCH_FLAGS.containsKey(teamId)) {
+                                        MATCH_FLAGS.put(teamId, new int[]{1, 1});
+                                    }
+                                } else if (old >= 7) {
                                     com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(teamId, 1);
                                     ArknightsApplication.LOGGER.info("[autochess][room] 对局结束重置 state " + old + " → 1 team=" + teamId);
                                 }
@@ -242,13 +311,27 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         p.writeShort(0);
                         send(ctx, AutoChessProtocol.SERVER_TIME, p);
 
-                        // 802 房间快照（按官服 194B 单人样本结构重建）
+                        // 802 房间快照
                         try {
                             ctx.channel().attr(UID_KEY).set(uid);
-                        ByteBuf snap = buildSnapshot(uid, teamId);
-                            send(ctx, AutoChessProtocol.ROOM_SNAPSHOT, snap);
-                            ArknightsApplication.LOGGER.info("[autochess][room] 802 sent uid=" + uid
-                                    + " team=" + teamId + " len=" + snap.readableBytes());
+                            if (soloAuth) {
+                                ByteBuf s4 = buildSnapshot(uid, teamId);
+                                send(ctx, AutoChessProtocol.ROOM_SNAPSHOT, s4);
+                                ArknightsApplication.LOGGER.info("[autochess][room] 802(single state=4) sent uid=" + uid
+                                        + " team=" + teamId + " len=" + s4.readableBytes());
+                                // 单人无需等待准备：官方直接自动进入 state=5（禁用盟约阶段）
+                                com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(teamId, 5);
+                                clearReady(teamId);
+                                ByteBuf s5 = buildSnapshot(uid, teamId);
+                                send(ctx, AutoChessProtocol.ROOM_SNAPSHOT, s5);
+                                ArknightsApplication.LOGGER.info("[autochess][room] 802(single state=5) sent uid=" + uid
+                                        + " team=" + teamId + " len=" + s5.readableBytes());
+                            } else {
+                                ByteBuf snap = buildSnapshot(uid, teamId);
+                                send(ctx, AutoChessProtocol.ROOM_SNAPSHOT, snap);
+                                ArknightsApplication.LOGGER.info("[autochess][room] 802 sent uid=" + uid
+                                        + " team=" + teamId + " len=" + snap.readableBytes());
+                            }
                         } catch (Exception e) {
                             ArknightsApplication.LOGGER.error("[autochess][room] 802 build failed", e);
                         }
@@ -276,6 +359,77 @@ public class RoomServer implements InitializingBean, DisposableBean {
                                 + " state=" + st + " len=" + body.readableBytes());
                         if (st >= 5) {
                             confirmPhase(roomId, uid, st);
+                        }
+                    }
+                    case AutoChessProtocol.START_MATCH -> {   // 813：多人房开始搜索/匹配（AutoChessTeamStartMatchUp）
+                        ArknightsApplication.LOGGER.info("[autochess][room] 813 开始搜索/匹配 uid=" + uid + " team=" + roomId);
+                        try {
+                            int stm = 1;
+                            java.util.Map<String, Object> rmm =
+                                    com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(roomId);
+                            if (rmm != null && rmm.get("state") != null) {
+                                stm = ((Number) rmm.get("state")).intValue();
+                            }
+                            if (stm <= 1) {
+                                // 本地私服：不排队，直接视为匹配成功进入禁用阶段（等价于官方匹配成功后的 state=5）
+                                com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(roomId, 5);
+                                clearReady(roomId);
+                                pushToRoom(roomId);
+                                ctx.executor().schedule(() -> advanceIf(roomId, 5, 6, "禁用阶段倒计时"),
+                                        180000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                                ctx.executor().schedule(() -> advanceIf(roomId, 6, 10, "策略阶段兜底"),
+                                        300000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                            }
+                        } catch (Exception e) {
+                            ArknightsApplication.LOGGER.warn("[autochess][room] 813 处理失败", e);
+                        }
+                    }
+                    case AutoChessProtocol.CHANGE_MATCH_OPTION -> {   // 819：搜索队友的模式（opt 0/1）
+                        int v = body.readableBytes() > 0 ? body.readUnsignedByte() : 0;
+                        int[] f = matchFlagsOf(roomId);
+                        f[1] = v == 0 ? 0 : 1;
+                        ArknightsApplication.LOGGER.info("[autochess][room] 819 搜索模式(modeRange) uid=" + uid
+                                + " → " + f[1] + " team=" + roomId);
+                        ByteBuf ack = Unpooled.buffer(1);
+                        ack.writeByte(f[1]);
+                        broadcast(roomId, AutoChessProtocol.CHANGE_MATCH_OPTION_DN, ack);
+                        pushToRoom(roomId);   // 802 头第 2 字节同步
+                    }
+                    case AutoChessProtocol.CHANGE_MATCH_FLAG -> {   // 827：是否搜索队友（matchFlag 0/1）
+                        int v = body.readableBytes() > 0 ? body.readUnsignedByte() : 0;
+                        int[] f = matchFlagsOf(roomId);
+                        f[0] = v == 0 ? 0 : 1;
+                        ArknightsApplication.LOGGER.info("[autochess][room] 827 是否搜索队友(matchFlag) uid=" + uid
+                                + " → " + f[0] + " team=" + roomId);
+                        ByteBuf ack = Unpooled.buffer(1);
+                        ack.writeByte(f[0]);
+                        broadcast(roomId, AutoChessProtocol.CHANGE_MATCH_FLAG_DN, ack);
+                        pushToRoom(roomId);   // 802 头第 1 字节同步
+                    }
+                    case AutoChessProtocol.SINGLE_OPTION -> {   // 829：单人规程选禁约选项组（0/1）
+                        int v = body.readableBytes() > 0 ? body.readUnsignedByte() : 0;
+                        int g = v == 0 ? 0 : 1;
+                        boolean changed = true;
+                        Integer prev = roomId == null ? null : SOLO_GROUP.get(roomId);
+                        if (prev != null && prev == g) {
+                            changed = false;   // 官方 237：连续重复的 829 01 只回一次 830 01
+                        }
+                        if (roomId != null) {
+                            SOLO_GROUP.put(roomId, g);
+                        }
+                        // 2026-12-21：选组必须落账号（跨服重启保留）；否则重连后 soloGroup 默认 1，
+                        // 禁约会切到另一组 → 选组禁用的干员反而在商店/池里出现。
+                        try {
+                            com.hypergryph.arknights.game.autoChessPerm.saveSoloGroup(Long.parseLong(uid), g);
+                        } catch (Exception e) {
+                            ArknightsApplication.LOGGER.warn("[autochess][room] 保存单人选项组失败 uid=" + uid + ": " + e);
+                        }
+                        ArknightsApplication.LOGGER.info("[autochess][room] 829 单人选项组 uid=" + uid
+                                + " value=" + v + " group=" + g + (changed ? "" : "（重复，不回执）"));
+                        if (changed) {
+                            ByteBuf ack = Unpooled.buffer(1);
+                            ack.writeByte(v);
+                            send(ctx, AutoChessProtocol.SINGLE_OPTION_ACK, ack);
                         }
                     }
                     case AutoChessProtocol.READY -> {   // 805：成员=准备；房主=开始游戏
@@ -440,6 +594,9 @@ public class RoomServer implements InitializingBean, DisposableBean {
                                 pushToRoom(team);
                                 ctx.executor().schedule(() -> advanceIf(team, 5, 6, "禁用阶段倒计时"), 180000, java.util.concurrent.TimeUnit.MILLISECONDS);
                                 ctx.executor().schedule(() -> advanceIf(team, 6, 10, "策略阶段兜底"), 300000, java.util.concurrent.TimeUnit.MILLISECONDS);
+                            } else if (st == 6 && isSoloRoom(team)) {
+                                // 单人规程：state=6 必须由 809 选策略推进；忽略 807 重发（官方 237 只发一次 807）
+                                ArknightsApplication.LOGGER.info("[autochess][room] 单人 state=6 忽略 807 重发 uid=" + uid);
                             } else {
                                 // 阶段内：这是「本阶段我确认了」
                                 confirmPhase(team, uid, st);
@@ -448,6 +605,7 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         }
                         if (op == AutoChessProtocol.FINISH_CONFIRM) {
                             // 831 = 自选编队：u16 count + u16 × chessIdentifier
+                            boolean soloGo = false;
                             try {
                                 if (body.readableBytes() >= 2) {
                                     int n = body.readUnsignedShort();
@@ -462,7 +620,6 @@ public class RoomServer implements InitializingBean, DisposableBean {
                                     for (int id : ids) { sb.append(id).append(' '); }
                                     ArknightsApplication.LOGGER.info("[autochess][room] 自选编队 uid=" + uid
                                             + " n=" + n + " ids=" + sb);
-                                    pushToRoom(roomId);
                                     // 3/3 里点「准备」提交的就是 831（带编队）→ 同时算本阶段确认
                                     int st83 = 1;
                                     java.util.Map<String, Object> rm83 =
@@ -470,8 +627,22 @@ public class RoomServer implements InitializingBean, DisposableBean {
                                     if (rm83 != null && rm83.get("state") != null) {
                                         st83 = ((Number) rm83.get("state")).intValue();
                                     }
-                                    if (st83 == 10) {
-                                        confirmPhase(roomId, uid, 10);
+                                    boolean solo = false;
+                                    try {
+                                        if (rm83 != null && rm83.get("modeId") != null) {
+                                            solo = String.valueOf(rm83.get("modeId")).startsWith("mode_single_");
+                                        }
+                                    } catch (Exception ignore) {
+                                    }
+                                    if (st83 == 10 && solo) {
+                                        // 官方 237：单人 831 之后先回 832，再 804/state7/state8/618；
+                                        // state=10 快照已在选策略时推过，这里不再重复推
+                                        soloGo = true;
+                                    } else {
+                                        pushToRoom(roomId);
+                                        if (st83 == 10) {
+                                            confirmPhase(roomId, uid, 10);
+                                        }
                                     }
                                 }
                             } catch (Exception e) {
@@ -487,6 +658,9 @@ public class RoomServer implements InitializingBean, DisposableBean {
                             ack.writeShort(cn);
                             for (int i = 0; i < cn; i++) { ack.writeShort(cur[i]); }
                             send(ctx, AutoChessProtocol.FINISH_ACK, ack);
+                            if (soloGo) {
+                                soloStartBattle(ctx, roomId, uid);
+                            }
                         }
                     }
                     case AutoChessProtocol.PICK_BAND -> {
@@ -530,32 +704,46 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         } catch (Exception e) {
                             ArknightsApplication.LOGGER.warn("[autochess][room] setBand 失败 uid=" + uid, e);
                         }
+                        boolean soloPick = isSoloRoom(roomId);
                         ByteBuf p = Unpooled.buffer(256);
-                        p.writeInt(0);
-                        p.writeInt((int) (System.currentTimeMillis() / 1000L));
-                        p.writeByte(1);                    // flag=1：已选择
-                        AutoChessProtocol.writeStr(p, uid);
-                        p.writeShort(membersCountFor(roomId));   // u16 成员数（不是"下标"）
-                        try {
-                            java.util.List<java.util.Map<String, Object>> ps =
-                                    com.hypergryph.arknights.core.dao.autochessRoomDao.queryPlayers(roomId);
-                            if (ps != null) {
-                                for (java.util.Map<String, Object> m : ps) {
-                                    long pu = ((Number) m.get("uid")).longValue();
-                                    String bnd = m.get("bandId") == null ? "" : String.valueOf(m.get("bandId"));
-                                    if (bnd == null) { bnd = ""; }
-                                    AutoChessProtocol.writeStr(p, String.valueOf(pu));
-                                    AutoChessProtocol.writeStr(p, bnd);
-                                    p.writeInt(0);
-                                }
-                            }
-                        } catch (Exception e) {
+                        if (soloPick) {
+                            // 官服 237 帧 26（810，40B）：u32 0 | u32 ts | u32 0 | u8 flag(1) | str16 uid | str16 bandId | u32 4
+                            p.writeInt(0);
+                            p.writeInt((int) (System.currentTimeMillis() / 1000L));
+                            p.writeInt(0);
+                            p.writeByte(1);
                             AutoChessProtocol.writeStr(p, uid);
                             AutoChessProtocol.writeStr(p, band);
+                            p.writeInt(4);
+                        } else {
                             p.writeInt(0);
+                            p.writeInt((int) (System.currentTimeMillis() / 1000L));
+                            p.writeByte(1);                    // flag=1：已选择
+                            AutoChessProtocol.writeStr(p, uid);
+                            p.writeShort(membersCountFor(roomId));   // u16 成员数（不是"下标"）
+                            try {
+                                java.util.List<java.util.Map<String, Object>> ps =
+                                        com.hypergryph.arknights.core.dao.autochessRoomDao.queryPlayers(roomId);
+                                if (ps != null) {
+                                    for (java.util.Map<String, Object> m : ps) {
+                                        long pu = ((Number) m.get("uid")).longValue();
+                                        String bnd = m.get("bandId") == null ? "" : String.valueOf(m.get("bandId"));
+                                        if (bnd == null) { bnd = ""; }
+                                        AutoChessProtocol.writeStr(p, String.valueOf(pu));
+                                        AutoChessProtocol.writeStr(p, bnd);
+                                        p.writeInt(0);
+                                    }
+                                }
+                            } catch (Exception e) {
+                                AutoChessProtocol.writeStr(p, uid);
+                                AutoChessProtocol.writeStr(p, band);
+                                p.writeInt(0);
+                            }
                         }
                         broadcast(roomId, AutoChessProtocol.BAND_SYNC, p);
-                        pushToRoom(roomId);        // 选完立刻刷新快照，currUID 轮到下一个人
+                        if (!soloPick) {
+                            pushToRoom(roomId);    // 多人：选完立刻刷新快照，currUID 轮到下一个人
+                        }
                         // 所有人都选完 → 进 3/3（state=10）。之前缺这一步，两个人都选完后就卡在 2/3。
                         try {
                             int st6 = 1;
@@ -600,11 +788,27 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         ByteBuf p = Unpooled.buffer();
                         AutoChessProtocol.writeStr(p, mode);
                         broadcast(roomId, AutoChessProtocol.MODE_SYNC, p);
+                        pushToRoom(roomId);   // 802.modeId 同步刷新（客户端改模式后立刻看到新房间模式）
                     }
                     case AutoChessProtocol.EMOTE_C2S -> {
-                        ByteBuf p = Unpooled.buffer(body.readableBytes());
-                        p.writeBytes(body);
-                        broadcast(roomId, AutoChessProtocol.EMOTE_S2C, p);
+                        // 2026-12-20 真机：615 = [str16 emojiGroup][str16 emojiId]；
+                        // 616 ChatDn = [str16 uid][str16 emojiGroup][str16 emojiId]（官方 004 抓包）。
+                        // 旧实现原样回显 615 → 客户端把 emojiGroup 当 uid 读 → Parse protocol [ChatDn] failed!616
+                        // (ByteArray out of range)。这里补上发送者 uid 前缀。
+                        try {
+                            String emojiGroup = AutoChessProtocol.readStr(body);
+                            String emojiId = AutoChessProtocol.readStr(body);
+                            ByteBuf p = Unpooled.buffer(32 + body.readableBytes());
+                            AutoChessProtocol.writeStr(p, uid == null ? "" : uid);
+                            AutoChessProtocol.writeStr(p, emojiGroup);
+                            AutoChessProtocol.writeStr(p, emojiId);
+                            broadcast(roomId, AutoChessProtocol.EMOTE_S2C, p);
+                            ArknightsApplication.LOGGER.info("[autochess][room] 615→616 emote uid={} group={} id={} room={}",
+                                    uid, emojiGroup, emojiId, roomId);
+                        } catch (Exception e) {
+                            ArknightsApplication.LOGGER.warn("[autochess][room] 615 emote 解析失败 len={}: {}",
+                                    body.readableBytes(), e.toString());
+                        }
                     }
                     case 105 -> {   // 105 = 退出前通知（退出 TCP 帧）：回 110(07) 并关闭连接
                         ArknightsApplication.LOGGER.info("[autochess][room] 105 退出前通知 uid=" + uid + " room=" + roomId + " → 回 110(0x07) 并关闭 TCP");
@@ -627,7 +831,43 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         } catch (Exception ignore) {
                         }
 
-                        if (leaver == ownerUid) {
+                        boolean inBattle603 = false;
+                        try {
+                            inBattle603 = com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.byTeam(roomId) != null
+                                    || com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules.get(roomId) != null;
+                        } catch (Exception ignore) {
+                        }
+                        if (inBattle603) {
+                            // 2026-12-21：对局中退出（603）——只移出退出者；通知剩余玩家并让对局继续；
+                            // 退出者的战斗不再计入（mark QUIT/gameFinish=1/hp=0），不再 604 广播/关全房间。
+                            boolean cont = false;
+                            try {
+                                cont = com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer
+                                        .hasOtherActivePlayers(roomId, leaver);
+                            } catch (Exception ignore) {
+                            }
+                            ArknightsApplication.LOGGER.info("[autochess][room] 对局中退出(603) uid={} team={} 其他存活={} → 仅移出自己并同步剩余玩家",
+                                    uid, roomId, cont);
+                            try {
+                                com.hypergryph.arknights.game.autochessBattle.AutoChessBattleServer.handlePlayerExit(
+                                        ctx, roomId, uid, "603 房间退出", false);
+                            } catch (Exception eB) {
+                                ArknightsApplication.LOGGER.warn("[autochess][room] 603 通知对局服退出失败: {}", eB.toString());
+                            }
+                            try {
+                                com.hypergryph.arknights.game.autoChessPerm.clearPlayerBattleInfoOnly(leaver, "603 房间退出");
+                            } catch (Exception ignore) {
+                            }
+                            // 先把自己从房间广播组移除，再移出 DB + 给剩余成员推 802；只给退出者回 6/604 并关它自己
+                            ChannelGroup g603 = ROOMS.get(roomId);
+                            if (g603 != null) {
+                                g603.remove(ctx.channel());
+                            }
+                            leaveRoomOnBattleExit(roomId, uid);
+                            send(ctx, 6, sixPayload());
+                            send(ctx, AutoChessProtocol.ROOM_CLOSE, Unpooled.buffer(0));
+                            ctx.executor().schedule(() -> ctx.close(), 300, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        } else if (leaver == ownerUid) {
                             // 房主退出 → 解散整个房间
                             ArknightsApplication.LOGGER.info("[autochess][room] 房主解散房间 team=" + roomId);
                             ByteBuf p = Unpooled.buffer(0);   // 官服 604 是空 payload
@@ -682,7 +922,6 @@ public class RoomServer implements InitializingBean, DisposableBean {
                             ArknightsApplication.LOGGER.warn("[autochess][room] 踢人(617) 失败", e);
                         }
                     }
-                    case 819, 827 -> ArknightsApplication.LOGGER.info("[autochess][room] op=" + op + " len=" + body.readableBytes() + " uid=" + uid);
                     default -> {
                         int n = Math.min(body.readableBytes(), 64);
                         byte[] dump = new byte[n];
@@ -780,6 +1019,66 @@ public class RoomServer implements InitializingBean, DisposableBean {
                 ArknightsApplication.LOGGER.info("[autochess][room] 清理数据库过期房间 " + n + " 个");
             }
         } catch (Exception ignore) {
+        }
+        // 2026-12-21：顺带清理过期对局 + 已结束/过期/无主的 autochessBattlePlayer 行（旧实现只增不删）
+        try {
+            com.hypergryph.arknights.core.dao.autochessBattleDao.deleteExpired();
+            int np = com.hypergryph.arknights.core.dao.autochessBattleDao.cleanupBattlePlayers();
+            if (np > 0) {
+                ArknightsApplication.LOGGER.info("[autochess][room] 清理历史参战玩家行 " + np + " 条");
+            }
+        } catch (Exception ignore) {
+        }
+    }
+
+    /**
+     * 2026-12-21：对局中玩家退出（105/603）——只把退出者移出房间；若退出者是房主则把房主移交给
+     * 仍在房间里的队友（不再解散房间/给其他玩家发 604 关连接）；给剩余成员推最新 802。
+     */
+    public static void leaveRoomOnBattleExit(String teamId, String uidStr) {
+        if (teamId == null || uidStr == null) {
+            return;
+        }
+        long leaver;
+        try {
+            leaver = Long.parseLong(uidStr);
+        } catch (Exception e) {
+            return;
+        }
+        long ownerUid = 0L;
+        try {
+            java.util.Map<String, Object> room =
+                    com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId);
+            if (room == null) {
+                return;
+            }
+            if (room.get("ownerUid") != null) {
+                ownerUid = ((Number) room.get("ownerUid")).longValue();
+            }
+            com.hypergryph.arknights.core.dao.autochessRoomDao.leaveRoom(teamId, leaver);
+            if (leaver == ownerUid) {
+                long newOwner = 0L;
+                java.util.List<java.util.Map<String, Object>> ps =
+                        com.hypergryph.arknights.core.dao.autochessRoomDao.queryPlayers(teamId);
+                if (ps != null) {
+                    for (java.util.Map<String, Object> p : ps) {
+                        if (p != null && p.get("uid") instanceof Number
+                                && ((Number) p.get("uid")).longValue() != leaver) {
+                            newOwner = ((Number) p.get("uid")).longValue();
+                            break;
+                        }
+                    }
+                }
+                if (newOwner > 0L) {
+                    com.hypergryph.arknights.core.dao.autochessRoomDao.setOwner(teamId, newOwner);
+                    ArknightsApplication.LOGGER.info("[autochess][room] 对局中房主退出 → 房主移交给 {} team={}", newOwner, teamId);
+                }
+            }
+            pushToRoom(teamId);
+            ArknightsApplication.LOGGER.info("[autochess][room] 对局中玩家退出已移出房间 uid={} team={}（剩余成员已推 802，房间保留）",
+                    uidStr, teamId);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][room] 对局中退出移房失败 uid=" + uidStr + " team=" + teamId + ": " + e);
         }
     }
 
@@ -902,6 +1201,36 @@ public class RoomServer implements InitializingBean, DisposableBean {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     /** 阶段内的「准备就绪 / 确认」：所有人都确认才推进；重复点击不会重复推送。 */
+    /**
+     * 单人规程收尾（官方抓包 237 完整时序）：
+     * 832 回执之后 → 804 type12 → 802 state=7（scene 空）→ register 上下文 → 802 state=8（scene=对局服地址）
+     * → op618(0) 单人房间结束 → 断房连接；客户端随后连 6100/6101 打对局。
+     */
+    private static void soloStartBattle(ChannelHandlerContext ctx, String teamId, String uid) {
+        try {
+            pushEvent(teamId, 12, 0, uid);
+            com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(teamId, 7);
+            pushToRoom(teamId);
+            ArknightsApplication.LOGGER.info("[autochess][room] 单人：802 state=7 已推 team=" + teamId);
+            // 客户端马上要连对局服（singleBattle），先登记本局上下文
+            com.hypergryph.arknights.game.autochessBattle.AutoChessBattleContext.register(teamId);
+            com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(teamId, 8);
+            pushToRoom(teamId);
+            ArknightsApplication.LOGGER.info("[autochess][room] 单人：802 state=8（含 scene/对局服地址）已推 team=" + teamId);
+            ByteBuf end = Unpooled.buffer(1);
+            end.writeByte(0);
+            send(ctx, AutoChessProtocol.SINGLE_ROOM_END, end);
+            ctx.executor().schedule(() -> {
+                try {
+                    ctx.close();
+                } catch (Exception ignore) {
+                }
+            }, 800, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][room] soloStartBattle 失败 team=" + teamId, e);
+        }
+    }
+
     private static void confirmPhase(String teamId, String uid, int st) {
         long puid;
         try {
@@ -1018,6 +1347,7 @@ public class RoomServer implements InitializingBean, DisposableBean {
     // 之前直接写 ready?1:0，state=5 时客户端读到 0/1 就显示「已就绪」并且不再发确认包。
     private static int playerStateFor(int teamState, boolean ready) {
         switch (teamState) {
+            case 4:  return 4;   // 单人规程初始 state=4（官服 237 帧 16：player.state=4）
             case 5:  return 5;
             case 6:  return 7;
             case 10: return 11;
@@ -1045,7 +1375,9 @@ public class RoomServer implements InitializingBean, DisposableBean {
     }
 
     private static void writePlayerBlock(ByteBuf b, String teamId, long playerUid, long now, boolean ready,
-                                         String bandId, int teamState, java.util.List<Object[]> bans) {
+                                         String bandId, int teamState,
+                                         java.util.List<java.util.List<String>> banGroups,
+                                         java.util.Map<String, int[]> bannedOptions, int selectedGroup) {
         com.alibaba.fastjson.JSONObject u = null;
         try {
             u = userJsonCached(playerUid);
@@ -1096,9 +1428,8 @@ public class RoomServer implements InitializingBean, DisposableBean {
         b.writeByte(0);                                    // secretarySkinSp
         AutoChessProtocol.writeStr(b, cardSkin);           // nameCardSkinId
         b.writeInt(0);                                     // nameCardSkinTmpl
-        // 官服 810/802 样本里，**未选策略的人 bandId 也是 band_damaztic**（默认盟约），
-        // 客户端靠 state（7=待选 / 8=已选）区分，不靠 band 空值。
-        String bandStr = (bandId == null || bandId.isEmpty()) ? "band_damaztic" : bandId;
+        // 官服 V3_1_1（237 帧 16/17/23）：未选策略时 bandId 写成空串（旧版本曾写 band_damaztic 默认值）
+        String bandStr = bandId == null ? "" : bandId;
         byte[] band = bandStr.getBytes(java.nio.charset.StandardCharsets.UTF_8);
         b.writeByte(band.length);                          // bandId（u8 长度）
         b.writeBytes(band);
@@ -1117,20 +1448,25 @@ public class RoomServer implements InitializingBean, DisposableBean {
         b.writeInt((int) now);                             // jointTs
         b.writeInt(0);                                     // medalCount
         b.writeByte(0);                                    // gsChannel
-        b.writeByte(0);                                    // currentOptionId
+        b.writeByte(teamState >= 5 && selectedGroup >= 0 ? selectedGroup : 0);   // currentOptionId（单人=选中的禁约组）
         // bannedOptions：结构由官服 802 逐字节验证（194/218 份样本可完整解析到帧尾）。
         //   u16 optionN（官服恒为 1）→ 每条 option: u8 flag(0) + u16 unitN + unitN × [u16-len bondId][u16 n][n × u16 chessIdentifier]
         //   optionN=0 时后面不再有 u8 flag（state=1 的样本只有 4 个 0 字节）
         // 上一版少了 "u16 optionN + u8 flag" 这 3 个字节，客户端从此处开始错位 → 禁用界面永远不显示
-        if (teamState >= 5 && bans != null && !bans.isEmpty()) {
-            b.writeShort(1);                               // optionN = 1
-            b.writeByte(0);                                // flag
-            b.writeShort(bans.size());                     // unitN
-            for (Object[] o : bans) {
-                AutoChessProtocol.writeStr(b, (String) o[0]);
-                int[] ids = (int[]) o[1];
-                b.writeShort(ids.length);
-                for (int id : ids) { b.writeShort(id); }
+        if (teamState >= 5 && banGroups != null && !banGroups.isEmpty()) {
+            b.writeShort(banGroups.size());                // optionN（单人规程 = 2 组；多人 = 1 组）
+            for (int gi = 0; gi < banGroups.size(); gi++) {
+                java.util.List<String> grp = banGroups.get(gi);
+                // 官服 237 帧 17：两组 flag = (0,1)（选项索引；选中组走 currentOptionId）
+                b.writeByte(gi & 0xFF);
+                b.writeShort(grp.size());                  // unitN
+                for (String bn : grp) {
+                    AutoChessProtocol.writeStr(b, bn);
+                    int[] ids = bannedOptions == null ? null : bannedOptions.get(bn);
+                    if (ids == null) { ids = new int[0]; }
+                    b.writeShort(ids.length);
+                    for (int id : ids) { b.writeShort(id); }
+                }
             }
         } else {
             b.writeShort(0);                               // optionN = 0
@@ -1158,6 +1494,18 @@ public class RoomServer implements InitializingBean, DisposableBean {
         p.writeInt(0);
         p.writeShort(0);
         return p;
+    }
+
+    /** 是否单人规程房（mode_single_*） */
+    static boolean isSoloRoom(String teamId) {
+        try {
+            java.util.Map<String, Object> rm =
+                    com.hypergryph.arknights.core.dao.autochessRoomDao.queryRoom(teamId);
+            return rm != null && rm.get("modeId") != null
+                    && String.valueOf(rm.get("modeId")).startsWith("mode_single_");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     /** 房间成员数（810 表头用） */
@@ -1348,9 +1696,18 @@ public class RoomServer implements InitializingBean, DisposableBean {
         }
         String modeIdHeader = com.hypergryph.arknights.game.autochessBattle
                 .AutoChessBattleContext.normMode(roomModeRaw);
+        boolean solo = modeIdHeader.startsWith("mode_single_");
+        // 对局服：单人也复用已配置/已验证可达的 multiServer（6101，同样监听 6100 以兼容官方单人抓包端口）
+        int[] mf = matchFlagsOf(teamId);
+        int flag1 = mf[0];   // matchFlag（是否搜索队友）
+        int flag2 = mf[1];   // modeRange/matchOpt（搜索队友的模式）
         b.writeLong(endTs);                                // teamStateEndTs
         b.writeByte(teamState);                            // state (AutoChessTeamState)
-        wStr32(b, modeIdHeader);                           // modeId（u32 长度前缀，样本 00 00 00 10）
+        b.writeByte(flag1);                                // 头部标志字节 1（= createTeam.matchOpt）
+        b.writeByte(flag2);                                // 头部标志字节 2（= createTeam.matchFlag）
+        byte[] modeIdBytes = modeIdHeader.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        b.writeShort(modeIdBytes.length);                  // modeId（u16 长度前缀，与官方 237 帧一致）
+        b.writeBytes(modeIdBytes);
         // ownerUid：取房间房主
         long ownerUid = 0L;
         java.util.List<java.util.Map<String, Object>> members = null;
@@ -1375,12 +1732,18 @@ public class RoomServer implements InitializingBean, DisposableBean {
         com.hypergryph.arknights.game.autochessBattle.AutoChessPlan plan =
                 com.hypergryph.arknights.game.autochessBattle.AutoChessPlan.forTeam(teamId, modeId);
         modeId = plan.modeId;
-        // 禁用盟约：V3_1_1 按 config.bans[difficulty]（funny 0 核心+2 附加；normal/hard/abyss 5 核心+5 附加）
-        java.util.List<Object[]> bans = new java.util.ArrayList<>();
+        // 禁用盟约：V3_1_1 多人 1 组（config.bans[difficulty]）；单人规程 2 组（核心二选一 + addon）。
+        // 注意：多人只有 option 0，currentOptionId 必须是 0；写默认的 1 会让客户端找不到选项 →
+        // 1/3 确认本局信息左侧的「禁用盟约」列表整块空白（单人 2 组才用 0/1）。
+        int selectedGroup = solo ? soloGroup(teamId) : 0;
+        java.util.List<java.util.List<String>> banGroups = new java.util.ArrayList<>();
         if (teamState >= 5) {
-            for (String bn : plan.bannedBonds) {
-                int[] ids = plan.bannedOptions.get(bn);
-                bans.add(new Object[]{bn, ids == null ? new int[0] : ids});
+            if (solo && !plan.banOptionGroups.isEmpty()) {
+                for (java.util.List<String> g : plan.banOptionGroups) {
+                    banGroups.add(new java.util.ArrayList<>(g));
+                }
+            } else if (!plan.bannedBonds.isEmpty()) {
+                banGroups.add(new java.util.ArrayList<>(plan.bannedBonds));
             }
         }
         // monsterKeys：官服 8 选 3，state=1 时为空，state>=5 才有（plan 内确定性生成）
@@ -1408,11 +1771,13 @@ public class RoomServer implements InitializingBean, DisposableBean {
             long puid = ((Number) m.get("uid")).longValue();
             boolean rdy = m.get("ready") != null && ((Number) m.get("ready")).intValue() == 1;
             String bandId = m.get("bandId") == null ? "" : String.valueOf(m.get("bandId"));
-            writePlayerBlock(b, teamId, puid, now, rdy, bandId, teamState, bans);
+            writePlayerBlock(b, teamId, puid, now, rdy, bandId, teamState,
+                    banGroups, plan.bannedOptions, selectedGroup);
         }
 
         // ===== STSceneInfo scene =====
-        if (teamState >= 7) {
+        // 官服新客户端（237 帧 27/30/32）：state=10/7 时 scene 为空，state=8 才带 sceneID/address/token
+        if (teamState == 8) {
             AutoChessProtocol.writeStr(b, sceneId);        // sceneID
             AutoChessProtocol.writeStr(b, addr);           // address（官服样本就是 127.0.0.1:6101）
             AutoChessProtocol.writeStr(b, token);          // token（40 位 hex）
@@ -1424,14 +1789,16 @@ public class RoomServer implements InitializingBean, DisposableBean {
         }
 
         // ===== StrategyDecisionBrief =====
-        b.writeLong(now + (teamState == 5 ? 120L : 60L));  // roundFinTs（本阶段结束时间，state=5 的禁用阶段给 120s）
+        b.writeLong(teamState < 6 ? 0L : now + (teamState == 5 ? 120L : 60L));  // roundFinTs（state<6 时官服为 0）
         b.writeByte(0);                                    // canSkip（0=必须选择，否则客户端会跳过 ban/策略阶段）
         // currUID：轮到谁做策略选择（默认房主）
         // currUID = 当前轮到谁选（官服按随机顺序，选过的不会重复）
         // 取第一个 bandId 还是空的成员；都选完了就用房主
         String currUid = String.valueOf(ownerUid);
         boolean allPicked = true;
-        for (java.util.Map<String, Object> m : members) {
+        if (teamState < 6) {
+            currUid = "";
+        } else for (java.util.Map<String, Object> m : members) {
             String bd = m.get("bandId") == null ? "" : String.valueOf(m.get("bandId"));
             if (bd == null || bd.isEmpty()) {
                 allPicked = false;
@@ -1450,8 +1817,8 @@ public class RoomServer implements InitializingBean, DisposableBean {
         // 只在选策略/编队阶段(state>=10)下发，房间阶段必须是 0 条
         if (teamState < 6) {
             b.writeShort(0);
-            b.writeByte(0);                                // matchFlag
-            AutoChessProtocol.writeStr(b, plan.stageId);   // 2026-12-19：地图与 6101/计划同源
+            // 新客户端（V3_1_1）：tail 不再有 matchFlag 字节，choices 后直接 stageId
+            AutoChessProtocol.writeStr(b, teamState >= 5 ? plan.stageId : "");
             return b;
         }
         // ===== StrategyDecisionBrief.choices =====
@@ -1465,11 +1832,11 @@ public class RoomServer implements InitializingBean, DisposableBean {
             String bd = m.get("bandId") == null ? "" : String.valueOf(m.get("bandId"));
             AutoChessProtocol.writeStr(b, String.valueOf(puid));   // uid
             AutoChessProtocol.writeStr(b, bd);                     // strategy（真实策略 id）
-            b.writeInt(0);                                         // passCnt（i32，官服帧里是 4 个 0）
+            b.writeInt(bd == null || bd.isEmpty() ? 0 : 4);        // passCnt（官服 237：已选策略=4，未选=0）
         }
 
-        b.writeByte(0);                                    // 10. matchFlag（元数据里在 stageId 之前）
-        AutoChessProtocol.writeStr(b, plan.stageId);       // 11. stageId（2026-12-19：与 6101/计划同源）
+        // 新客户端（V3_1_1）：tail 不再有 matchFlag 字节，choices 后直接 stageId
+        AutoChessProtocol.writeStr(b, plan.stageId);       // 10. stageId（2026-12-19：与 6101/计划同源）
 
         // 调试：把实际发出的 802 字节打出来，便于和官服样本 diff
         if (teamState >= 1) {

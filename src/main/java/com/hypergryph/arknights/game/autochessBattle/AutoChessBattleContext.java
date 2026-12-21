@@ -54,9 +54,15 @@ public final class AutoChessBattleContext {
         public int hp = 25;
         public int shopLv = 1;
         public boolean dead = false;
+        /** AutoChessPlayerConnectState：1=ONLINE 2=MISS_CONN(掉线可重连) 3=QUIT(主动退出，不再计入) */
+        public int connectState = 1;
+        /** 2026-12-21：主动退出多人对局（105/603/quit），不再参与后续准备/战斗/协战/结算 */
+        public boolean quit = false;
 
         /** 该玩家拥有的干员 id 集合（棋子池来源，register 时从存档填充） */
         public java.util.Set<String> ownedCharIds = new java.util.HashSet<>();
+        /** 本玩家实际可用的棋子池：账号已拥有干员对应的棋子 ∩ 账号官方 chessSquad（若无 squad 则仅按拥有） */
+        public final java.util.Set<String> allowedChess = new java.util.HashSet<>();
     }
 
     /** 一局的对战上下文 */
@@ -71,6 +77,12 @@ public final class AutoChessBattleContext {
         public String difficulty = "FUNNY";
         public final List<String> bannedBonds = new ArrayList<>();
         public final java.util.Set<String> bannedChess = new java.util.HashSet<>();
+        /** 官方 300/规则池允许的棋子（全体玩家 allowedChess 并集；空=不过滤，兼容离线测试） */
+        public final java.util.Set<String> allowedChess = new java.util.HashSet<>();
+        /** 单人规程：802 的两个禁约选项组（核心组 + addon）与玩家选中的组号（0/1，-1=未选）。 */
+        public final List<List<String>> optionGroups = new ArrayList<>();
+        public final List<String> addonBonds = new ArrayList<>();
+        public int chosenGroup = -1;
         public final java.util.Set<String> inactiveEnemyKeys = new java.util.HashSet<>();
         /** 对局号与地图种子：来自 autochessBattle 表（无行时用计划值），op300 的 stageSeed 字段用它 */
         public String sceneId;
@@ -117,8 +129,47 @@ public final class AutoChessBattleContext {
             ctx.hiddenBossId = plan.hiddenBossId;
             ctx.stageSeed = plan.stageSeed;
             ctx.sceneId = teamId;
-            ctx.bannedBonds.addAll(plan.bannedBonds);
-            ctx.bannedChess.addAll(plan.bannedChess);
+            for (List<String> g : plan.banOptionGroups) {
+                ctx.optionGroups.add(new ArrayList<>(g));
+            }
+            ctx.addonBonds.addAll(plan.soloAddonBonds);
+            boolean solo = ctx.modeId != null && ctx.modeId.startsWith("mode_single_");
+            if (solo) {
+                // 单人：禁约以玩家选中的选项组 + addon 为准（规则引擎按 optionGroups 重建池）。
+                // 2026-12-21：进程重启后内存 SOLO_GROUP 丢失，必须从账号 season.soloGroup 读回选组；
+                // 否则 default=1 会切到另一组禁约 → 选组禁用的干员变成可买/可上场。
+                int chosen;
+                if (com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.containsKey(teamId)) {
+                    chosen = com.hypergryph.arknights.game.autochessRoom.RoomServer.soloGroup(teamId);
+                } else {
+                    Integer saved = null;
+                    try {
+                        Object own = room == null ? null : room.get("ownerUid");
+                        if (own instanceof Number) {
+                            saved = com.hypergryph.arknights.game.autoChessPerm.loadSoloGroup(((Number) own).longValue());
+                        }
+                    } catch (Exception ignored) {
+                    }
+                    if (saved != null) {
+                        chosen = saved;
+                        com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.put(teamId, chosen);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 恢复单人禁约选组 team={} group={}（来自账号存档）",
+                                teamId, chosen);
+                    } else {
+                        chosen = com.hypergryph.arknights.game.autochessRoom.RoomServer.soloGroup(teamId);
+                    }
+                }
+                ctx.chosenGroup = chosen;
+                ctx.bannedBonds.clear();
+                ctx.bannedChess.clear();
+                if (ctx.chosenGroup >= 0 && ctx.chosenGroup < plan.bondChoiceGroups.size()) {
+                    ctx.bannedBonds.addAll(plan.bondChoiceGroups.get(ctx.chosenGroup));
+                }
+                ctx.bannedBonds.addAll(plan.soloAddonBonds);
+            } else {
+                ctx.bannedBonds.addAll(plan.bannedBonds);
+                ctx.bannedChess.addAll(plan.bannedChess);
+            }
             ctx.inactiveEnemyKeys.addAll(plan.inactiveEnemyKeys);
             // 对局号与地图种子在 autochessBattle 表（若已建行则以它为准），用于 op300 的 stageSeed
             try {
@@ -163,6 +214,13 @@ public final class AutoChessBattleContext {
                     fillOwnedChars(p);
                     ctx.players.add(p);
                 }
+            }
+            for (Player p : ctx.players) {
+                ctx.allowedChess.addAll(p.allowedChess);
+            }
+            if (!ctx.allowedChess.isEmpty()) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 规则池白名单(拥有干员∩官方chessSquad) team={} 共 {} 枚",
+                        teamId, ctx.allowedChess.size());
             }
             BY_TEAM.put(teamId, ctx);
             for (Player p : ctx.players) {
@@ -218,11 +276,106 @@ public final class AutoChessBattleContext {
                     p.ownedCharIds.add(cid);
                 }
             }
-            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家 {} 拥有干员 {} 个",
-                    p.uidStr, p.ownedCharIds.size());
+            // 可用棋子 = 账号官方 chessSquad（客户端只认官方 chessSquad + 账号已有干员；
+            // squad 里的助战/未拥有棋子必须原样进 300 squad，否则客户端商店/棋盘解析不到 → ERROR 卡）。
+            // 账号没有 chessSquad 时才退回「已拥有干员对应的棋子」。
+            com.alibaba.fastjson.JSONObject ap = user.getJSONObject("autochessPerm");
+            com.alibaba.fastjson.JSONObject seasons = ap == null ? null : ap.getJSONObject("seasons");
+            com.alibaba.fastjson.JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
+            com.alibaba.fastjson.JSONObject squad = season == null ? null : season.getJSONObject("chessSquad");
+            int squadN = squad == null ? 0 : squad.size();
+            if (squad != null && !squad.isEmpty()) {
+                p.allowedChess.addAll(Op300.chessPoolOfAllowed(squad.keySet()));
+            } else {
+                p.allowedChess.addAll(Op300.chessPoolOf(p.ownedCharIds));
+            }
+            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家 {} 拥有干员 {} 个，官方 chessSquad {} 条，可用棋子池 {} 枚",
+                    p.uidStr, p.ownedCharIds.size(), squadN, p.allowedChess.size());
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("[autochess][battle] 读取玩家干员失败 uid="
                     + p.uidStr + ": " + e);
+        }
+    }
+
+    /**
+     * 2026-12-21：从 DB 恢复的规则快照重建 6101 上下文（重连/服重启后房间表可能已过期）。
+     * 玩家列表/模式/关卡/Boss/种子/禁约都取自快照；allowedChess 仍按账号 chessSquad 重算（供 300 bannedUnits/展示）。
+     */
+    public static Ctx adoptFromRules(com.hypergryph.arknights.game.autochessBattle.rules.AutoChessRules r,
+                                    String sceneId) {
+        if (r == null || r.state() == null) {
+            return null;
+        }
+        try {
+            com.hypergryph.arknights.game.autochessBattle.rules.AutoChessMatchState st = r.state();
+            Ctx ctx = new Ctx();
+            ctx.teamId = sceneId;
+            ctx.sceneId = sceneId;
+            ctx.modeId = normMode(st.modeId);
+            ctx.difficulty = st.difficulty;
+            ctx.stageId = st.stageId;
+            ctx.bossId = st.bossId;
+            ctx.hiddenBossId = st.hiddenBossId;
+            ctx.stageSeed = (int) st.seed;
+            AutoChessPlan plan = AutoChessPlan.forTeam(sceneId, ctx.modeId);
+            ctx.plan = plan;
+            ctx.optionGroups.clear();
+            if (st.bondChoiceGroups != null && !st.bondChoiceGroups.isEmpty()) {
+                for (List<String> g : st.bondChoiceGroups) {
+                    ctx.optionGroups.add(new ArrayList<>(g));
+                }
+            } else {
+                for (List<String> g : plan.banOptionGroups) {
+                    ctx.optionGroups.add(new ArrayList<>(g));
+                }
+            }
+            ctx.addonBonds.clear();
+            if (st.bondAddonBonds != null) {
+                ctx.addonBonds.addAll(st.bondAddonBonds);
+            } else {
+                ctx.addonBonds.addAll(plan.soloAddonBonds);
+            }
+            ctx.chosenGroup = st.bondGroupPicked;
+            ctx.bannedBonds.clear();
+            if (st.disabledBonds != null) {
+                ctx.bannedBonds.addAll(st.disabledBonds);
+            }
+            ctx.bannedChess.clear();
+            if (st.bannedChess != null) {
+                ctx.bannedChess.addAll(st.bannedChess);
+            }
+            ctx.inactiveEnemyKeys.clear();
+            if (st.bannedEnemyKeys != null) {
+                ctx.inactiveEnemyKeys.addAll(st.bannedEnemyKeys);
+            }
+            for (com.hypergryph.arknights.game.autochessBattle.rules.AutoChessPlayerState ps : st.players) {
+                if (ps == null || ps.uid == null) {
+                    continue;
+                }
+                Player p = new Player();
+                p.uidStr = ps.uid;
+                try {
+                    p.uid = Long.parseLong(ps.uid);
+                } catch (Exception ignore) {
+                    p.uid = 0L;
+                }
+                p.nick = ps.nickname == null ? "" : ps.nickname;
+                p.bandId = ps.bandId == null ? "" : ps.bandId;
+                p.hp = Math.max(0, ps.lp);
+                p.dead = !ps.alive;
+                fillOwnedChars(p);
+                ctx.players.add(p);
+            }
+            BY_TEAM.put(sceneId, ctx);
+            for (Player p : ctx.players) {
+                if (p.uid > 0) {
+                    BY_UID.put(p.uid, ctx);
+                }
+            }
+            return ctx;
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] adoptFromRules 失败 team=" + sceneId + ": " + e);
+            return null;
         }
     }
 
@@ -240,6 +393,34 @@ public final class AutoChessBattleContext {
         try {
             String teamId = autochessRoomDao.findTeamByUid(uid);
             if (teamId != null) {
+                // 2026-12-21：服重启后旧对局行/旧房间还在库里，但内存规则/上下文已丢——不能「重新登记」
+                // 把上一局复活成新局（round 会从 1 重开、禁约选组会丢）；直接清理掉，让客户端回大厅重开。
+                try {
+                    Map<String, Object> bRow = com.hypergryph.arknights.core.dao.autochessBattleDao.queryByTeam(teamId);
+                    boolean stale = false;
+                    if (bRow != null) {
+                        boolean ended = bRow.get("endTs") != null
+                                || (bRow.get("state") instanceof Number && ((Number) bRow.get("state")).intValue() >= 2);
+                        long createTs = bRow.get("createTs") instanceof Number
+                                ? ((Number) bRow.get("createTs")).longValue() : 0L;
+                        boolean oldProc = createTs < com.hypergryph.arknights.game.autoChessPerm.PROCESS_START_SEC - 5L;
+                        boolean hasSnap = com.hypergryph.arknights.core.dao.autochessBattleDao.hasSnapshot(teamId);
+                        if (oldProc && hasSnap && !ended) {
+                            // 有局内快照：不按房间表重登记（房间可能已过期/信息不全），交给 AUTH 的 restoreFromDb 精确恢复
+                            ArknightsApplication.LOGGER.info("[autochess][battle] resolve 旧进程对局有快照 team={} uid={} → 交给快照恢复",
+                                    teamId, uid);
+                            return null;
+                        }
+                        stale = ended || (oldProc && !hasSnap);
+                    }
+                    if (stale) {
+                        ArknightsApplication.LOGGER.info("[autochess][battle] resolve 发现过期对局 team={} uid={} → 清理缓存，不复活旧局",
+                                teamId, uid);
+                        com.hypergryph.arknights.game.autoChessPerm.clearBattleStateForUid(uid, "resolve 过期对局");
+                        return null;
+                    }
+                } catch (Exception ignored) {
+                }
                 ArknightsApplication.LOGGER.info("[autochess][battle] 缓存未命中，从库里反查到 team="
                         + teamId + " uid=" + uid + "，重新登记");
                 register(teamId);
@@ -262,5 +443,23 @@ public final class AutoChessBattleContext {
                 BY_UID.remove(p.uid);
             }
         }
+    }
+
+    /** 2026-12-21：多人退出后解绑该玩家 uid（仍保留 ctx.players 槽位用于 302/310 显示 QUIT） */
+    public static void unbindUid(long uid) {
+        BY_UID.remove(uid);
+    }
+
+    /** 按 uidStr 找玩家（保留槽位，不删列表以免 uidIndex 错位） */
+    public static Player playerOf(Ctx ctx, String uid) {
+        if (ctx == null || ctx.players == null || uid == null) {
+            return null;
+        }
+        for (Player p : ctx.players) {
+            if (p != null && uid.equals(p.uidStr)) {
+                return p;
+            }
+        }
+        return null;
     }
 }

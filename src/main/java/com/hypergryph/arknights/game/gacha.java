@@ -41,17 +41,30 @@ public class gacha {
 
         if (checkAccount(secret)) {
             List<Account> accounts = userDao.queryAccountBySecret(secret);
-
+            if (accounts.size() != 1) {
+                return createErrorResponse(2, "无法查询到此账户");
+            }
             Account account = accounts.get(0);
-            JSONObject userData = JSONObject.parseObject(account.getUser());
-            JSONObject result = new JSONObject();
-            JSONObject playerDataDelta = new JSONObject();
-            JSONObject modified = new JSONObject();
-            modified.put("recruit", userData.get("recruit"));
-            playerDataDelta.put("modified", modified);
-            playerDataDelta.put("deleted", new JSONObject());
-            result.put("playerDataDelta", playerDataDelta);
-            return result;
+            synchronized (ArknightsApplication.userLock(account.getUid())) {
+                // 锁内重读；HIRE 升级/登录后自动补解锁符合条件的招募位（slot2=HIRE Lv2、slot3=HIRE Lv3）
+                accounts = userDao.queryAccountBySecret(secret);
+                if (accounts.size() != 1) {
+                    return createErrorResponse(2, "无法查询到此账户");
+                }
+                account = accounts.get(0);
+                JSONObject userData = JSONObject.parseObject(account.getUser());
+                if (autoUnlockRecruitSlots(userData)) {
+                    userDao.setUserData(account.getUid(), userData);
+                }
+                JSONObject result = new JSONObject();
+                JSONObject playerDataDelta = new JSONObject();
+                JSONObject modified = new JSONObject();
+                modified.put("recruit", userData.get("recruit"));
+                playerDataDelta.put("modified", modified);
+                playerDataDelta.put("deleted", new JSONObject());
+                result.put("playerDataDelta", playerDataDelta);
+                return result;
+            }
         }
         else {
             createError(secret, response);
@@ -84,12 +97,17 @@ public class gacha {
 
                 // 读取用户数据
                 JSONObject userData = JSONObject.parseObject(account.getUser());
+                // HIRE 升级/登录后自动补解锁符合条件但还处于 LOCK 的招募位（slot2=HIRE Lv2、slot3=HIRE Lv3）
+                autoUnlockRecruitSlots(userData);
                 // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
                 String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
                 JSONObject recruitSlot = userData.getJSONObject("recruit")
                         .getJSONObject("normal")
                         .getJSONObject("slots")
                         .getJSONObject(String.valueOf(slotId));
+                if (recruitSlot == null || recruitSlot.getIntValue("state") == 0) {
+                    return createErrorResponse(5754, recruitSlotLockedString(slotId) + "（slot=" + slotId + "）");
+                }
 
                 // 检查招募许可
                 int recruitLicense = userData.getJSONObject("status").getIntValue("recruitLicense");
@@ -170,6 +188,7 @@ public class gacha {
 
             int slotId = jsonBody.getIntValue("slotId");
             JSONObject userData = JSONObject.parseObject(account.getUser());
+            autoUnlockRecruitSlots(userData);
 
             // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
             String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
@@ -268,6 +287,7 @@ public class gacha {
             int slotId = jsonBody.getIntValue("slotId");
 
             JSONObject userData = JSONObject.parseObject(account.getUser());
+            autoUnlockRecruitSlots(userData);
             // 任务快照：方法末尾 syncAndPutDelta 用它与操作后状态比对
             String missionSnap = com.hypergryph.arknights.core.function.MissionHelper.snapshotMission(userData);
             JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
@@ -355,6 +375,58 @@ public class gacha {
         slot.put("realFinishTs", -1);
     }
 
+    /**
+     * 把一个 LOCK(0) 招募位原地变为 IDLE(1)：保留已有的 5 个 tags（老存档 slot2/slot3 已带初始 tags），
+     * 只有缺 tags 时才随机补；其余计时字段清成空闲默认值。
+     */
+    private static void unlockRecruitSlot(JSONObject slot) {
+        slot.put("state", 1);
+        JSONArray tags = slot.getJSONArray("tags");
+        if (tags == null || tags.isEmpty()) {
+            slot.put("tags", randomRecruitTags(5));
+        }
+        slot.put("selectTags", new JSONArray());
+        slot.put("startTs", -1);
+        slot.put("durationInSec", -1);
+        slot.put("maxFinishTs", -1);
+        slot.put("realFinishTs", -1);
+    }
+
+    /**
+     * 2026-12-20 真机（HR 人才办公室 Lv2 升完，公招第三个 slot 没开）：
+     * 官服口径「条件满足即解锁」——slot0/1 = 通关 0-2；slot2 = HIRE(人才办公室) Lv2；slot3 = HIRE Lv3（顺序解锁）。
+     * 之前只有客户端主动调 /gacha/buyRecruitSlot 才解锁，但 HIRE 升级完成后客户端并不会自动发这个请求
+     * （日志 13:15:30 completeUpgradeRoom HIRE→Lv2 后无 buyRecruitSlot），于是第三个位一直 LOCK。
+     * 现在每次 sync/登录/基建/招募操作都自动补解锁；返回是否有变更。
+     */
+    public static boolean autoUnlockRecruitSlots(JSONObject userData) {
+        if (userData == null) {
+            return false;
+        }
+        JSONObject recruit = userData.getJSONObject("recruit");
+        JSONObject normal = recruit == null ? null : recruit.getJSONObject("normal");
+        JSONObject slots = normal == null ? null : normal.getJSONObject("slots");
+        if (slots == null) {
+            return false;
+        }
+        boolean changed = false;
+        int hireLv = hireRoomLevel(userData);
+        for (int slotId = 0; slotId <= 3; slotId++) {
+            JSONObject slot = slots.getJSONObject(String.valueOf(slotId));
+            if (slot == null || slot.getIntValue("state") != 0) {
+                continue;
+            }
+            if (!recruitSlotCondSatisfied(userData, slots, slotId)) {
+                continue;
+            }
+            unlockRecruitSlot(slot);
+            changed = true;
+            ArknightsApplication.LOGGER.info("[gacha] 自动解锁招募位 {}（HIRE Lv{}，tags={}，已解锁 {}/4）",
+                    slotId, hireLv, slot.getJSONArray("tags"), countUnlockedRecruitSlots(slots));
+        }
+        return changed;
+    }
+
     private JSONObject recruitSlotDelta(JSONObject userData, int slotId) {
         JSONObject result = new JSONObject(true);
         JSONObject modified = new JSONObject(true);
@@ -388,6 +460,7 @@ public class gacha {
             }
             Account account = accounts.get(0);
             JSONObject userData = JSONObject.parseObject(account.getUser());
+            autoUnlockRecruitSlots(userData);
             JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
             JSONObject slot = slots == null ? null : slots.getJSONObject(String.valueOf(slotId));
             if (slot == null) {
@@ -422,6 +495,7 @@ public class gacha {
             }
             Account account = accounts.get(0);
             JSONObject userData = JSONObject.parseObject(account.getUser());
+            autoUnlockRecruitSlots(userData);
             JSONObject slots = userData.getJSONObject("recruit").getJSONObject("normal").getJSONObject("slots");
             JSONObject slot = slots == null ? null : slots.getJSONObject(String.valueOf(slotId));
             if (slot == null) {
@@ -3192,6 +3266,8 @@ public class gacha {
             if (slots == null) {
                 return createErrorResponse(5754, "recruit_slots_missing");
             }
+            // 进入扩槽请求时先自动补齐所有已满足条件的位（HIRE Lv2→slot2 / Lv3→slot3 等）
+            boolean autoFixed = autoUnlockRecruitSlots(userData);
             JSONObject slot = slotId < 0 ? null : slots.getJSONObject(String.valueOf(slotId));
             if (slot == null) {
                 return createErrorResponse(5754, "recruit_slot_not_found: " + slotId);
@@ -3199,6 +3275,9 @@ public class gacha {
             // 官服 PlayerRecruit.NormalModel.SlotModel.State：0=LOCK / 1=IDLE / 2=BUSY / 3=FAST_FINISH
             if (slot.getIntValue("state") != 0) {
                 // 已解锁 / 正在招募：幂等返回，不重复改状态
+                if (autoFixed) {
+                    userDao.setUserData(account.getUid(), userData);
+                }
                 JSONObject ok = recruitSlotDelta(userData, slotId);
                 ok.put("result", 0);
                 ArknightsApplication.LOGGER.info("[gacha] buyRecruitSlot uid={} 招募位 {} 已解锁（state={}），幂等返回",
@@ -3207,6 +3286,9 @@ public class gacha {
             }
             // 纯条件解锁，**不扣任何货币/道具**（官服无扩槽价格表：item_table / gamedata_const / 存档都没有价格字段）
             if (!recruitSlotCondSatisfied(userData, slots, slotId)) {
+                if (autoFixed) {
+                    userDao.setUserData(account.getUid(), userData);
+                }
                 String lockedMsg = recruitSlotLockedString(slotId);
                 ArknightsApplication.LOGGER.info("[gacha] buyRecruitSlot uid={} 招募位 {} 解锁条件未达成（{}，HIRE Lv{}）",
                         account.getUid(), slotId, lockedMsg, hireRoomLevel(userData));
@@ -3220,8 +3302,8 @@ public class gacha {
                 deny.put("playerDataDelta", emptyDelta);
                 return deny;
             }
-            // 条件满足：LOCK → IDLE，并重发 5 个标签
-            resetRecruitSlot(slot);
+            // 条件满足：LOCK → IDLE（保留初始 5 个 tags；缺失才随机补）
+            unlockRecruitSlot(slot);
             userDao.setUserData(account.getUid(), userData);
             JSONObject delta = recruitSlotDelta(userData, slotId);
             delta.put("result", 0);

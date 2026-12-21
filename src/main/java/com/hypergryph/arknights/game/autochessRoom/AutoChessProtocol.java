@@ -21,6 +21,19 @@ public final class AutoChessProtocol {
     public static final int PLAYER_EVENT = 804;
     public static final int READY = 805;
     public static final int START = 807;
+    /** V3_1_1 单人规程：选项组选择（C2S，1 字节组号 0/1）/ 回执（S2C，同值） */
+    public static final int SINGLE_OPTION = 829;
+    public static final int SINGLE_OPTION_ACK = 830;
+    /** V3_1_1 单人规程：房间结束通知（S2C，1 字节 0） */
+    public static final int SINGLE_ROOM_END = 618;
+    /** 多人房：开始搜索/匹配（C2S，空包；AutoChessTeamStartMatchUp） */
+    public static final int START_MATCH = 813;
+    /** 多人房：搜索队友的模式（C2S 1 字节 opt；S2C 820 回执；AutoChessTeamChangeMatchOption） */
+    public static final int CHANGE_MATCH_OPTION = 819;
+    public static final int CHANGE_MATCH_OPTION_DN = 820;
+    /** 多人房：是否搜索队友（C2S 1 字节 bool；S2C 828 回执；AutoChessTeamChangeMatchFlag） */
+    public static final int CHANGE_MATCH_FLAG = 827;
+    public static final int CHANGE_MATCH_FLAG_DN = 828;
     public static final int PICK_BAND = 809;
     public static final int BAND_SYNC = 810;
     public static final int IDLE_ACTION = 815;

@@ -19,7 +19,61 @@ public class mission {
     public mission() {
     }
 
+    /**
+     * 2026-12-20 特勤周常（SPECIAL_OPERATOR_WEEKLY）奖励是 SO_CHAR_EXP（so_char_exp_1）：
+     * 官服 confirmMission 不回 inventory，而是加到对应主题特勤干员（rogue_5→电弧 / rogue_6→机械师）的
+     * troop.chars[instId].exp/level（expMap 每级消耗，50 级封顶 0），并把 missionGroups.soWeekTask_g_N 置 1。
+     * MissionHelper.grantRewards 走通用入账会误加到 inventory，这里在发奖后扣回并转特勤经验。
+     */
+    private static int sumSOCharExp(JSONArray items) {
+        int exp = 0;
+        if (items != null) {
+            for (int i = 0; i < items.size(); i++) {
+                JSONObject it = items.getJSONObject(i);
+                if (it != null && "SO_CHAR_EXP".equalsIgnoreCase(it.getString("type"))) {
+                    exp += it.getIntValue("count");
+                }
+            }
+        }
+        return exp;
+    }
 
+    private static void applySOExpRewards(JSONObject userData, String missionId, JSONArray items,
+                                          List<JSONObject> soInfos) {
+        int exp = sumSOCharExp(items);
+        if (exp <= 0) {
+            return;
+        }
+        JSONObject info = SpecialOperatorHelper.applyMissionSOExp(userData, missionId, exp);
+        if (info != null) {
+            soInfos.add(info);
+            ArknightsApplication.LOGGER.info("[mission] {} 特勤经验 +{} → {} instId={} exp={} level={}",
+                    missionId, exp, info.getString("charId"), info.getString("instId"),
+                    info.getIntValue("exp"), info.getIntValue("level"));
+        }
+    }
+
+    private static void mergeSOExpTroopDelta(JSONObject modified, List<JSONObject> soInfos) {
+        if (modified == null || soInfos == null || soInfos.isEmpty()) {
+            return;
+        }
+        JSONObject troop = modified.getJSONObject("troop");
+        if (troop == null) {
+            troop = new JSONObject(true);
+            modified.put("troop", troop);
+        }
+        JSONObject chars = troop.getJSONObject("chars");
+        if (chars == null) {
+            chars = new JSONObject(true);
+            troop.put("chars", chars);
+        }
+        for (JSONObject info : soInfos) {
+            JSONObject ch = new JSONObject(true);
+            ch.put("exp", info.getIntValue("exp"));
+            ch.put("level", info.getIntValue("level"));
+            chars.put(info.getString("instId"), ch);
+        }
+    }
 
     @PostMapping(value = {"/**"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject missionFallback(@RequestHeader(value = "secret", required = false) String secret,
@@ -83,6 +137,8 @@ public class mission {
 
             JSONArray items = MissionHelper.grantRewards(UserSyncData, missionId);
             MissionHelper.setClaimed(UserSyncData, missionId);
+            List<JSONObject> soInfos = new ArrayList<>();
+            applySOExpRewards(UserSyncData, missionId, items, soInfos);
 
             // 领任务只累积点数；点数额度奖励由玩家在界面上逐档领取（/mission/exchangeMissionRewards），
             // 这里不再自动发放 —— 否则一次完成任务就把整条阶梯标记成「已领取」。
@@ -113,6 +169,7 @@ public class mission {
             putExtraNodes(modified, UserSyncData);
             modified.put("inventory", UserSyncData.getJSONObject("inventory"));
             modified.put("status", UserSyncData.getJSONObject("status"));
+            mergeSOExpTroopDelta(modified, soInfos);
             if (UserSyncData.getJSONObject("openServerV3") != null) {
                 modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
             }
@@ -361,6 +418,7 @@ public class mission {
 
             JSONArray items = new JSONArray();
             JSONArray claimed = new JSONArray();
+            List<JSONObject> soInfos = new ArrayList<>();
             if (ids != null) {
                 boolean touchedDailyOrWeekly = false;
                 for (int i = 0; i < ids.size(); i++) {
@@ -406,6 +464,7 @@ public class mission {
                     }
                     MissionHelper.setClaimed(UserSyncData, missionId);
                     MissionHelper.addPoint(UserSyncData, missionId);
+                    applySOExpRewards(UserSyncData, missionId, got, soInfos);
                     claimed.add(missionId);
                     // 领奖后立即沿反向依赖图推进后继任务（含支线组）
                     MissionHelper.advanceAfterClaim(UserSyncData, missionId);
@@ -429,6 +488,7 @@ public class mission {
             putExtraNodes(modified, UserSyncData);
             modified.put("inventory", UserSyncData.getJSONObject("inventory"));
             modified.put("status", UserSyncData.getJSONObject("status"));
+            mergeSOExpTroopDelta(modified, soInfos);
             modified.put("openServerV3", UserSyncData.getJSONObject("openServerV3"));
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);
@@ -475,6 +535,7 @@ public class mission {
             }
 
             JSONArray allItems = new JSONArray();
+            List<JSONObject> soInfos = new ArrayList<>();
             JSONObject missionRoot = UserSyncData.getJSONObject("mission");
             JSONObject missionsRoot = missionRoot.getJSONObject("missions");
 
@@ -529,6 +590,7 @@ public class mission {
                     MissionHelper.setClaimed(UserSyncData, id);
                     // 领任务同时累积点数（每日/周），后面按点数发里程碑奖励
                     MissionHelper.addPoint(UserSyncData, id);
+                    applySOExpRewards(UserSyncData, id, items, soInfos);
                     // 每条已领任务都要推进其后继与支线组，不能只处理最后一条
                     MissionHelper.advanceAfterClaim(UserSyncData, id);
                     ArknightsApplication.LOGGER.info("[MissionHelper] autoConfirm 领取 " + id);
@@ -550,6 +612,7 @@ public class mission {
             putExtraNodes(modified, UserSyncData);
             modified.put("inventory", UserSyncData.getJSONObject("inventory"));
             modified.put("status", UserSyncData.getJSONObject("status"));
+            mergeSOExpTroopDelta(modified, soInfos);
 
             JSONObject playerDataDelta = new JSONObject(true);
             playerDataDelta.put("modified", modified);

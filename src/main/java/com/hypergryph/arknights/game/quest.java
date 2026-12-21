@@ -202,6 +202,10 @@ public class quest {
                                 .getJSONObject(stageId);
                         boolean stageCleared = stageRec != null && stageRec.getIntValue("completeTimes") > 0;
                         boolean apProtect = usePracticeTicket != 1 && apProtectTimes > 0 && !stageCleared;
+                        // 2026-12-20 官服抓包（026-03 /quest/battleStart）：扣 AP 会推进特勤周常 soWeekTask_1/2（CostAp），
+                        // 响应 delta 带 mission.missions.SPECIAL_OPERATOR_WEEKLY 进度；这里先快照 mission 再求差。
+                        String missionBeforeStart = UserSyncData.getJSONObject("mission") == null ? null
+                                : UserSyncData.getJSONObject("mission").toJSONString();
                         // 注意：startTimes 已在上面 L151 自增过一次（官服实测每场 +1，不能重复加，audit-d）
                         if (usePracticeTicket != 1 && !apProtect && apCostNow > 0) {
                             // 先结算自然恢复（保留余数），再判断理智是否足够
@@ -220,6 +224,11 @@ public class quest {
                             ArknightsApplication.LOGGER.info("[battleStart] 扣理智 {} → {}（关卡 {} 消耗 {}）",
                                     apLeft + apCostNow, Math.max(0, apLeft), stageId, apCostNow);
                         }
+                        JSONObject missionDiff = null;
+                        if (missionBeforeStart != null && UserSyncData.getJSONObject("mission") != null
+                                && !missionBeforeStart.equals(UserSyncData.getJSONObject("mission").toJSONString())) {
+                            missionDiff = MissionHelper.diffMissionTaskNodes(missionBeforeStart, UserSyncData);
+                        }
                         userDao.setUserData(uid, UserSyncData);
                         result = new JSONObject(true);
                         JSONObject playerDataDelta = new JSONObject(true);
@@ -230,6 +239,9 @@ public class quest {
                         dungeon.put("stages", stages);
                         modified.put("dungeon", dungeon);
                         modified.put("status", UserSyncData.getJSONObject("status"));
+                        if (missionDiff != null && !missionDiff.isEmpty()) {
+                            modified.put("mission", missionDiff);
+                        }
                         playerDataDelta.put("deleted", new JSONObject(true));
                         playerDataDelta.put("modified", modified);
                         result.put("playerDataDelta", playerDataDelta);

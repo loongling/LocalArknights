@@ -35,7 +35,12 @@ public final class AutoChessPlayerState {
 
     // ── 资金 / 商店 ──────────────────────────────────────────────────────────
     public int funds = 0;
+    /** 下回合一次性额外资金（见钱眼开玩偶等）。 */
     public int pendingFunds = 0;
+    /** 每回合开始持续额外资金（精打细算玩偶等；不随回合清零）。 */
+    public int perRoundIncomeBonus = 0;
+    /** 延迟生效的装备升级：每项 = [itemInstId, charInstId]（博士投影 5_04_a：下回合开始销毁装备并晋升携带者）。 */
+    public List<int[]> delayedUpgrades = new ArrayList<>();
     public Shop shop = new Shop();
     /** 待选奖励（晋升 3 选 1 / 道具补给等；非空即 isSpecialGoods=COMB）。 */
     public List<Offer> offers = new ArrayList<>();
@@ -55,6 +60,8 @@ public final class AutoChessPlayerState {
     public List<BondView> bonds = new ArrayList<>();
     /** 持久层数（bondId → layers；层数来源/效果 P1）。 */
     public Map<String, Integer> layers = new LinkedHashMap<>();
+    /** 临时层数（bondId → stackTmpCnt；2026-12-20：客户端 339 SelfBattleAddBondUp isTemp=1 上报；下个休整期清空）。 */
+    public Map<String, Integer> tmpLayers = new LinkedHashMap<>();
     /** 效果给的额外计数（P1）。 */
     public Map<String, Integer> bondCountBonus = new LinkedHashMap<>();
 
@@ -89,6 +96,8 @@ public final class AutoChessPlayerState {
     public int merges = 0;
     public int itemMerges = 0;
     public int itemsEquipped = 0;
+    /** 机变/道具效果免费发放的道具数（SP equip_free 等）。 */
+    public int grantedItems = 0;
     public int lpLost = 0;
     public int leaks = 0;
     public int kills = 0;
@@ -454,6 +463,15 @@ public final class AutoChessPlayerState {
         o.put("ready", ready);
         o.put("funds", funds);
         o.put("pendingFunds", pendingFunds);
+        o.put("perRoundIncomeBonus", perRoundIncomeBonus);
+        JSONArray du = new JSONArray();
+        for (int[] d : delayedUpgrades) {
+            JSONArray pair = new JSONArray();
+            pair.add(d[0]);
+            pair.add(d[1]);
+            du.add(pair);
+        }
+        o.put("delayedUpgrades", du);
         o.put("shop", shop.toJson());
         JSONArray ofs = new JSONArray();
         for (Offer f : offers) {
@@ -478,6 +496,7 @@ public final class AutoChessPlayerState {
         }
         o.put("bonds", bs);
         o.put("layers", new JSONObject(new LinkedHashMap<>(layers)));
+        o.put("tmpLayers", new JSONObject(new LinkedHashMap<>(tmpLayers)));
         o.put("bondCountBonus", new JSONObject(new LinkedHashMap<>(bondCountBonus)));
         o.put("battle", battle.toJson());
         o.put("winStreak", winStreak);
@@ -488,6 +507,7 @@ public final class AutoChessPlayerState {
         o.put("lastHpLoss", lastHpLoss);
         o.put("deployCapBonus", deployCapBonus);
         o.put("deployCapMin", deployCapMin);
+        o.put("grantedItems", grantedItems);
         o.put("roundGainedChess", roundGainedChess);
         o.put("roundBuys", roundBuys);
         o.put("roundSells", roundSells);
@@ -529,6 +549,16 @@ public final class AutoChessPlayerState {
         p.ready = o.getBooleanValue("ready");
         p.funds = o.getIntValue("funds");
         p.pendingFunds = o.getIntValue("pendingFunds");
+        p.perRoundIncomeBonus = o.getIntValue("perRoundIncomeBonus");
+        JSONArray du = o.getJSONArray("delayedUpgrades");
+        if (du != null) {
+            for (int i = 0; i < du.size(); i++) {
+                JSONArray pair = du.getJSONArray(i);
+                if (pair != null && pair.size() >= 2) {
+                    p.delayedUpgrades.add(new int[]{pair.getIntValue(0), pair.getIntValue(1)});
+                }
+            }
+        }
         p.shop = Shop.fromJson(o.getJSONObject("shop"));
         JSONArray ofs = o.getJSONArray("offers");
         p.offers = new ArrayList<>();
@@ -561,6 +591,7 @@ public final class AutoChessPlayerState {
             }
         }
         p.layers = intMap(o.getJSONObject("layers"));
+        p.tmpLayers = intMap(o.getJSONObject("tmpLayers"));
         p.bondCountBonus = intMap(o.getJSONObject("bondCountBonus"));
         p.battle = BattleInfo.fromJson(o.getJSONObject("battle"));
         p.winStreak = o.getIntValue("winStreak");
@@ -571,6 +602,7 @@ public final class AutoChessPlayerState {
         p.lastHpLoss = o.getIntValue("lastHpLoss");
         p.deployCapBonus = o.getIntValue("deployCapBonus");
         p.deployCapMin = o.getIntValue("deployCapMin");
+        p.grantedItems = o.getIntValue("grantedItems");
         p.roundGainedChess = o.getIntValue("roundGainedChess");
         p.roundBuys = o.getIntValue("roundBuys");
         p.roundSells = o.getIntValue("roundSells");

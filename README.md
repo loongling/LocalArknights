@@ -62,9 +62,9 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 "disableEquipUlk": false //无条件解锁所有组件(只是不用完成任务)注意此操作不可逆
 },
 "gacha": {
-"doubleUpCnt1": 150, //单UP池保底
-"doubleUpCnt2": 300, //双UP池保底1
-"singleUpCnt": 150, //双UP池保底2
+"doubleUpCnt1": 150, //双UP池保底2
+"doubleUpCnt2": 300, //双UP池保底2
+"singleUpCnt": 150, //单UP池保底
 "force6StarPercent": null //强制出6星概率(不受任何东西影响)
 },
 "yostar": {
@@ -98,8 +98,22 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 "ignoreShopBossKill": false,
 "enableAllChar": false, // 启用肉鸽全角色
 "freeVehicle": true, //载具免费(不消耗)
+"buyCharNoCostHope": false //招募干员不花希望 
 "grantVehicle":{ //开局给予载具
 "rogue_6": "rogue_6_scrap_M_08" // "肉鸽id": "载具id"
+}
+}
+"announce": {
+"localEnabled": true, //使用本地公告
+"disableUpstream": false, //禁用从YJ拉公告·
+"localFile": "data/announce_local/announcements.json", //本地文件位置
+"publicBase": "{server}:{port}", //BaseURL
+"ttl": { //ttl时间
+"list": 60,
+"detail": 300,
+"meta": 300,
+"html": 300,
+"asset": 21600
 }
 }
 ```

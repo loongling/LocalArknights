@@ -1,0 +1,50 @@
+{
+	"version":1,
+	"announcements":[
+		{
+			"cid":"0001",
+			"title":"LocalArknights\n公告",
+			"category":1,
+			"updatedAt":1797850981,
+			"displayTime":"2026-12-31",
+			"sticky":true,
+			"popup":true,
+			"displayType":1,
+			"header":"LocalArknights公告",
+			"content":"<p>无论如何反正我把公告接入了<br/><br/></p><p>这是一个开源项目，如果你为此付费那你一定被骗了！您登录游戏即同意：<br/><br/></p><p><strong>一、隐私条款</strong></p><p>◆本服务端如果是基于原commit/releases那么本服务端不会将您提交的数据传输到非您指定的服务器<br/></p><p>◆如果因您使用第三方修改版的服务端导致的任何后果原作者loongling不承担任何后果<br/><br/></p><p><strong>二、BUG反馈</strong></p><p>如果遇到bug：<br/></p><p>◆您可以在github<a href=\"https://github.com/loongling/LocalArknights/issues\" target=\"_blank\">提交issue</a></p><p>◆您也可以在<a href=\"https://discord.gg/9MCwVqfJuH\" target=\"_blank\">Discord服务器</a>反馈</p><p><br/></p><p><strong>相关信息</strong></p><p><strong>QQ号：</strong><a href=\"https://github.com/loongling/LocalArknights\" target=\"_blank\">？还要QQ号？</a></p><p><strong>客服邮箱：</strong>要这玩意干什么</p><p><strong>看看脚：</strong><a href=\"https://www.bilibili.com/video/BV1GJ411x7h7?vd_source=20f25237f2fb61a571818a58c8769fc9\" target=\"_blank\">海猫小故事</a></p><p></p><p><br/></p><p>感谢各位玩家的理解和支持。</p><p><br/><br/></p><p style=\"text-align:right;\">龙灵</p><p style=\"text-align:right;\">2026年12月21日</p><p></p>",
+			"jumpLink":"",
+			"bannerImageUrl":"/loongling/localark/announce/images/20190429/3ff4e01148f0abb084d9fb853cec9259.jpg",
+			"group":"SYSTEM"
+		},
+		{
+			"cid":"0002",
+			"title":"LocalArknights\n公告",
+			"category":2,
+			"updatedAt":1797850988,
+			"displayTime":"2026-12-31",
+			"sticky":false,
+			"popup":false,
+			"displayType":1,
+			"header":"LocalArknights公告",
+			"content":"<p>无论如何反正我把公告接入了<br/><br/></p><p>这是一个开源项目，如果你为此付费那你一定被骗了！您登录游戏即同意：<br/><br/></p><p><strong>一、隐私条款</strong></p><p>◆本服务端如果是基于原commit/releases那么本服务端不会将您提交的数据传输到非您指定的服务器<br/></p><p>◆如果因您使用第三方修改版的服务端导致的任何后果原作者loongling不承担任何后果<br/><br/></p><p><strong>二、BUG反馈</strong></p><p>如果遇到bug：<br/></p><p>◆您可以在github<a href=\"https://github.com/loongling/LocalArknights/issues\" target=\"_blank\">提交issue</a></p><p>◆您也可以在<a href=\"https://discord.gg/9MCwVqfJuH\" target=\"_blank\">Discord服务器</a>反馈</p><p><br/></p><p><strong>相关信息</strong></p><p><strong>QQ号：</strong><a href=\"https://github.com/loongling/LocalArknights\" target=\"_blank\">？还要QQ号？</a></p><p><strong>客服邮箱：</strong>要这玩意干什么</p><p><strong>看看脚：</strong><a href=\"https://www.bilibili.com/video/BV1GJ411x7h7?vd_source=20f25237f2fb61a571818a58c8769fc9\" target=\"_blank\">海猫小故事</a></p><p></p><p><br/></p><p>感谢各位玩家的理解和支持。</p><p><br/><br/></p><p style=\"text-align:right;\">龙灵</p><p style=\"text-align:right;\">2026年12月21日</p><p></p>",
+			"jumpLink":"",
+			"bannerImageUrl":"/loongling/localark/announce/images/20190429/3ff4e01148f0abb084d9fb853cec9259.jpg",
+			"group":"SYSTEM"
+		},
+		{
+			"cid":"0003",
+			"title":"LocalArknights\n公告",
+			"category":4,
+			"updatedAt":1797850992,
+			"displayTime":"2026-12-31",
+			"sticky":false,
+			"popup":false,
+			"displayType":1,
+			"header":"LocalArknights公告",
+			"content":"<p>无论如何反正我把公告接入了<br/><br/></p><p>这是一个开源项目，如果你为此付费那你一定被骗了！您登录游戏即同意：<br/><br/></p><p><strong>一、隐私条款</strong></p><p>◆本服务端如果是基于原commit/releases那么本服务端不会将您提交的数据传输到非您指定的服务器<br/></p><p>◆如果因您使用第三方修改版的服务端导致的任何后果原作者loongling不承担任何后果<br/><br/></p><p><strong>二、BUG反馈</strong></p><p>如果遇到bug：<br/></p><p>◆您可以在github<a href=\"https://github.com/loongling/LocalArknights/issues\" target=\"_blank\">提交issue</a></p><p>◆您也可以在<a href=\"https://discord.gg/9MCwVqfJuH\" target=\"_blank\">Discord服务器</a>反馈</p><p><br/></p><p><strong>相关信息</strong></p><p><strong>QQ号：</strong><a href=\"https://github.com/loongling/LocalArknights\" target=\"_blank\">？还要QQ号？</a></p><p><strong>客服邮箱：</strong>要这玩意干什么</p><p><strong>看看脚：</strong><a href=\"https://www.bilibili.com/video/BV1GJ411x7h7?vd_source=20f25237f2fb61a571818a58c8769fc9\" target=\"_blank\">海猫小故事</a></p><p></p><p><br/></p><p>感谢各位玩家的理解和支持。</p><p><br/><br/></p><p style=\"text-align:right;\">龙灵</p><p style=\"text-align:right;\">2026年12月21日</p><p></p>",
+			"jumpLink":"",
+			"bannerImageUrl":"/loongling/localark/announce/images/20190429/3ff4e01148f0abb084d9fb853cec9259.jpg",
+			"group":"ACTIVITY"
+		}
+	]
+}

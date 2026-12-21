@@ -340,14 +340,42 @@ public final class RogueMapGen {
         return out;
     }
 
-    private static JSONObject officialZone(String theme, int level) {
-        java.util.List<JSONObject> list = normalTemplates(theme);
-        if (level < 1 || level > list.size()) {
+    /** 取某主题某个官方区域模板的干净副本（侧层/隐藏层如 r2 zone_7 绀碧摇篮 用）；找不到返回 null */
+    public static JSONObject cleanTemplate(String theme, String zoneId) {
+        JSONObject themeZones = zonePool().getJSONObject(theme == null ? "" : theme);
+        if (themeZones == null || zoneId == null) {
             return null;
         }
-        JSONObject zone = list.get(level - 1);
-        // 抓包模板个别主题（如 rogue_1）里存在斜边，客户端会画成斜线 → 有斜边就按四邻接重建
-        sanitizeEdges(zone);
+        for (String k : themeZones.keySet()) {
+            JSONObject z = themeZones.getJSONObject(k);
+            if (z != null && zoneId.equals(z.getString("id"))) {
+                return JSONObject.parseObject(z.toJSONString());
+            }
+        }
+        return null;
+    }
+
+    private static JSONObject officialZone(String theme, int level) {
+        java.util.List<JSONObject> list = normalTemplates(theme);
+        // 按 zone.id == "zone_<level>" 取模板，而不是按 list 下标：
+        // r2 的 1005 是 zone_7（绀碧摇篮侧层），第6层应是 zone_6 幽海丛林（无模板 → 生成器）；
+        // 若按下标取，第6层会错拿 zone_7。
+        JSONObject zone = null;
+        String wantId = "zone_" + level;
+        for (JSONObject z : list) {
+            if (z != null && wantId.equals(z.getString("id"))) {
+                zone = z;
+                break;
+            }
+        }
+        if (zone == null) {
+            return null;
+        }
+        // 只有 rogue_6 网格图是四邻接；r1–r5 官方线状图**本来就有跨列斜边** (dx=1, dy=±1..±3)，
+        // 之前对所有主题调用 sanitizeEdges/linkOrthogonal 会把每张 r1–r5 图重写成四邻接、加反向边、丢 key 边！
+        if ("rogue_6".equals(theme)) {
+            sanitizeEdges(zone);
+        }
         return zone;
     }
 
@@ -678,6 +706,668 @@ public final class RogueMapGen {
         }
     }
 
+    // ───────────────────── 2026-12-20 r1–r5 线状地图生成器（PRTS 规则 + 抓包实测）─────────────────────
+    // 层规格：cols=列数, rows=最大行数, min/maxNodes=节点数范围, exitCount=末列出口数, exitType=出口位值名,
+    // entries=入口列类型（按顺序），required=中间列至少出现一次的类型。
+    private static final class LinSpec {
+        int cols, rows, minNodes, maxNodes, exitCount;
+        String exitType;
+        String[] entries;
+        String[] required;
+
+        LinSpec(int cols, int rows, int minNodes, int maxNodes, int exitCount, String exitType,
+                String[] entries, String... required) {
+            this.cols = cols;
+            this.rows = Math.max(rows, Math.max(entries == null ? 1 : entries.length, exitCount));
+            this.minNodes = minNodes;
+            this.maxNodes = maxNodes;
+            this.exitCount = exitCount;
+            this.exitType = exitType;
+            this.entries = entries == null ? new String[]{"BATTLE_NORMAL"} : entries;
+            this.required = required;
+        }
+    }
+
+    private static LinSpec linearSpec(String theme, int level) {
+        int lv = Math.max(1, Math.min(8, level));
+        switch (theme == null ? "" : theme) {
+            case "rogue_1":
+                switch (lv) {
+                    case 1: return new LinSpec(4, 3, 6, 8, 1, "SHOP", new String[]{"BATTLE_NORMAL"});
+                    case 2: return new LinSpec(4, 3, 8, 9, 2, "TREASURE", new String[]{"INCIDENT", "INCIDENT"});
+                    case 3: return new LinSpec(6, 3, 12, 14, 1, "BATTLE_BOSS", new String[]{"INCIDENT", "INCIDENT"});
+                    case 4: return new LinSpec(6, 3, 13, 14, 2, "TREASURE", new String[]{"INCIDENT", "BATTLE_NORMAL"});
+                    case 5: return new LinSpec(7, 3, 13, 16, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT"});
+                    default: return new LinSpec(4, 2, 5, 7, 1, "BATTLE_BOSS", new String[]{"SHOP"});
+                }
+            case "rogue_2":
+                switch (lv) {
+                    case 1: return new LinSpec(5, 3, 7, 9, 1, "BATTLE_SHOP", new String[]{"BATTLE_NORMAL"});
+                    case 2: return new LinSpec(5, 3, 9, 11, 2, "WISH", new String[]{"BATTLE_NORMAL", "INCIDENT"});
+                    case 3: return new LinSpec(6, 4, 12, 15, 1, "BATTLE_BOSS", new String[]{"INCIDENT", "BATTLE_NORMAL"});
+                    case 4: return new LinSpec(6, 4, 13, 15, 2, "WISH", new String[]{"INCIDENT", "BATTLE_NORMAL"});
+                    case 5: return new LinSpec(7, 3, 13, 16, 1, "BATTLE_BOSS", new String[]{"INCIDENT", "INCIDENT"});
+                    case 6: return new LinSpec(4, 2, 5, 8, 1, "BATTLE_BOSS", new String[]{"BATTLE_SHOP"});
+                    default: return new LinSpec(4, 2, 5, 7, 1, "BATTLE_BOSS", new String[]{"WISH", "WISH"});
+                }
+            case "rogue_3":
+                switch (lv) {
+                    case 1: return new LinSpec(4, 3, 8, 10, 2, "BATTLE_SHOP", new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL"});
+                    case 2: return new LinSpec(4, 3, 9, 11, 2, "WISH", new String[]{"INCIDENT", "BATTLE_NORMAL"});
+                    case 3: return new LinSpec(5, 4, 11, 14, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT", "BATTLE_NORMAL"});
+                    case 4: return new LinSpec(5, 4, 13, 16, 3, "WISH", new String[]{"BATTLE_NORMAL", "INCIDENT", "BATTLE_NORMAL"});
+                    case 5: return new LinSpec(6, 4, 15, 18, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT", "BATTLE_NORMAL"}, "STORY");
+                    case 6: return new LinSpec(4, 2, 7, 10, 1, "BATTLE_BOSS", new String[]{"BATTLE_SHOP"});
+                    default: return new LinSpec(5, 2, 9, 12, 1, "BATTLE_BOSS", new String[]{"BATTLE_SHOP"});
+                }
+            case "rogue_4":
+                switch (lv) {
+                    case 1: return new LinSpec(4, 3, 8, 9, 1, "BATTLE_SHOP", new String[]{"INCIDENT", "BATTLE_NORMAL"});
+                    case 2: return new LinSpec(5, 3, 10, 11, 1, "ALCHEMY", new String[]{"STORY"});
+                    case 3: return new LinSpec(6, 4, 18, 20, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT", "INCIDENT"}, "SACRIFICE");
+                    case 4: return new LinSpec(6, 4, 14, 18, 1, "ALCHEMY", new String[]{"BATTLE_NORMAL", "INCIDENT", "INCIDENT"});
+                    case 5: return new LinSpec(8, 4, 20, 26, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT", "INCIDENT"}, "DUEL", "PORTAL");
+                    case 6: return new LinSpec(5, 3, 12, 16, 1, "BATTLE_BOSS", new String[]{"BATTLE_SHOP"});
+                    case 7: return new LinSpec(4, 2, 7, 10, 1, "BATTLE_BOSS", new String[]{"BATTLE_SHOP"});
+                    default: return new LinSpec(2, 1, 2, 2, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL"});
+                }
+            case "rogue_5":
+                switch (lv) {
+                    case 1: return new LinSpec(4, 3, 8, 9, 1, "SPECIAL_ZONE", new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL"});
+                    case 2: return new LinSpec(4, 4, 11, 12, 2, "WISH", new String[]{"STASHED_RECRUIT", "STASHED_RECRUIT"});
+                    case 3: return new LinSpec(5, 4, 14, 16, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT", "INCIDENT"});
+                    case 4: return new LinSpec(5, 4, 13, 17, 2, "SPECIAL_ZONE", new String[]{"BATTLE_NORMAL", "INCIDENT"});
+                    case 5: return new LinSpec(6, 4, 15, 18, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT", "INCIDENT"}, "STORY");
+                    case 6: return new LinSpec(5, 3, 12, 15, 1, "BATTLE_BOSS", new String[]{"BATTLE_NORMAL", "INCIDENT"});
+                    case 7: return new LinSpec(6, 3, 12, 16, 1, "BATTLE_BOSS", new String[]{"STASHED_RECRUIT"});
+                    default: return new LinSpec(2, 1, 2, 2, 1, "BATTLE_BOSS", new String[]{"STORY"});
+                }
+            default:
+                return null;
+        }
+    }
+
+    private static String[] linearPool(String theme) {
+        switch (theme == null ? "" : theme) {
+            case "rogue_1":
+                return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
+                        "BATTLE_ELITE", "INCIDENT", "INCIDENT", "INCIDENT", "INCIDENT",
+                        "REST", "ENTERTAINMENT", "SHOP", "TREASURE"};
+            case "rogue_2":
+                return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
+                        "BATTLE_ELITE", "INCIDENT", "INCIDENT", "INCIDENT", "INCIDENT",
+                        "REST", "ENTERTAINMENT", "BATTLE_SHOP", "SACRIFICE", "EXPEDITION", "MISSION", "PORTAL", "WISH"};
+            case "rogue_3":
+                return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
+                        "BATTLE_ELITE", "INCIDENT", "INCIDENT", "INCIDENT", "INCIDENT",
+                        "REST", "ENTERTAINMENT", "BATTLE_SHOP", "WISH", "SACRIFICE", "EXPEDITION", "PORTAL", "STORY"};
+            case "rogue_4":
+                return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
+                        "BATTLE_ELITE", "INCIDENT", "INCIDENT", "INCIDENT", "INCIDENT",
+                        "REST", "BATTLE_SHOP", "WISH", "SACRIFICE", "EXPEDITION", "PORTAL", "ALCHEMY", "DUEL", "STORY"};
+            case "rogue_5":
+                return new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
+                        "BATTLE_ELITE", "INCIDENT", "INCIDENT", "INCIDENT", "INCIDENT",
+                        "REST", "BATTLE_SHOP", "WISH", "SACRIFICE", "EXPEDITION", "STASHED_RECRUIT", "DUEL", "STORY", "SPECIAL_ZONE"};
+            default:
+                return new String[]{"BATTLE_NORMAL", "INCIDENT"};
+        }
+    }
+
+    private static int linearCap(int bit) {
+        switch (bit) {
+            case 8:      // SHOP
+            case 64:     // TREASURE
+            case 512:    // WISH
+            case 1024:   // SACRIFICE
+            case 2048:   // EXPEDITION
+            case 8192:   // PORTAL
+            case 16384:  // MISSION
+            case 32768:  // STORY
+            case 131072: // ALCHEMY
+            case 262144: // DUEL
+            case 1048576:// SPECIAL_ZONE
+                return 1;
+            case 16:     // REST
+            case 128:    // ENTERTAINMENT
+            case 524288: // STASHED_RECRUIT
+                return 2;
+            case 4096:   // BATTLE_SHOP
+                return 2;
+            case 2:      // ELITE
+                return 2;
+            default:
+                return Integer.MAX_VALUE;
+        }
+    }
+
+    /** 侧层/隐藏侧层通用构造：按列给出节点类型序列（PRTS 排布），相邻列全连接，最右列 zone_end */
+    private static JSONObject buildSideZone(String theme, String id, String[][] cols) {
+        JSONObject nodes = new JSONObject(true);
+        JSONArray posList = new JSONArray();
+        int n = cols.length;
+        for (int x = 0; x < n; x++) {
+            for (int y = 0; y < cols[x].length; y++) {
+                JSONObject nd = new JSONObject(true);
+                nd.put("index", String.valueOf(x * 100 + y));
+                JSONObject p = new JSONObject(true);
+                p.put("x", x);
+                p.put("y", y);
+                nd.put("pos", p);
+                JSONArray nx = new JSONArray();
+                if (x < n - 1) {
+                    for (int y2 = 0; y2 < cols[x + 1].length; y2++) {
+                        JSONObject e = new JSONObject(true);
+                        e.put("x", x + 1);
+                        e.put("y", y2);
+                        nx.add(e);
+                    }
+                }
+                nd.put("next", nx);
+                nd.put("type", typeBit(theme, cols[x][y]));
+                if (x == n - 1) {
+                    nd.put("zone_end", true);
+                }
+                nodes.put(String.valueOf(x * 100 + y), nd);
+            }
+        }
+        JSONObject z = new JSONObject(true);
+        z.put("id", id);
+        z.put("index", 1000);
+        z.put("variation", new JSONArray());
+        z.put("type", 0);
+        z.put("nodes", nodes);
+        return z;
+    }
+
+    /** r6 误入奇境·黑潭侧层（简化 PRTS 推演：4 列 6 节点，终点 BOSS；独立 AP，通关返回原层） */
+    public static JSONObject generateR6PortalZone(String seed, int level) {
+        String[][] cols = {
+                {"BATTLE_NORMAL", "INCIDENT"},
+                {"BATTLE_ELITE", "REST"},
+                {"SHOP"},
+                {"BATTLE_BOSS"}};
+        JSONObject z = buildSideZone("rogue_6", "zone_portal_normal_" + Math.max(1, level) + "_1", cols);
+        z.put("index", 1000);
+        return z;
+    }
+
+    /**
+     * r3 深埋迷境（PRTS 排布 ①–⑧ 推演；官方样本 zone_s_3_2a_6 已另存模板）。
+     * 树篱之途进入后按 seed 选一种；通过该层返回进入时的区域/节点。
+     *  ① 3诡意行商→3诡意行商；② 2不期而遇/失与得→2同；③ 2非战斗→2非战斗→2非战斗；
+     *  ④ 2战斗→3非战斗→不期而遇/兴致盎然；⑤ 2战斗→2非战斗→不期而遇/兴致盎然；
+     *  ⑥ 2战斗→2~3战斗→2不期而遇；⑦ 3战斗→1得偿所愿；⑧ 3战斗。
+     */
+    public static JSONObject generateR3DeepForest(String seed) {
+        String[][] cols;
+        int idx = Math.floorMod(seed == null ? 0 : seed.hashCode(), 8);
+        switch (idx) {
+            case 0:
+                cols = new String[][]{{"SHOP", "SHOP", "SHOP"}, {"SHOP", "SHOP", "SHOP"}};
+                break;
+            case 1:
+                // PRTS ②：2个不期而遇/失与得 → 2个不期而遇/失与得（取不期而遇，避免失与得场景未抓包）
+                cols = new String[][]{{"INCIDENT", "INCIDENT"}, {"INCIDENT", "INCIDENT"}};
+                break;
+            case 2:
+                cols = new String[][]{{"INCIDENT", "REST"}, {"INCIDENT", "REST"}, {"INCIDENT", "REST"}};
+                break;
+            case 3:
+                cols = new String[][]{{"BATTLE_NORMAL", "BATTLE_NORMAL"}, {"INCIDENT", "REST", "SHOP"}, {"INCIDENT"}};
+                break;
+            case 4:
+                cols = new String[][]{{"BATTLE_NORMAL", "BATTLE_NORMAL"}, {"INCIDENT", "REST"}, {"INCIDENT"}};
+                break;
+            case 5:
+                cols = new String[][]{{"BATTLE_NORMAL", "BATTLE_NORMAL"}, {"BATTLE_NORMAL", "BATTLE_ELITE"},
+                        {"INCIDENT", "INCIDENT"}};
+                break;
+            case 6:
+                cols = new String[][]{{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL"}, {"WISH"}};
+                break;
+            default:
+                cols = new String[][]{{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL"}};
+                break;
+        }
+        return buildSideZone("rogue_3", "zone_s_3_" + (idx + 1) + "a_6", cols);
+    }
+
+    /**
+     * r4 诡谲断章（PRTS 固定排布 ①–④；special=时光凯旋 2紧急→2命运所指→BOSS）。
+     *  ① 安全的角落→诡意行商→2战斗→不期而遇(温暖余韵)
+     *  ② 狭路相逢→得偿所愿→紧急作战
+     *  ③ 2普通作战→得偿所愿→紧急作战
+     *  ④ 普通作战→得偿所愿→紧急作战
+     *  special（待诉说的真相/时光凯旋）：2紧急作战→2命运所指→险路恶敌
+     */
+    public static JSONObject generateR4Portal(String seed, boolean special) {
+        if (special) {
+            return buildSideZone("rogue_4", "zone_portal_travel_1", new String[][]{
+                    {"BATTLE_ELITE", "BATTLE_ELITE"}, {"STORY", "STORY"}, {"BATTLE_BOSS"}});
+        }
+        int idx = Math.floorMod(seed == null ? 0 : seed.hashCode(), 4);
+        String[][] cols;
+        switch (idx) {
+            case 0:
+                cols = new String[][]{{"REST"}, {"BATTLE_SHOP"}, {"BATTLE_NORMAL", "BATTLE_ELITE"}, {"INCIDENT"}};
+                break;
+            case 1:
+                cols = new String[][]{{"DUEL"}, {"WISH"}, {"BATTLE_ELITE"}};
+                break;
+            case 2:
+                cols = new String[][]{{"BATTLE_NORMAL", "BATTLE_NORMAL"}, {"WISH"}, {"BATTLE_ELITE"}};
+                break;
+            default:
+                cols = new String[][]{{"BATTLE_NORMAL"}, {"WISH"}, {"BATTLE_ELITE"}};
+                break;
+        }
+        return buildSideZone("rogue_4", "zone_portal_normal_" + (idx + 1), cols);
+    }
+
+    /**
+     * 结局层/隐藏层固定排布（PRTS 原稿；这些层不是随机形状，必须按固定节点序列生成）：
+     *  r1 f6 渴欲大厅：商店→安全角落→1战斗→险路恶敌
+     *  r2 f6 幽海丛林：商店→安全角落→1战斗→险路恶敌
+     *  r3 f6 远见之构：商店→2非战斗→2战斗→险路恶敌；f7 永恒之尘：商店→命运所指→战斗→命运所指→险路恶敌
+     *  r4 f6 辉光天顶 / f7 逍遥兰若：商店→2非战斗→2战斗→2去伪存真→险路恶敌；f8 无终安息：仅 1 个险路恶敌
+     *  r5 f6 始末陵：2非战斗→1~2非战斗→1~2战斗→1~2命运所指→险路恶敌；
+     *     f7 明灭顶：指点迷津→战斗→误入奇境(特)→诡意行商→命运所指→险路恶敌；f8 来去处：命运所指→险路恶敌
+     */
+    private static String[][] linearFixedColumns(String theme, int level) {
+        switch (theme == null ? "" : theme) {
+            case "rogue_1":
+                if (level == 6) {
+                    return new String[][]{{"SHOP"}, {"REST"}, {"BATTLE_NORMAL"}, {"BATTLE_BOSS"}};
+                }
+                break;
+            case "rogue_2":
+                if (level == 6) {
+                    return new String[][]{{"BATTLE_SHOP"}, {"REST"}, {"BATTLE_NORMAL"}, {"BATTLE_BOSS"}};
+                }
+                break;
+            case "rogue_3":
+                if (level == 6) {
+                    return new String[][]{{"BATTLE_SHOP"}, {"INCIDENT", "REST"},
+                            {"BATTLE_NORMAL", "BATTLE_ELITE"}, {"BATTLE_BOSS"}};
+                }
+                if (level == 7) {
+                    return new String[][]{{"BATTLE_SHOP"}, {"STORY"}, {"BATTLE_NORMAL"}, {"STORY"}, {"BATTLE_BOSS"}};
+                }
+                break;
+            case "rogue_4":
+                if (level == 6 || level == 7) {
+                    return new String[][]{{"BATTLE_SHOP"}, {"REST", "INCIDENT"},
+                            {"BATTLE_NORMAL", "BATTLE_ELITE"}, {"ALCHEMY", "ALCHEMY"}, {"BATTLE_BOSS"}};
+                }
+                if (level == 8) {
+                    return new String[][]{{"BATTLE_BOSS"}};
+                }
+                break;
+            case "rogue_5":
+                if (level == 6) {
+                    return new String[][]{{"INCIDENT", "REST"}, {"INCIDENT", "INCIDENT"},
+                            {"BATTLE_NORMAL", "BATTLE_NORMAL"}, {"STORY", "STORY"}, {"BATTLE_BOSS"}};
+                }
+                if (level == 7) {
+                    return new String[][]{{"STASHED_RECRUIT"}, {"BATTLE_NORMAL"}, {"SPECIAL_ZONE"},
+                            {"BATTLE_SHOP"}, {"STORY"}, {"BATTLE_BOSS"}};
+                }
+                if (level == 8) {
+                    return new String[][]{{"STORY"}, {"BATTLE_BOSS"}};
+                }
+                break;
+            default:
+                break;
+        }
+        return null;
+    }
+
+    /**
+     * r1–r5 线状地图生成（替代旧的 generateGridZone）：分层 DAG（列 x=0..N-1；前向边 dx=1，dy 允许 0/±1/±2/±3 斜边；
+     * 同列 (0,±1) 为 key 边，r2 另有跨列 key 长跳；末列出口带 zone_end；入口按层固定；不重建四邻接）。
+     */
+    public static JSONObject generateLinearZone(String seed, String theme, int level,
+            java.util.Set<String> unlockedBuffs) {
+        if (theme == null || "rogue_6".equals(theme)) {
+            return null;
+        }
+        LinSpec sp = linearSpec(theme, level);
+        if (sp == null) {
+            return null;
+        }
+        String[][] fixedCols = linearFixedColumns(theme, level);
+        int n = fixedCols != null ? fixedCols.length : Math.max(1, sp.cols);
+        Random rnd = new Random((seed == null ? 12345L : seed.hashCode()) * 31L + level * 7919L + 17L);
+        int[] cnt = new int[n];
+        cnt[0] = Math.min(sp.entries.length, sp.rows);
+        if (n == 1) {
+            cnt[0] = sp.exitCount;
+        } else {
+            cnt[n - 1] = sp.exitCount;
+        }
+        int midTotal = 0;
+        for (int x = 1; x < n - 1; x++) {
+            cnt[x] = 1 + rnd.nextInt(3); // 1..3（必要时下面调整）
+        }
+        for (int x = 1; x < n - 1; x++) {
+            midTotal += cnt[x];
+        }
+        int total = cnt[0] + cnt[n - 1] + midTotal;
+        // 调整中间列节点数，使总数落在 [minNodes, maxNodes]
+        int guard = 0;
+        while (total < sp.minNodes && guard++ < 200) {
+            int x = 1 + rnd.nextInt(Math.max(1, n - 2));
+            if (x >= n - 1) {
+                x = 1;
+            }
+            if (cnt[x] < sp.rows && cnt[x] < 4) {
+                cnt[x]++;
+                total++;
+            } else {
+                boolean grew = false;
+                for (int k = 1; k < n - 1; k++) {
+                    if (cnt[k] < sp.rows && cnt[k] < 4) {
+                        cnt[k]++;
+                        total++;
+                        grew = true;
+                        break;
+                    }
+                }
+                if (!grew) {
+                    break;
+                }
+            }
+        }
+        guard = 0;
+        while (total > sp.maxNodes && guard++ < 200) {
+            int x = 1 + rnd.nextInt(Math.max(1, n - 2));
+            if (x >= n - 1) {
+                x = 1;
+            }
+            if (cnt[x] > 1) {
+                cnt[x]--;
+                total--;
+            } else {
+                boolean shrank = false;
+                for (int k = 1; k < n - 1; k++) {
+                    if (cnt[k] > 1) {
+                        cnt[k]--;
+                        total--;
+                        shrank = true;
+                        break;
+                    }
+                }
+                if (!shrank) {
+                    break;
+                }
+            }
+        }
+        // 每列 y 集合（入口/出口从 0 连续；中间列为连续段）
+        java.util.List<java.util.List<Integer>> ys = new java.util.ArrayList<>();
+        for (int x = 0; x < n; x++) {
+            java.util.List<Integer> list = new java.util.ArrayList<>();
+            int c = Math.max(1, Math.min(cnt[x], sp.rows));
+            int start = 0;
+            if (x > 0 && x < n - 1) {
+                start = rnd.nextInt(Math.max(1, sp.rows - c + 1));
+            }
+            for (int k = 0; k < c; k++) {
+                list.add(Math.min(sp.rows - 1, start + k));
+            }
+            ys.add(list);
+        }
+        if (fixedCols != null) {
+            // 固定排布层（结局层/隐藏层）：列数/每列节点数/节点 y 都由 PRTS 固定序列决定
+            n = fixedCols.length;
+            cnt = new int[n];
+            ys = new java.util.ArrayList<>();
+            for (int x = 0; x < n; x++) {
+                cnt[x] = fixedCols[x].length;
+                java.util.List<Integer> list = new java.util.ArrayList<>();
+                for (int k = 0; k < cnt[x]; k++) {
+                    list.add(k);
+                }
+                ys.add(list);
+            }
+        }
+        String[] pool = linearPool(theme);
+        java.util.Map<Integer, Integer> usedCap = new java.util.HashMap<>();
+        java.util.Set<String> allowedGated = allowedGatedTypes(theme, unlockedBuffs);
+        java.util.Map<String, String> gated = gatedNodeTable().get(theme == null ? "" : theme);
+        int exitBit = typeBit(theme, sp.exitType);
+        JSONObject nodes = new JSONObject(true);
+        java.util.List<java.util.List<String>> keysByCol = new java.util.ArrayList<>();
+        for (int x = 0; x < n; x++) {
+            java.util.List<String> colKeys = new java.util.ArrayList<>();
+            for (int yi = 0; yi < ys.get(x).size(); yi++) {
+                int y = ys.get(x).get(yi);
+                String index = String.valueOf(x * 100 + y);
+                String typeName;
+                if (fixedCols != null && x < fixedCols.length && yi < fixedCols[x].length) {
+                    typeName = fixedCols[x][yi];
+                } else if (n == 1) {
+                    typeName = sp.exitType;
+                } else if (x == 0) {
+                    typeName = sp.entries[Math.min(yi, sp.entries.length - 1)];
+                } else if (x == n - 1) {
+                    typeName = sp.exitType;
+                } else {
+                    typeName = null;
+                    for (int attempt = 0; attempt < 40; attempt++) {
+                        String cand = pool[rnd.nextInt(pool.length)];
+                        if (gated != null && gated.containsKey(cand) && !allowedGated.contains(cand)) {
+                            continue;
+                        }
+                        int bit = typeBit(theme, cand);
+                        // 出口位值若作为内部类型：与其出口同类型时限制 1 个（r2/r3 WISH 等除外）
+                        int cap = linearCap(bit);
+                        if (cand.equals(sp.exitType) && !"WISH".equals(cand)) {
+                            cap = 0;
+                        } else if (cand.equals(sp.exitType) && "WISH".equals(cand)) {
+                            cap = 1;
+                        }
+                        if (bit == exitBit && !"WISH".equals(cand)) {
+                            cap = Math.min(cap, 0);
+                        }
+                        if (usedCap.getOrDefault(bit, 0) >= cap) {
+                            continue;
+                        }
+                        typeName = cand;
+                        usedCap.put(bit, usedCap.getOrDefault(bit, 0) + 1);
+                        break;
+                    }
+                    if (typeName == null) {
+                        typeName = "BATTLE_NORMAL";
+                    }
+                }
+                int bit = typeBit(theme, typeName);
+                JSONObject nd = new JSONObject(true);
+                nd.put("index", index);
+                JSONObject pos = new JSONObject(true);
+                pos.put("x", x);
+                pos.put("y", y);
+                nd.put("pos", pos);
+                nd.put("next", new JSONArray());
+                nd.put("type", bit);
+                nodes.put(index, nd);
+                colKeys.add(index);
+            }
+            keysByCol.add(colKeys);
+        }
+        // 中间列「至少出现」类型（替换一个非入口/非出口节点）
+        if (sp.required != null && n > 2) {
+            for (String req : sp.required) {
+                int reqBit = typeBit(theme, req);
+                boolean present = false;
+                for (String k : nodes.keySet()) {
+                    if (nodes.getJSONObject(k).getIntValue("type") == reqBit) {
+                        present = true;
+                        break;
+                    }
+                }
+                if (!present) {
+                    for (int x = 1; x < n - 1 && !present; x++) {
+                        for (String k : keysByCol.get(x)) {
+                            JSONObject nd = nodes.getJSONObject(k);
+                            if (nd.getIntValue("type") != reqBit) {
+                                nd.put("type", reqBit);
+                                present = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        // 前向边（dx=1，允许斜边 dy=0,±1,±2,±3）+ r2 跨列 key 长跳
+        for (int x = 0; x < n - 1; x++) {
+            java.util.List<Integer> srcYs = ys.get(x);
+            java.util.List<Integer> dstYs = ys.get(x + 1);
+            java.util.Set<Integer> incoming = new java.util.HashSet<>();
+            for (int srcY : srcYs) {
+                String srcKey = String.valueOf(x * 100 + srcY);
+                JSONObject src = nodes.getJSONObject(srcKey);
+                JSONArray next = src.getJSONArray("next");
+                java.util.LinkedHashSet<Integer> targets = new java.util.LinkedHashSet<>();
+                // ① 同 y 优先，其次最近 y
+                Integer best = null;
+                int bestD = 99;
+                for (int dy : dstYs) {
+                    int d = Math.abs(dy - srcY);
+                    if (d < bestD) {
+                        bestD = d;
+                        best = dy;
+                    }
+                }
+                if (best != null) {
+                    targets.add(best);
+                }
+                // ② 相邻/随机第二、第三条（官服常见 1~3 条；斜边合法）
+                int extra = rnd.nextDouble() < 0.65 ? 1 : 0;
+                if (rnd.nextDouble() < 0.30) {
+                    extra++;
+                }
+                java.util.List<Integer> candidates = new java.util.ArrayList<>(dstYs);
+                java.util.Collections.shuffle(candidates, rnd);
+                for (int dy : candidates) {
+                    if (targets.size() >= 1 + extra) {
+                        break;
+                    }
+                    targets.add(dy);
+                }
+                // r2：额外生成跨列 key 长跳 (1,±2/±3)
+                if ("rogue_2".equals(theme) && sp.rows >= 3 && rnd.nextDouble() < 0.35) {
+                    for (int dy : dstYs) {
+                        if (Math.abs(dy - srcY) >= 2) {
+                            targets.add(dy);
+                            break;
+                        }
+                    }
+                }
+                for (int t : targets) {
+                    JSONObject e = new JSONObject(true);
+                    e.put("x", x + 1);
+                    e.put("y", t);
+                    if ("rogue_2".equals(theme) && Math.abs(t - srcY) >= 2) {
+                        e.put("key", true);
+                    }
+                    next.add(e);
+                    incoming.add(t);
+                }
+            }
+            // 保证下一列每个节点都有入边
+            for (int dstY : dstYs) {
+                if (incoming.contains(dstY)) {
+                    continue;
+                }
+                int bestSrc = srcYs.get(0);
+                int bestD = 99;
+                for (int s : srcYs) {
+                    int d = Math.abs(s - dstY);
+                    if (d < bestD) {
+                        bestD = d;
+                        bestSrc = s;
+                    }
+                }
+                JSONObject src = nodes.getJSONObject(String.valueOf(x * 100 + bestSrc));
+                JSONObject e = new JSONObject(true);
+                e.put("x", x + 1);
+                e.put("y", dstY);
+                if ("rogue_2".equals(theme) && Math.abs(dstY - bestSrc) >= 2) {
+                    e.put("key", true);
+                }
+                src.getJSONArray("next").add(e);
+                incoming.add(dstY);
+            }
+        }
+        // 同列 key 边 (0,±1)：r2/r3/r4/r5 有，r1 无；仅非出口列
+        if (!"rogue_1".equals(theme)) {
+            double p = "rogue_2".equals(theme) ? 0.25 : 0.55;
+            for (int x = 0; x < n - 1; x++) {
+                java.util.List<Integer> colYs = new java.util.ArrayList<>(ys.get(x));
+                java.util.Collections.sort(colYs);
+                for (int i = 0; i + 1 < colYs.size(); i++) {
+                    int y1 = colYs.get(i);
+                    int y2 = colYs.get(i + 1);
+                    if (y2 - y1 != 1 || rnd.nextDouble() > p) {
+                        continue;
+                    }
+                    JSONObject n1 = nodes.getJSONObject(String.valueOf(x * 100 + y1));
+                    JSONObject n2 = nodes.getJSONObject(String.valueOf(x * 100 + y2));
+                    if (hasNextPos(n1, x, y2) || hasNextPos(n2, x, y1)) {
+                        continue;
+                    }
+                    JSONObject e1 = new JSONObject(true);
+                    e1.put("x", x);
+                    e1.put("y", y2);
+                    e1.put("key", true);
+                    n1.getJSONArray("next").add(e1);
+                    JSONObject e2 = new JSONObject(true);
+                    e2.put("x", x);
+                    e2.put("y", y1);
+                    e2.put("key", true);
+                    n2.getJSONArray("next").add(e2);
+                }
+            }
+        }
+        // 出口列：zone_end=true, next=[]（并在清空后保持其它节点 next 不变）
+        for (String k : keysByCol.get(n - 1)) {
+            JSONObject nd = nodes.getJSONObject(k);
+            nd.put("next", new JSONArray());
+            nd.put("zone_end", true);
+        }
+        JSONObject zone = new JSONObject(true);
+        String zid;
+        if ("rogue_2".equals(theme) && level == 7) {
+            zid = "zone_7";
+        } else if ("rogue_2".equals(theme) && level == 6) {
+            zid = "zone_6";
+        } else {
+            zid = "zone_" + level;
+        }
+        zone.put("id", zid);
+        zone.put("index", 1000 + level - 1);
+        zone.put("type", 0);
+        zone.put("nodes", nodes);
+        zone.put("variation", new JSONArray());
+        return zone;
+    }
+
+    private static boolean hasNextPos(JSONObject node, int x, int y) {
+        JSONArray next = node == null ? null : node.getJSONArray("next");
+        if (next == null) {
+            return false;
+        }
+        for (int i = 0; i < next.size(); i++) {
+            JSONObject e = next.getJSONObject(i);
+            if (e.getIntValue("x") == x && e.getIntValue("y") == y) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     public static JSONObject generateZone(String seed, String theme, int level) {
         return generateZone(seed, theme, level, null);
     }
@@ -699,13 +1389,23 @@ public final class RogueMapGen {
         JSONObject official = officialZone(theme, level);
         if (official != null) {
             stripGatedNodes(official, theme, level, unlockedBuffs);
+            normalizeLinearZone(official, theme, level);
             return official;
         }
-        // ② 没有抓包模板的层 → 按主题配方生成网格（2026-11-15 重写：
-        //    主题化入口/出口位值 + 官服规模表，取代旧的“镜像最深模板”+随机列）
+        // ② r1–r5 没有干净模板的层 → 线状分层生成器（DAG + 斜边 + key 边 + 逐层出口；不再用网格生成器）
+        if (!"rogue_6".equals(theme)) {
+            JSONObject linear = generateLinearZone(seed, theme, level, unlockedBuffs);
+            if (linear != null) {
+                stripGatedNodes(linear, theme, level, unlockedBuffs);
+                normalizeLinearZone(linear, theme, level);
+                return linear;
+            }
+        }
+        // ②b r6 / 其它网格主题：按主题配方生成网格
         JSONObject generated = generateGridZone(seed, theme, level, unlockedBuffs);
         if (generated != null) {
             stripGatedNodes(generated, theme, level, unlockedBuffs);
+            normalizeLinearZone(generated, theme, level);
             return generated;
         }
         // ③ 兼容兜底：模板镜像（只有主题配方缺失时才会走到）
@@ -716,9 +1416,77 @@ public final class RogueMapGen {
             idx = Math.max(0, Math.min(bases.size() - 1, idx));
             JSONObject mirrored = mirrorZone(bases.get(idx), level);
             stripGatedNodes(mirrored, theme, level, unlockedBuffs);
+            normalizeLinearZone(mirrored, theme, level);
             return mirrored;
         }
         return null;
+    }
+
+    /**
+     * 2026-12-20 r1–r5 线状地图规范化（官服抓包实证）：
+     * - 最右列节点即层出口，必须带 zone_end=true（本地 r2/r3/r4/r5 模板把该字段丢了，导致
+     *   isZoneEndAt/isZoneEnd 恒 false、打完后无法进下一层）；非最右列清掉 zone_end。
+     * - 出口节点 next=[]。
+     * - rogue_4（刷新/reroll）每节点带 refresh={usedCount:0,count:1,cost:1}；
+     *   rogue_5（界园 CN 38.7.61）每节点带 refresh={usedCount:0,count:99,cost:1}。
+     */
+    public static JSONObject normalizeLinearZone(JSONObject zone, String theme, int level) {
+        if (zone == null || "rogue_6".equals(theme)) {
+            return zone;
+        }
+        String zid = zone.getString("id");
+        if (zid != null && zid.startsWith("zone_sky")) {
+            return zone; // 岁兽残识/今昔境：平面图，无 zone_end/refresh，不按线状图规范化
+        }
+        JSONObject nodes = zone.getJSONObject("nodes");
+        if (nodes == null || nodes.isEmpty()) {
+            return zone;
+        }
+        int maxX = Integer.MIN_VALUE;
+        for (String k : nodes.keySet()) {
+            JSONObject n = nodes.getJSONObject(k);
+            JSONObject pos = n == null ? null : n.getJSONObject("pos");
+            if (pos != null) {
+                maxX = Math.max(maxX, pos.getIntValue("x"));
+            }
+        }
+        for (String k : nodes.keySet()) {
+            JSONObject n = nodes.getJSONObject(k);
+            JSONObject pos = n == null ? null : n.getJSONObject("pos");
+            if (pos == null) {
+                continue;
+            }
+            if (pos.getIntValue("x") == maxX) {
+                n.put("zone_end", true);
+                n.put("next", new JSONArray());
+            } else {
+                n.remove("zone_end");
+            }
+            int ntype = n.getIntValue("type");
+            boolean isExit = n.getBooleanValue("zone_end");
+            if ("rogue_4".equals(theme) && !n.containsKey("refresh")) {
+                // 官服：r4 除 STORY/ALCHEMY/BOSS 出口外带 refresh（BATTLE_SHOP 出口也带）
+                boolean skip = ntype == 32768 || ntype == 131072 || (isExit && ntype == 4);
+                if (!skip) {
+                    JSONObject r = new JSONObject(true);
+                    r.put("usedCount", 0);
+                    r.put("count", 1);
+                    r.put("cost", 1);
+                    n.put("refresh", r);
+                }
+            } else if ("rogue_5".equals(theme) && !n.containsKey("refresh")) {
+                // 官服：r5 除指点迷津/误入奇境/出口外带 refresh（count=99）
+                boolean skip = isExit || ntype == 524288 || ntype == 1048576;
+                if (!skip) {
+                    JSONObject r = new JSONObject(true);
+                    r.put("usedCount", 0);
+                    r.put("count", 99);
+                    r.put("cost", 1);
+                    n.put("refresh", r);
+                }
+            }
+        }
+        return zone;
     }
 
     /* ───────── rogue_1~5 主题网格配方（官服抓包布局 + nodeTypeData + 层数表，2026-11-15） ───────── */
@@ -1210,26 +1978,27 @@ public final class RogueMapGen {
                             new int[]{LIGHT}, FINAL, 2, 0,
                             new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_NORMAL",
                                 "INCIDENT", "INCIDENT", "BATTLE_SHOP", "SCRAP_SHOP",
-                                "WISH", "SACRIFICE", "REST", "BATTLE_BOSS"});
+                                "WISH", "SACRIFICE", "REST", "BATTLE_BOSS", "BATTLE_SAVAGE"});
                 case 3:
                     return new Spec(8, 6, 27, 31, 5, 9, 7, 10,
                             new int[]{DOOR, LIGHT, BATTLE_SHOP}, BATTLE_BOSS, 1, 0,
                             new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_ELITE",
                                 "INCIDENT", "INCIDENT", "WISH", "SACRIFICE", "EXPEDITION",
-                                "PORTAL", "DUEL", "SCRAP_SHOP", "EMPLOY", "REST"});
+                                "PORTAL", "DUEL", "SCRAP_SHOP", "EMPLOY", "REST", "BATTLE_SAVAGE"});
                 case 4:
                     return new Spec(8, 5, 28, 32, 5, 10, 8, 10,
                             new int[]{DOOR, LIGHT, REST}, FINAL, 3, 0,
                             new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "INCIDENT", "INCIDENT",
                                 "WISH", "SACRIFICE", "EXPEDITION", "PORTAL",
-                                "SCRAP_SHOP", "EMPLOY", "DUEL"});
+                                "SCRAP_SHOP", "EMPLOY", "DUEL", "BATTLE_SAVAGE"});
                 case 5:
+                    // 官服 2150 实证：L5 出口是 BATTLE_BOSS(ro6_b_4)，无固定 EVACUATE；BATTLE_SAVAGE 改随机池
                     return new Spec(8, 5, 36, 40, 8, 16, 11, 15,
-                            new int[]{DOOR, LIGHT, EVACUATE}, BATTLE_SAVAGE, 1, 0,
+                            new int[]{DOOR, LIGHT}, BATTLE_BOSS, 1, 0,
                             new String[]{"BATTLE_NORMAL", "BATTLE_NORMAL", "BATTLE_ELITE",
                                 "BATTLE_BOSS", "INCIDENT", "INCIDENT", "WISH", "WISH",
                                 "SACRIFICE", "PORTAL", "DUEL", "EMPLOY", "SCRAP_SHOP",
-                                "BATTLE_SHOP"});
+                                "BATTLE_SHOP", "BATTLE_SAVAGE"});
                 case 6:
                     return new Spec(10, 5, 38, 40, 8, 13, 13, 15,
                             new int[]{DOOR, LIGHT, PORTAL, EMPLOY, BATTLE_BOSS},
@@ -1272,16 +2041,29 @@ public final class RogueMapGen {
          */
         public static JSONObject generateZone(String seed, int level,
                 java.util.Set<String> unlockedBuffs, java.util.Set<String> finalRelics) {
+            return generateZone(seed, level, unlockedBuffs, finalRelics, java.util.Collections.emptySet());
+        }
+
+        /**
+         * 带局内特征（feature）感知的生成：结局2 前置 `rogue_6_end_2_preEvent_done` 未完成且持 final_1 时，
+         * 第 2/3/4 层各给 1 个 INCIDENT 附 `rogue_6_bubble_02`（参考数据 zone_into_node_attach_buff，limit=1）。
+         */
+        public static JSONObject generateZone(String seed, int level,
+                java.util.Set<String> unlockedBuffs, java.util.Set<String> finalRelics,
+                java.util.Set<String> features) {
             int lv = Math.max(1, Math.min(7, level));
             Spec sp = spec(lv);
             boolean sandbox = finalRelics != null
                     && finalRelics.contains("rogue_6_relic_final_1")
                     && finalRelics.contains("rogue_6_relic_final_2");
             if (lv == 5 && sandbox) {
+                // PRTS：持沙盘α+β 抵达第Ⅴ层时刷新 3 个命运所指（2 个「好奇心与死」+ 1 个「窥视箱中」）
                 int[] old = sp.fixed;
-                int[] grown = new int[old.length + 1];
+                int[] grown = new int[old.length + 3];
                 System.arraycopy(old, 0, grown, 0, old.length);
-                grown[old.length] = STORY_HIDDEN;   // 第Ⅴ层「命运所指」（结局2）
+                grown[old.length] = STORY_HIDDEN;
+                grown[old.length + 1] = STORY_HIDDEN;
+                grown[old.length + 2] = STORY_HIDDEN;
                 sp = new Spec(sp.cols, sp.rows, sp.minNodes, sp.maxNodes, sp.minUnk, sp.maxUnk,
                         sp.minHoles, sp.maxHoles, grown, sp.exitType, sp.exits, sp.evacuates,
                         sp.pool);
@@ -1431,6 +2213,22 @@ public final class RogueMapGen {
                 }
             }
 
+            // L5 持沙盘：3 个命运所指中 1 个为「窥视箱中」（_end2Box），其余 2 个为「好奇心与死」（_end1Fate）
+            if (lv == 5 && sandbox) {
+                boolean boxed = false;
+                for (String k : nodes.keySet()) {
+                    JSONObject n0 = nodes.getJSONObject(k);
+                    if (n0 != null && n0.getIntValue("type") == STORY_HIDDEN) {
+                        if (!boxed) {
+                            n0.put("_end2Box", true);
+                            boxed = true;
+                        } else {
+                            n0.put("_end1Fate", true);
+                        }
+                    }
+                }
+            }
+
             // 空洞（vis 0）与未定型（vis 1，靠近后由 resolveFrontierNodes 定型）
             for (int i = 0; i < holes && !free.isEmpty(); i++) {
                 int[] c = free.remove(0);
@@ -1447,7 +2245,9 @@ public final class RogueMapGen {
             }
             // 剩余按池加权填充
             for (int[] c : free) {
-                String name = sanitizeNodeType("rogue_6", sp.pool[rnd.nextInt(sp.pool.length)]);
+                String rawName = sp.pool[rnd.nextInt(sp.pool.length)];
+                // BATTLE_SAVAGE 不在 nodeTypeData 白名单里（由 mod 注入），不能走 sanitize 降级成 INCIDENT
+                String name = "BATTLE_SAVAGE".equals(rawName) ? rawName : sanitizeNodeType("rogue_6", rawName);
                 if ("PORTAL".equals(name) && !gateOpen(unlockedBuffs, GATE_PORTAL)) {
                     name = "INCIDENT";
                 }
@@ -1462,6 +2262,165 @@ public final class RogueMapGen {
                 }
                 placed.merge(bit, 1, Integer::sum);
                 nodes.put(key(c[0], c[1]), node(c[0], c[1], bit, 0));
+            }
+
+            // ── 4a. 居民据点 BATTLE_SAVAGE：周边 1~3 个“流窜居民”标记（attach: rogue_6_bubble_0X）──
+            // 被占据节点变为战斗（ro6_t_8 强买强卖 / ro6_t_9 进退趋同），据点胜利后全清并恢复原节点。
+            {
+                java.util.List<int[]> savages = new java.util.ArrayList<>();
+                for (String k : nodes.keySet()) {
+                    JSONObject n0 = nodes.getJSONObject(k);
+                    if (n0 != null && n0.getIntValue("type") == BATTLE_SAVAGE) {
+                        JSONObject p0 = n0.getJSONObject("pos");
+                        if (p0 != null) {
+                            savages.add(new int[]{p0.getIntValue("x"), p0.getIntValue("y")});
+                        }
+                    }
+                }
+                java.util.Set<String> occupied = new java.util.HashSet<>();
+                for (int[] sv : savages) {
+                    java.util.List<JSONObject> bubbleCand = new java.util.ArrayList<>();
+                    for (String k : nodes.keySet()) {
+                        if (occupied.contains(k)) {
+                            continue;
+                        }
+                        JSONObject n0 = nodes.getJSONObject(k);
+                        JSONObject p0 = n0 == null ? null : n0.getJSONObject("pos");
+                        if (p0 == null) {
+                            continue;
+                        }
+                        int man = Math.abs(p0.getIntValue("x") - sv[0]) + Math.abs(p0.getIntValue("y") - sv[1]);
+                        if (man != 1) {
+                            continue;
+                        }
+                        int t0 = n0.getIntValue("type");
+                        // 只占据普通可交互节点，不碰出口/特殊/空洞/未定型/据点自身
+                        if (t0 == BATTLE_NORMAL || t0 == BATTLE_ELITE || t0 == INCIDENT || t0 == REST
+                                || t0 == EXPEDITION || t0 == WISH || t0 == SACRIFICE || t0 == BATTLE_SHOP) {
+                            bubbleCand.add(n0);
+                        }
+                    }
+                    if (bubbleCand.isEmpty()) {
+                        // 邻格全是特殊/空洞时，退而占据同区域其它普通节点（仍保证 1~3 个流窜居民）
+                        for (String k : nodes.keySet()) {
+                            if (occupied.contains(k)) {
+                                continue;
+                            }
+                            JSONObject n0 = nodes.getJSONObject(k);
+                            if (n0 == null || n0.getIntValue("type") == BATTLE_SAVAGE) {
+                                continue;
+                            }
+                            int t0 = n0.getIntValue("type");
+                            if (t0 == BATTLE_NORMAL || t0 == BATTLE_ELITE || t0 == INCIDENT || t0 == REST
+                                    || t0 == EXPEDITION || t0 == WISH || t0 == SACRIFICE || t0 == BATTLE_SHOP) {
+                                bubbleCand.add(n0);
+                            }
+                        }
+                    }
+                    java.util.Collections.shuffle(bubbleCand, rnd);
+                    int nMark = Math.min(bubbleCand.size(), 1 + rnd.nextInt(3)); // 1~3 个
+                    for (int i = 0; i < nMark; i++) {
+                        JSONObject n0 = bubbleCand.get(i);
+                        JSONArray at = new JSONArray();
+                        at.add("rogue_6_bubble_0" + (1 + rnd.nextInt(7)));
+                        n0.put("attach", at);
+                        n0.put("_origType", n0.getIntValue("type"));
+                        if (n0.containsKey("stage") && n0.getString("stage") != null) {
+                            n0.put("_origStage", n0.getString("stage"));
+                        }
+                        n0.put("type", BATTLE_NORMAL);
+                        n0.put("stage", rnd.nextBoolean() ? "ro6_t_8" : "ro6_t_9");
+                        occupied.add(key(n0.getJSONObject("pos").getIntValue("x"), n0.getJSONObject("pos").getIntValue("y")));
+                    }
+                }
+            }
+
+            // ── 4a-2. 结局2 前置：持 final_1 且未完成 rogue_6_end_2_preEvent_done 时，
+            //          第 2/3/4 层各 1 个 INCIDENT 附 rogue_6_bubble_02（zone_into_node_attach_buff，limit=1）
+            if (finalRelics != null && finalRelics.contains("rogue_6_relic_final_1")
+                    && (features == null || !features.contains("rogue_6_end_2_preEvent_done"))
+                    && lv >= 2 && lv <= 4) {
+                for (String k : nodes.keySet()) {
+                    JSONObject n0 = nodes.getJSONObject(k);
+                    if (n0 == null || n0.getIntValue("type") != INCIDENT) {
+                        continue;
+                    }
+                    if (n0.getJSONArray("attach") != null && !n0.getJSONArray("attach").isEmpty()) {
+                        continue;
+                    }
+                    JSONArray at = new JSONArray();
+                    at.add("rogue_6_bubble_02");
+                    n0.put("attach", at);
+                    n0.put("_ending2Attach", true);
+                    n0.put("_origType", INCIDENT);
+                    if (n0.containsKey("stage") && n0.getString("stage") != null) {
+                        n0.put("_origStage", n0.getString("stage"));
+                    }
+                    n0.put("type", BATTLE_NORMAL);
+                    n0.put("stage", "ro6_t_8");
+                    break; // limit=1
+                }
+            }
+
+            // ── 4b. 羽瞰点 LIGHT 生成时揭示：自身 + 曼哈顿≤1 邻格；邻格若还是 256 占位则定型为事件 ──
+            {
+                java.util.List<int[]> lights = new java.util.ArrayList<>();
+                for (String k : nodes.keySet()) {
+                    JSONObject n0 = nodes.getJSONObject(k);
+                    if (n0 != null && n0.getIntValue("type") == LIGHT) {
+                        JSONObject p0 = n0.getJSONObject("pos");
+                        if (p0 != null) {
+                            lights.add(new int[]{p0.getIntValue("x"), p0.getIntValue("y")});
+                        }
+                        n0.put("visibility", 0);
+                    }
+                }
+                for (int[] lp : lights) {
+                    for (String k : nodes.keySet()) {
+                        JSONObject n0 = nodes.getJSONObject(k);
+                        JSONObject p0 = n0 == null ? null : n0.getJSONObject("pos");
+                        if (p0 == null) {
+                            continue;
+                        }
+                        int man = Math.abs(p0.getIntValue("x") - lp[0]) + Math.abs(p0.getIntValue("y") - lp[1]);
+                        if (man <= 1) {
+                            if (n0.getIntValue("type") == 256) {
+                                n0.put("type", INCIDENT);
+                            }
+                            n0.put("visibility", 0);
+                        }
+                    }
+                }
+            }
+
+            // ── 4c. 熄日余径（island 子区）：持【谒日之祈】final_7 且未获【祭日之契】final_8 时，
+            //        第 III 层起在主区域右侧隔 2 格生成不连通子区（≥6 节点）；无法徒步进入，必须用加工品/载具（FULL_MAP）。
+            if (finalRelics != null && finalRelics.contains("rogue_6_relic_final_7")
+                    && !finalRelics.contains("rogue_6_relic_final_8") && lv >= 3) {
+                int x0 = sp.cols + 1; // 与主区域最近列 x=cols-1 相距 2 格
+                int nextLv = Math.min(6, lv + 1); // 余径作战隶属“所在层的下一层”
+                int[][] isl = {
+                        {x0, 0, BATTLE_NORMAL, 0}, {x0, 1, INCIDENT, 0},
+                        {x0 + 1, 0, BATTLE_ELITE, 0}, {x0 + 1, 1, REST, 0},
+                        {x0 + 2, 0, BATTLE_NORMAL, 0}, {x0 + 2, 1, INCIDENT, 1}};
+                String[] islStages = {
+                        "ro6_n_" + nextLv + "_1", null,
+                        "ro6_e_" + nextLv + "_1", null,
+                        "ro6_n_" + nextLv + "_2", "ro6_s_1"};
+                for (int ii = 0; ii < isl.length; ii++) {
+                    int[] c = isl[ii];
+                    JSONObject n = node(c[0], c[1], c[2], 0);
+                    n.put("island", true);
+                    if (islStages[ii] != null) {
+                        n.put("stage", islStages[ii]);
+                    }
+                    if (c[3] == 1) {
+                        // 熄日余径·命运所指：大红按钮事件（scene_ro6_end4_enter）
+                        n.put("_bigButton", true);
+                        n.put("_origType", INCIDENT);
+                    }
+                    nodes.put(key(c[0], c[1]), n);
+                }
             }
 
             // ── 5. 四邻接双向连边（官服 next 就是全部相邻格） ──
@@ -1524,6 +2483,9 @@ public final class RogueMapGen {
             }
             if ("EMPLOY".equals(name)) {
                 return EMPLOY;
+            }
+            if ("BATTLE_SAVAGE".equals(name)) {
+                return BATTLE_SAVAGE;
             }
             return INCIDENT;
         }

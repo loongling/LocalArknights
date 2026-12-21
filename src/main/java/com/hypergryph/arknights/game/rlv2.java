@@ -1005,7 +1005,21 @@ public class rlv2 {
             ArknightsApplication.LOGGER.info("[rlv2] 已到最后一层（{} 层），level={} 不再生成新层", maxFloor, level);
             level = maxFloor;
         }
-        int index = 1000 + (level - 1);
+        // r1–r5 官服 zone.index 按「已创建区域数」顺延（1000 + zones.size()）：
+        // r5 进入岁兽残识占 1003 后，第4层就是 1004(zone_4)；r2 侧层 zone_7 出现在 1005 也是这个规则。
+        int index;
+        if (isLinearTheme(zTheme)) {
+            if (level <= 1 && zones.isEmpty()) {
+                index = 1000;
+            } else {
+                index = 1000 + zones.size();
+                while (zones.containsKey(String.valueOf(index))) {
+                    index++;
+                }
+            }
+        } else {
+            index = 1000 + (level - 1);
+        }
         String key = String.valueOf(index);
         if (!zones.containsKey(key)) {
             JSONObject game = cur.getJSONObject("game");
@@ -1016,7 +1030,7 @@ public class rlv2 {
             if ("rogue_6".equals(theme)) {
                 // rogue_6 专用生成器（抓包统计配方 + PRTS 规则，2026-11-11 重写）
                 genZone = com.hypergryph.arknights.core.function.RogueMapGen.R6MapGen
-                        .generateZone(seed, level, unlocked, rogue6FinalRelics(cur));
+                        .generateZone(seed, level, unlocked, rogue6FinalRelics(cur), ownedRunRelics(cur));
             } else {
                 genZone = com.hypergryph.arknights.core.function.RogueMapGen
                         .generateZone(seed, theme, level, unlocked);
@@ -1024,6 +1038,13 @@ public class rlv2 {
             if (genZone == null) {
                 genZone = com.hypergryph.arknights.core.function.RogueMapGen
                         .generateZone(seed, theme, level, unlocked);
+            }
+            if (genZone != null) {
+                // 动态 index（r5 岁兽残识占 1003 后第4层在 1004；r2 zone_7 在 1005）：以实际 key 为准
+                genZone.put("index", index);
+                if (genZone.getString("id") == null || genZone.getString("id").isEmpty()) {
+                    genZone.put("id", "zone_" + level);
+                }
             }
             zones.put(key, genZone);
             if (genZone != null) {
@@ -1037,9 +1058,17 @@ public class rlv2 {
         JSONObject player = cur.getJSONObject("player");
         if (level <= 1) {
             player.put("cleared", new JSONArray());   // 新局重置「已消费节点」表，避免沿用上一局
+            cur.remove("_cleared");
+            cur.remove("_acc");
         }
         JSONObject cursor = player.getJSONObject("cursor");
         cursor.put("zone", index);
+        String themeNow0 = cur.getJSONObject("game") == null ? null : cur.getJSONObject("game").getString("theme");
+        if (isLinearTheme(themeNow0)) {
+            // r1–r5 线状地图：进层后 cursor.position=null、trace 保留、WAIT_MOVE（r2 新层 DICE / r5 DRAW_COPPER 由 helper 处理）
+            ensureLinearEntryState(userData, cur, themeNow0, level);
+            return;
+        }
         player.put("state", "WAIT_MOVE");
         // 官方实测（2026-11-06 抓包 002_16）：进入区域后玩家站在**入口格**上 ——
         // 入口就是 x 最小的节点（rogue_6 首层是 (0,1) 的 EMPTY 格），并且要写 trace，
@@ -1116,13 +1145,1492 @@ public class rlv2 {
         if (themeNow != null) {
             seedGridZoneModule(cur, themeNow);
             ensureBattleStages(cur, themeNow);
+            // r6 每层初始行动力重置（官服实测 L1..L5 = 5,6,7,8,8）；险路小径把剩余行动力带入（base+carry）
+            if ("rogue_6".equals(themeNow)) {
+                JSONObject gm = cur.getJSONObject("module") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("gridZone");
+                if (gm != null) {
+                    int baseAp = level <= 1 ? 5 : (level == 2 ? 6 : (level == 3 ? 7 : 8));
+                    // 【relic_fight_30】进入下一区域行动力 -1（官服 2141 013_03：L2 基础 6 → 实际 5）
+                    if (ownedRunRelics(cur).contains("rogue_6_relic_fight_30")) {
+                        baseAp = Math.max(1, baseAp - 1);
+                    }
+                    int carryAp = 0;
+                    JSONObject recAp = cur.getJSONObject("record");
+                    if (recAp != null) {
+                        carryAp = recAp.getIntValue("_carryStep");
+                        recAp.remove("_carryStep");
+                    }
+                    gm.put("stepRemain", baseAp + Math.max(0, carryAp));
+                    gm.put("needConfirmStepZero", false);
+                }
+            }
         }
     }
 
     private static int currentLevel(JSONObject cur) {
         JSONObject cursor = cur.getJSONObject("player").getJSONObject("cursor");
         int zone = cursor == null ? 0 : cursor.getIntValue("zone");
+        // 官服 zone.index 是动态顺延的（r5 sky 占 1003 后第4层是 1004；r2 zone_7 在 1005），
+        // 层号以 zone.id（zone_N）为准；岁兽残识 zone_sky_* 取当前最大的数字 zone 层。
+        JSONObject zones = cur.getJSONObject("map") == null ? null : cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject zNow = zones == null ? null : zones.getJSONObject(String.valueOf(zone));
+        String zid = zNow == null ? null : zNow.getString("id");
+        if (zid != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("^zone_(\\d+)$").matcher(zid);
+            if (m.matches()) {
+                try {
+                    return Integer.parseInt(m.group(1));
+                } catch (Exception ignore) {
+                }
+            }
+            if (zid.startsWith("zone_sky") && zones != null) {
+                int maxFloor = 1;
+                for (String k : zones.keySet()) {
+                    JSONObject zz = zones.getJSONObject(k);
+                    String id = zz == null ? null : zz.getString("id");
+                    if (id == null) {
+                        continue;
+                    }
+                    java.util.regex.Matcher m2 = java.util.regex.Pattern.compile("^zone_(\\d+)$").matcher(id);
+                    if (m2.matches()) {
+                        try {
+                            maxFloor = Math.max(maxFloor, Integer.parseInt(m2.group(1)));
+                        } catch (Exception ignore) {
+                        }
+                    }
+                }
+                return maxFloor;
+            }
+        }
         return zone >= 1000 ? zone - 1000 + 1 : 1;
+    }
+
+    // ───────────────────── 2026-12-20 r1–r5 线状地图（官服抓包语义）─────────────────────
+
+    /** r1–r5 为线状分层地图（cursor 初始 position=null；走 next 边；最右列 zone_end 为层出口）；r6 是网格地图。 */
+    private static boolean isLinearTheme(String theme) {
+        return theme != null && !"rogue_6".equals(theme);
+    }
+
+    private static JSONObject currentNodeAtCursor(JSONObject cur) {
+        JSONObject player = cur == null ? null : cur.getJSONObject("player");
+        JSONObject cursor = player == null ? null : player.getJSONObject("cursor");
+        JSONObject pos = cursor == null ? null : cursor.getJSONObject("position");
+        return pos == null ? null : nodeAtPos(cur, pos);
+    }
+
+    /** 线状地图：当前坐标节点是否层出口（zone_end 优先；模板缺失时兜底最右列 x==maxX）。 */
+    private static boolean isLinearExitAt(JSONObject cur, JSONObject pos) {
+        if (cur == null || pos == null) {
+            return false;
+        }
+        JSONObject cursor = cur.getJSONObject("player").getJSONObject("cursor");
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject z = zones == null ? null : zones.getJSONObject(String.valueOf(cursor.getIntValue("zone")));
+        JSONObject nodes = z == null ? null : z.getJSONObject("nodes");
+        if (nodes == null || nodes.isEmpty()) {
+            return false;
+        }
+        int x = pos.getIntValue("x");
+        int y = pos.getIntValue("y");
+        int maxX = Integer.MIN_VALUE;
+        JSONObject hit = null;
+        for (String k : nodes.keySet()) {
+            JSONObject n = nodes.getJSONObject(k);
+            JSONObject p = n == null ? null : n.getJSONObject("pos");
+            if (p == null) {
+                continue;
+            }
+            maxX = Math.max(maxX, p.getIntValue("x"));
+            if (p.getIntValue("x") == x && p.getIntValue("y") == y) {
+                hit = n;
+            }
+        }
+        if (hit == null) {
+            return false;
+        }
+        // 特殊空区（module.sky）没有普通 zone_end；不能用「最右列=出口」兜底（离开空区是回原层而非进下一层）
+        return hit.getBooleanValue("zone_end") || (!isSkyZone(z) && x == maxX);
+    }
+
+    private static boolean isLinearAtExit(JSONObject cur) {
+        JSONObject cursor = cur == null ? null : cur.getJSONObject("player").getJSONObject("cursor");
+        JSONObject pos = cursor == null ? null : cursor.getJSONObject("position");
+        return isLinearExitAt(cur, pos);
+    }
+
+    /** r5 岁兽残识特殊空区（zone1003 / module.sky）节点带 prev/type/state，不走普通线状 next 校验。 */
+    private static boolean isSkyZone(JSONObject zone) {
+        if (zone == null) {
+            return false;
+        }
+        String id = zone.getString("id");
+        if (id != null && id.startsWith("zone_sky")) {
+            return true;
+        }
+        JSONObject nodes = zone.getJSONObject("nodes");
+        if (nodes != null) {
+            for (String k : nodes.keySet()) {
+                JSONObject n = nodes.getJSONObject(k);
+                if (n != null && n.containsKey("prev")) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLinearMoveTargetValidatable(JSONObject cur) {
+        JSONObject cursor = cur == null ? null : cur.getJSONObject("player").getJSONObject("cursor");
+        if (cursor == null) {
+            return true;
+        }
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject z = zones == null ? null : zones.getJSONObject(String.valueOf(cursor.getIntValue("zone")));
+        return !isSkyZone(z);
+    }
+
+    private static int nextPendingIndex(JSONArray pending, String prefix) {
+        int max = 0;
+        if (pending != null) {
+            for (int i = 0; i < pending.size(); i++) {
+                JSONObject p = pending.getJSONObject(i);
+                String idx = p == null ? null : p.getString("index");
+                if (idx != null && idx.startsWith(prefix + "_")) {
+                    try {
+                        max = Math.max(max, Integer.parseInt(idx.substring(prefix.length() + 1)));
+                    } catch (Exception ignore) {
+                    }
+                }
+            }
+        }
+        return max + 1;
+    }
+
+    /**
+     * 进入线状地图后的初始/新层状态：cursor.position=null、trace 保留（跨层累计，官服 r4 实证）、
+     * WAIT_MOVE；并按主题追加：
+     *  - rogue_2 新层（非首层）：DICE 待办（官服 GF 2105：zone1001/1002/1003 进入后 pending=DICE）
+     *  - rogue_5：DRAW_COPPER 待办（官服 CN 063-15 / 068-21 / 077-17：进新层后先抽铜钱）
+     */
+    private static void ensureLinearEntryState(JSONObject userData, JSONObject cur, String theme, int level) {
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("position", null);
+        JSONArray trace = player.getJSONArray("trace");
+        if (trace == null) {
+            player.put("trace", new JSONArray());
+        }
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        // 保证新层是线状规范化后的布局（zone_end/refresh）；索引按 cursor.zone（动态顺延），不再假设 1000+level-1
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject z = zones == null ? null : zones.getJSONObject(String.valueOf(cursor.getIntValue("zone")));
+        if (z != null) {
+            com.hypergryph.arknights.core.function.RogueMapGen.normalizeLinearZone(z, theme, level);
+        }
+        ensureBattleStages(cur, theme);
+        if ("rogue_2".equals(theme) && level > 1) {
+            pushDiceIfNeeded(cur, theme, player);
+        }
+        if ("rogue_3".equals(theme)) {
+            // 官服 r3：每次进层（含首层）state=PENDING, pending=[PREDICT{predict:{}}]，由 /rlv2/confirmPredict 清除
+            JSONArray pend = player.getJSONArray("pending");
+            if (pend == null) {
+                pend = new JSONArray();
+                player.put("pending", pend);
+            }
+            JSONObject content = new JSONObject(true);
+            content.put("predict", new JSONObject(true));
+            JSONObject p = new JSONObject(true);
+            p.put("index", "e_" + nextPendingIndex(pend, "e"));
+            p.put("type", "PREDICT");
+            p.put("content", content);
+            pend.add(p);
+            player.put("state", "PENDING");
+        }
+        if ("rogue_5".equals(theme)) {
+            pushDrawCopperPending(cur, null);
+        }
+    }
+
+    /**
+     * rogue_5 岁兽残识/铜钱抽取待办（官服 063-15/068-21/077-17：pending 为 DRAW_COPPER，content 顶层
+     * {copper:[...],divineGroupId,divineEventId,hitReason,exchangeInfo[,rewards]}）。
+     * 目前只发最小合法结构（空 copper；客户端/copperDraw 确认后清 pending），后续接铜钱袋抽取。
+     */
+    private static void pushDrawCopperPending(JSONObject cur, JSONArray rewards) {
+        JSONObject player = cur.getJSONObject("player");
+        JSONArray pending = player.getJSONArray("pending");
+        if (pending == null) {
+            pending = new JSONArray();
+            player.put("pending", pending);
+        }
+        for (int i = 0; i < pending.size(); i++) {
+            JSONObject p = pending.getJSONObject(i);
+            if (p != null && "DRAW_COPPER".equals(p.getString("type"))) {
+                return;
+            }
+        }
+        // 官服 CN 38.7.61：content 是 {drawCopper:{copper:[3 个铜钱袋 key],divineGroupId,divineEventId,hitReason,exchangeInfo[,rewards]}}
+        JSONObject module = cur.getJSONObject("module");
+        if (module == null) {
+            module = new JSONObject(true);
+            cur.put("module", module);
+        }
+        JSONObject copper = module.getJSONObject("copper");
+        if (copper == null) {
+            seedCopperModule(cur, "rogue_5");
+            copper = module.getJSONObject("copper");
+        }
+        JSONArray coins = new JSONArray();
+        JSONObject bag = copper == null ? null : copper.getJSONObject("bag");
+        if (bag != null) {
+            for (String ck : bag.keySet()) {
+                JSONObject coin = bag.getJSONObject(ck);
+                if (coin == null || coin.getBooleanValue("isDrawn")) {
+                    continue;
+                }
+                if (coins.size() >= 3) {
+                    break;
+                }
+                coin.put("isDrawn", true);
+                coins.add(ck);
+            }
+        }
+        JSONObject draw = new JSONObject(true);
+        draw.put("copper", coins);
+        draw.put("divineGroupId", "rogue_5_nextlevel_1");
+        draw.put("divineEventId", "rogue_5_levelEVE_2");
+        draw.put("hitReason", new JSONObject(true));
+        draw.put("exchangeInfo", new JSONArray());
+        if (rewards != null && !rewards.isEmpty()) {
+            draw.put("rewards", rewards);
+        }
+        JSONObject content = new JSONObject(true);
+        content.put("drawCopper", draw);
+        JSONObject p = new JSONObject(true);
+        p.put("index", "e_" + nextPendingIndex(pending, "e"));
+        p.put("type", "DRAW_COPPER");
+        p.put("content", content);
+        pending.add(0, p);
+        player.put("pending", pending);
+        player.put("state", "PENDING");
+    }
+
+    private static void seedSkyModule(JSONObject cur, String theme) {
+        if (!"rogue_5".equals(theme)) {
+            return;
+        }
+        JSONObject module = cur.getJSONObject("module");
+        if (module == null) {
+            module = new JSONObject(true);
+            cur.put("module", module);
+        }
+        if (module.getJSONObject("sky") == null) {
+            JSONObject sky = new JSONObject(true);
+            sky.put("zones", new JSONObject(true));
+            module.put("sky", sky);
+        }
+    }
+
+    private static void seedCopperModule(JSONObject cur, String theme) {
+        if (!"rogue_5".equals(theme)) {
+            return;
+        }
+        JSONObject module = cur.getJSONObject("module");
+        if (module == null) {
+            module = new JSONObject(true);
+            cur.put("module", module);
+        }
+        if (module.getJSONObject("copper") != null) {
+            return;
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        JSONObject mods = themeModules(theme);
+        JSONObject copperDef = mods == null ? null : mods.getJSONObject("copper");
+        JSONObject copperData = copperDef == null ? null : copperDef.getJSONObject("copperData");
+        if (copperData != null) {
+            for (String id : copperData.keySet()) {
+                if (id.contains("_B_") && id.endsWith("_a")) {
+                    ids.add(id);
+                }
+            }
+        }
+        java.util.Collections.sort(ids);
+        JSONObject bag = new JSONObject(true);
+        int now = (int) ArknightsApplication.getTimestamp();
+        for (int i = 0; i < 7; i++) {
+            String cid;
+            if (!ids.isEmpty()) {
+                cid = ids.get((i * 3 + 1) % ids.size());
+            } else {
+                cid = "rogue_5_copper_B_0" + (1 + (i % 9)) + "_a";
+            }
+            JSONObject coin = new JSONObject(true);
+            coin.put("id", cid);
+            coin.put("isDrawn", false);
+            coin.put("layer", -1);
+            coin.put("countDown", -1);
+            coin.put("ts", now);
+            bag.put("c_" + i, coin);
+        }
+        JSONObject copper = new JSONObject(true);
+        copper.put("bag", bag);
+        copper.put("redrawCost", 0);
+        copper.put("redrawFreezeCnt", 2);
+        module.put("copper", copper);
+    }
+
+    /**
+     * r1–r5 线状图：通过当前层出口后应进入的下一层（0 = 本局结束/触发结局）。
+     * 按 PRTS 结局/隐藏层规则精确路由（不能只用 targetMax 逐层 +1）：
+     *  - r1 f5 + 初幕/恍悟 → f6 渴欲大厅；否则结束。
+     *  - r2 f5 + 深蓝之心/决心观望犹疑 → f6 幽海丛林(zone_6)；绀碧摇篮(zone_7)是第4层误入奇境的侧层，不是顺序层。
+     *  - r3 f5：维度流质→f7 永恒之尘；否则无垠赠礼→f6 远见之构；f6 持有维度流质→f7；否则结束。
+     *  - r4 f5：时与光→f6 辉光天顶；否则阿纳萨羯磨→f7 逍遥兰若；否则无终之钥→f8 无终安息；否则结束；
+     *         f6/f7 持有无终之钥→f8；f8 → 结束。
+     *  - r5 f5：追忆仪+云与漆→f6 始末陵；追忆仪+无墨长卷→f7 明灭顶；仅追忆仪→f8 来去处；
+     *         否则云与漆→f6；无墨长卷→f7；f6/f7 持有追忆仪→f8；f8 → 结束。
+     */
+    private static int nextLinearFloor(JSONObject cur, String theme, int lv) {
+        java.util.Set<String> have = ownedRunRelics(cur);
+        JSONObject eflags = endingFlags(cur);
+        switch (theme == null ? "" : theme) {
+            case "rogue_1":
+                if (lv == 5 && (have.contains("rogue_1_relic_n02") || have.contains("rogue_1_relic_m21"))) {
+                    return 6;
+                }
+                return 0;
+            case "rogue_2":
+                if (lv == 5 && (have.contains("rogue_2_relic_curse_8")
+                        || have.contains("rogue_2_relic_grace_88") || have.contains("rogue_2_relic_grace_89")
+                        || have.contains("rogue_2_relic_grace_90")
+                        || eflags.getBooleanValue("ro2_end3") || eflags.getBooleanValue("ro2_end4"))) {
+                    return 6;
+                }
+                return 0;
+            case "rogue_3": {
+                boolean dim = have.contains("rogue_3_relic_boss_4b");
+                boolean gift = have.contains("rogue_3_relic_boss_2");
+                if (lv == 5) {
+                    if (dim) return 7;
+                    if (gift) return 6;
+                    return 0;
+                }
+                if (lv == 6 && dim) {
+                    return 7;
+                }
+                return 0;
+            }
+            case "rogue_4": {
+                boolean time = have.contains("rogue_4_relic_final_4");
+                boolean ana = have.contains("rogue_4_relic_final_6");
+                boolean key = have.contains("rogue_4_relic_final_11") || have.contains("rogue_4_relic_final_8")
+                        || have.contains("rogue_4_relic_final_9") || have.contains("rogue_4_relic_final_10");
+                if (lv == 5) {
+                    if (time) return 6;
+                    if (ana) return 7;
+                    if (key) return 8;
+                    return 0;
+                }
+                if ((lv == 6 || lv == 7) && key) {
+                    return 8;
+                }
+                return 0;
+            }
+            case "rogue_5": {
+                boolean mem = have.contains("rogue_5_relic_final_7") || hasAnyPrefix(have, "rogue_5_feature_ending_5")
+                        || eflags.getBooleanValue("ro5_end5");
+                boolean scroll = have.contains("rogue_5_relic_final_6");
+                boolean paint = have.contains("rogue_5_relic_final_1");
+                if (lv == 5) {
+                    if (mem && paint) return 6;
+                    if (mem && scroll) return 7;
+                    if (mem) return 8;
+                    if (paint) return 6;
+                    if (scroll) return 7;
+                    return 0;
+                }
+                if (lv == 6) {
+                    if (mem) return 8;
+                    if (scroll) return 7;
+                    return 0;
+                }
+                if (lv == 7 && mem) {
+                    return 8;
+                }
+                return 0;
+            }
+            default:
+                return 0;
+        }
+    }
+
+    /** 线状地图：在出口节点完成内容后进入下一层；最后一层则推 GAME_SETTLE（success=1）。 */
+    private static boolean advanceLinearExit(JSONObject userData, JSONObject cur, String theme, String reason) {
+        if (!isLinearTheme(theme) || !isLinearAtExit(cur)) {
+            return false;
+        }
+        // r2 绀碧摇篮侧层：出口通关是「返回原区域」，不是顺序进下一层
+        if ("rogue_2".equals(theme) && isR2SideZone(cur) && returnFromR2Side(cur)) {
+            return true;
+        }
+        // r3 深埋迷境侧层：出口（type16 REST zone_end）→ 返回树篱之途节点
+        if ("rogue_3".equals(theme) && isR3SideZone(cur) && returnFromR3Side(cur)) {
+            return true;
+        }
+        // r4 诡谲断章侧层：事件/商店/紧急作战出口 → 返回进入时节点
+        if ("rogue_4".equals(theme) && isR4SideZone(cur) && returnFromR4Side(cur)) {
+            return true;
+        }
+        JSONObject player = cur.getJSONObject("player");
+        int lv = currentLevel(cur);
+        int nextLv = nextLinearFloor(cur, theme, lv);
+        if (nextLv <= 0) {
+            String ending = resolveEndingAllThemes(cur, theme, lv, defaultEnding(theme));
+            player.put("toEnding", ending);
+            JSONObject content = buildGiveUpSettleContent(cur, userData);
+            content.put("success", 1);
+            JSONObject rr = content.getJSONObject("result");
+            if (rr != null) {
+                JSONObject bb = rr.getJSONObject("brief");
+                if (bb != null) {
+                    bb.put("success", 1);
+                    bb.put("over", true);
+                    bb.put("ending", ending);
+                    bb.put("level", lv);
+                    bb.put("endZoneId", "zone_" + lv);
+                }
+            }
+            JSONObject settlePend = new JSONObject(true);
+            settlePend.put("index", "e_" + (nextPendingIndex(player.getJSONArray("pending"), "e") + 88));
+            settlePend.put("type", "GAME_SETTLE");
+            settlePend.put("content", content);
+            JSONArray pendArr = new JSONArray();
+            pendArr.add(settlePend);
+            player.put("pending", pendArr);
+            player.put("state", "PENDING");
+            ArknightsApplication.LOGGER.info("[rlv2] 线状图最后一层（{}，第 {} 层）→ 结局 {}，推 GAME_SETTLE",
+                    theme, lv, ending);
+            return true;
+        }
+        ArknightsApplication.LOGGER.info("[rlv2] 线状图层出口（{}，第 {} 层，reason={}）→ 进入第 {} 层",
+                theme, lv, reason, nextLv);
+        // enterZone 对 r1–r5 已调用 ensureLinearEntryState（含 r2 DICE / r3 PREDICT / r5 DRAW_COPPER），不要重复调用
+        enterZone(userData, cur, nextLv);
+        return true;
+    }
+
+    // ───────────────────── 2026-12-20 rogue_5 岁兽残识（zone_sky_1）特殊空区 ─────────────────────
+
+    private static JSONObject currentZoneObj(JSONObject cur) {
+        JSONObject cursor = cur == null ? null : cur.getJSONObject("player").getJSONObject("cursor");
+        JSONObject zones = cur == null || cur.getJSONObject("map") == null ? null : cur.getJSONObject("map").getJSONObject("zones");
+        return cursor == null || zones == null ? null : zones.getJSONObject(String.valueOf(cursor.getIntValue("zone")));
+    }
+
+    private static boolean isCurrentSkyZone(JSONObject cur) {
+        return isSkyZone(currentZoneObj(cur));
+    }
+
+    private static JSONObject SKY_TEMPLATE;
+
+    private static synchronized JSONObject skyTemplate() {
+        if (SKY_TEMPLATE == null) {
+            String path = System.getProperty("user.dir") + "/data/rlv2_sky_zone.json";
+            try {
+                SKY_TEMPLATE = JSONObject.parseObject(
+                        new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                                java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[rlv2] 读取 rlv2_sky_zone.json 失败: {}", e.toString());
+                SKY_TEMPLATE = new JSONObject(true);
+            }
+        }
+        return SKY_TEMPLATE;
+    }
+
+    private static JSONObject SKY2_TEMPLATE;
+
+    /** 岁兽残识·今昔境（zone_sky_2）：PRTS 5×5=25 节点，起点在最左列中央 (0,2) */
+    private static synchronized JSONObject skyTemplate2() {
+        if (SKY2_TEMPLATE == null) {
+            JSONObject zone = new JSONObject(true);
+            zone.put("id", "zone_sky_2");
+            zone.put("index", 1003);
+            zone.put("type", 1);
+            zone.put("variation", new JSONArray());
+            JSONObject nodes = new JSONObject(true);
+            int cols = 5, rows = 5;
+            for (int x = 0; x < cols; x++) {
+                for (int y = 0; y < rows; y++) {
+                    JSONObject nd = new JSONObject(true);
+                    String k = String.valueOf(x * 100 + y);
+                    nd.put("index", k);
+                    JSONObject p = new JSONObject(true);
+                    p.put("x", x);
+                    p.put("y", y);
+                    nd.put("pos", p);
+                    JSONArray prev = new JSONArray();
+                    JSONArray next = new JSONArray();
+                    if (x > 0) {
+                        JSONObject q = new JSONObject(true);
+                        q.put("x", x - 1);
+                        q.put("y", y);
+                        prev.add(q);
+                    }
+                    if (x < cols - 1) {
+                        JSONObject q = new JSONObject(true);
+                        q.put("x", x + 1);
+                        q.put("y", y);
+                        next.add(q);
+                    }
+                    if (y > 0) {
+                        JSONObject q = new JSONObject(true);
+                        q.put("x", x);
+                        q.put("y", y - 1);
+                        prev.add(q);
+                    }
+                    if (y < rows - 1) {
+                        JSONObject q = new JSONObject(true);
+                        q.put("x", x);
+                        q.put("y", y + 1);
+                        next.add(q);
+                    }
+                    nd.put("prev", prev);
+                    nd.put("next", next);
+                    nd.put("type", 0);
+                    nodes.put(k, nd);
+                }
+            }
+            zone.put("nodes", nodes);
+            SKY2_TEMPLATE = zone;
+        }
+        return SKY2_TEMPLATE;
+    }
+
+    /**
+     * 今昔境节点类型（PRTS：在是非境基础上固定种类数量；传说×2、筹谋×1、易与×1、故肆×1、
+     * 杂疑/祸乱/拾遗若干；非祸乱可能入卷）。数值对齐 module.sky 位枚举：
+     * 1 祸乱、2 强祸乱、4 杂疑、8 起点、16 拾遗、32 易与、64 筹谋、128 传说、512 故肆。
+     */
+    private static int sky2TypeFor(String key) {
+        // 客户端 Torappu.RoguelikeSkyZoneNodeType：ORIGIN=1,BATTLE=2,TRIAL_GATE=4,INCIDENT=8,TREASURE=16,
+        // SHOP=32,SACRIFICE=64,ENTERTAINMENT=128,MARKET=256,BATTLE_HARD=512,INCIDENT_BOSS=1024,...
+        // 今昔境固定数量（PRTS）：杂疑12、祸乱7（全部 BATTLE_HARD=512）、故肆1、传说2、筹谋1、易与1 + 起点1 = 25
+        switch (key == null ? "" : key) {
+            case "2": return 1;                                  // 起点 ORIGIN (0,2)
+            case "200": case "204": return 8;                    // 传说×2
+            case "202": return 32;                               // 易与×1
+            case "402": return 64;                               // 筹谋×1
+            case "403": return 256;                              // 故肆×1
+            case "100": case "300": case "1": case "401":
+            case "3": case "104": case "304": return 512;        // 祸乱×7（全部强祸乱 512）
+            default: return 4;                                   // 杂疑×12
+        }
+    }
+
+    private static boolean isSky2Zone(JSONObject z) {
+        return z != null && "zone_sky_2".equals(z.getString("id"));
+    }
+
+    private static JSONObject skyZoneState(JSONObject cur, int zkey, boolean create) {
+        JSONObject module = cur.getJSONObject("module");
+        if (module == null) {
+            if (!create) {
+                return null;
+            }
+            module = new JSONObject(true);
+            cur.put("module", module);
+        }
+        JSONObject sky = module.getJSONObject("sky");
+        if (sky == null) {
+            if (!create) {
+                return null;
+            }
+            sky = new JSONObject(true);
+            sky.put("zones", new JSONObject(true));
+            module.put("sky", sky);
+        }
+        JSONObject zones = sky.getJSONObject("zones");
+        if (zones == null) {
+            if (!create) {
+                return null;
+            }
+            zones = new JSONObject(true);
+            sky.put("zones", zones);
+        }
+        JSONObject state = zones.getJSONObject(String.valueOf(zkey));
+        if (state == null && create) {
+            state = new JSONObject(true);
+            state.put("ap", 6);
+            state.put("nodes", new JSONObject(true));
+            JSONObject pad = new JSONObject(true);
+            pad.put("left", 0);
+            pad.put("right", 0);
+            state.put("mapExPad", pad);
+            zones.put(String.valueOf(zkey), state);
+        }
+        return state;
+    }
+
+    /**
+     * 岁兽残识节点类型（客户端枚举 Torappu.RoguelikeSkyZoneNodeType）：
+     * 1 ORIGIN 起点、2 BATTLE 祸乱、4 TRIAL_GATE 杂疑、8 INCIDENT 传说、16 TREASURE 拾遗、32 SHOP 易与、
+     * 64 SACRIFICE 筹谋、128 ENTERTAINMENT 常乐、256 MARKET 故肆、512 BATTLE_HARD 强祸乱、1024/2048 特殊传说。
+     * 是非境的 202/301 是传说(8)，302 是起点(1)，303 是拾遗(16)，402/203 是易与(32)，204/403 是杂疑(4)，304 是常乐(128)。
+     */
+    private static int skyTypeFor(String key) {
+        switch (key == null ? "" : key) {
+            case "302": return 1;
+            case "202": case "301": return 8;
+            case "303": return 16;
+            case "304": return 128;
+            case "402": case "203": return 32;
+            case "204": case "403": return 4;
+            case "104": case "201": case "300": case "401": return 2;
+            default:
+                int h = Math.abs((key == null ? "0" : key).hashCode());
+                int[] pool = {2, 4, 8, 16, 32, 64, 128, 256, 512};
+                return pool[h % pool.length];
+        }
+    }
+
+    private static String skyStageFor(JSONObject cur, String key) {
+        JSONObject details = themeDetails("rogue_5");
+        JSONObject stages = details == null ? null : details.getJSONObject("stages");
+        if (stages == null) {
+            return null;
+        }
+        java.util.List<String> sv = new java.util.ArrayList<>();
+        java.util.List<String> n3 = new java.util.ArrayList<>();
+        for (String id : stages.keySet()) {
+            if (id.startsWith("ro5_sv_")) {
+                sv.add(id);
+            } else if (id.startsWith("ro5_n_3_")) {
+                n3.add(id);
+            }
+        }
+        java.util.Collections.sort(sv);
+        java.util.Collections.sort(n3);
+        java.util.List<String> pool = sv.isEmpty() ? n3 : sv;
+        if (pool.isEmpty()) {
+            return null;
+        }
+        int h = Math.abs((key == null ? "0" : key).hashCode());
+        return pool.get(h % pool.size());
+    }
+
+    /** 揭示单个天空节点：module.sky.zones[key].nodes[id] set type/state=1，商店/事件补字段 */
+    private static void skyRevealNode(JSONObject cur, int zkey, String nodeKey) {
+        JSONObject zone = currentZoneObj(cur);
+        if (zone == null) {
+            return;
+        }
+        // 注意：调用时可能刚切层，按 zkey 取 zone
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject z = zones == null ? null : zones.getJSONObject(String.valueOf(zkey));
+        if (z == null) {
+            return;
+        }
+        JSONObject state = skyZoneState(cur, zkey, true);
+        JSONObject nodes = state.getJSONObject("nodes");
+        if (nodes == null) {
+            nodes = new JSONObject(true);
+            state.put("nodes", nodes);
+        }
+        JSONObject sn = nodes.getJSONObject(nodeKey);
+        if (sn == null) {
+            sn = new JSONObject(true);
+            nodes.put(nodeKey, sn);
+        }
+        int oldState = sn.getIntValue("state");
+        if (oldState != 0) {
+            return;
+        }
+        int type = sn.getIntValue("type");
+        if (type == 0) {
+            type = skyTypeFor(nodeKey);
+        }
+        sn.put("type", type);
+        sn.put("state", 1);
+        if (type == 16) {
+            sn.put("sceneSubType", 5);
+        } else if (type == 128) {
+            sn.put("sceneSubType", 3);
+        } else if (type == 8 || type == 4) {
+            sn.put("sceneSubType", 0);
+        }
+        if (type == 32) {
+            sn.put("shopIsEmpty", false);
+            sn.put("shopRefreshShow", false);
+            sn.put("shopRefreshCnt", 3);
+            sn.put("shopRefreshCost", 1);
+            sn.put("shopGoodIds", new JSONArray());
+        }
+        // 战斗节点把 stage 写进 map 节点（官服：401→ro5_sv_6_b 等）
+        if (type == 1 || type == 2) {
+            JSONObject mn = z.getJSONObject("nodes") == null ? null : z.getJSONObject("nodes").getJSONObject(nodeKey);
+            if (mn != null && (mn.getString("stage") == null || mn.getString("stage").isEmpty())) {
+                String st = skyStageFor(cur, nodeKey);
+                if (st != null) {
+                    mn.put("stage", st);
+                }
+            }
+        }
+    }
+
+    private static void skyRevealNeighbors(JSONObject cur, int zkey, String nodeKey) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject z = zones == null ? null : zones.getJSONObject(String.valueOf(zkey));
+        JSONObject mn = z == null || z.getJSONObject("nodes") == null ? null : z.getJSONObject("nodes").getJSONObject(nodeKey);
+        if (mn == null) {
+            return;
+        }
+        for (String field : new String[]{"prev", "next"}) {
+            JSONArray arr = mn.getJSONArray(field);
+            if (arr == null) {
+                continue;
+            }
+            for (int i = 0; i < arr.size(); i++) {
+                JSONObject p = arr.getJSONObject(i);
+                if (p == null) {
+                    continue;
+                }
+                skyRevealNode(cur, zkey, String.valueOf(p.getIntValue("x") * 100 + p.getIntValue("y")));
+            }
+        }
+    }
+
+    /**
+     * r5 入卷：选定一名干员（请求带 charInstId/instId/charId 则用；否则取 troop 里第一个未入卷的 NORMAL 干员），
+     * 记入 record.r5Enrolled、干员标 _r5Enrolled=true（之后不可参与战斗，直到大狩维天回归）。
+     * @return 入卷干员 charId；没有可选干员返回 null
+     */
+    private static String r5EnrollChar(JSONObject cur, JSONObject body) {
+        JSONObject troop = cur.getJSONObject("troop");
+        JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
+        if (chars == null || chars.isEmpty()) {
+            return null;
+        }
+        String wantInst = body == null ? null : body.getString("charInstId");
+        if (wantInst == null && body != null) {
+            wantInst = body.getString("instId");
+        }
+        String wantChar = body == null ? null : body.getString("charId");
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null) {
+            rec = new JSONObject(true);
+            cur.put("record", rec);
+        }
+        JSONArray enrolled = rec.getJSONArray("r5Enrolled");
+        if (enrolled == null) {
+            enrolled = new JSONArray();
+            rec.put("r5Enrolled", enrolled);
+        }
+        JSONObject picked = null;
+        String pickedKey = null;
+        for (String k : chars.keySet()) {
+            JSONObject ch = chars.getJSONObject(k);
+            if (ch == null) {
+                continue;
+            }
+            boolean isNormal = ch.getString("type") == null || "NORMAL".equals(ch.getString("type"));
+            if (!isNormal || ch.getBooleanValue("_r5Enrolled")) {
+                continue;
+            }
+            if (wantInst != null && wantInst.equals(k)) {
+                picked = ch;
+                pickedKey = k;
+                break;
+            }
+            if (wantChar != null && wantChar.equals(ch.getString("charId"))) {
+                picked = ch;
+                pickedKey = k;
+                break;
+            }
+            if (picked == null) {
+                picked = ch;
+                pickedKey = k;
+            }
+        }
+        if (picked == null) {
+            return null;
+        }
+        // 入卷=暂时离开：从 troop.chars 移除（无法参与后续战斗），完整快照存入 record.r5Enrolled 供回归时恢复
+        JSONObject snapshot = JSONObject.parseObject(picked.toJSONString());
+        snapshot.remove("_r5Enrolled");
+        JSONObject e = new JSONObject(true);
+        e.put("instId", pickedKey);
+        e.put("charId", picked.getString("charId"));
+        e.put("ts", ArknightsApplication.getTimestamp());
+        e.put("char", snapshot);
+        enrolled.add(e);
+        chars.remove(pickedKey);
+        ArknightsApplication.LOGGER.info("[rlv2] r5 入卷：{}（instId={}）暂时离队，累计入卷 {} 人",
+                picked.getString("charId"), pickedKey, enrolled.size());
+        return picked.getString("charId");
+    }
+
+    /**
+     * r5 大狩维天完成：非入卷干员全部禁用（从 troop.chars 移除），先前入卷干员全部回归（清 _r5Enrolled）。
+     */
+    private static void r5GrandHuntComplete(JSONObject cur) {
+        JSONObject rec = cur.getJSONObject("record");
+        JSONArray enrolled = rec == null ? null : rec.getJSONArray("r5Enrolled");
+        if (enrolled == null || enrolled.isEmpty()) {
+            ArknightsApplication.LOGGER.info("[rlv2] 大狩维天：无入卷干员，跳过禁用/回归");
+            return;
+        }
+        JSONObject troop = cur.getJSONObject("troop");
+        if (troop == null) {
+            troop = new JSONObject(true);
+            cur.put("troop", troop);
+        }
+        JSONObject chars = troop.getJSONObject("chars");
+        if (chars == null) {
+            chars = new JSONObject(true);
+            troop.put("chars", chars);
+        }
+        // 1) 入卷干员全部回归（快照恢复 + 进阶嘉奖：evolvePhase+1，最高精英2）
+        java.util.Set<String> restoredKeys = new java.util.HashSet<>();
+        for (int i = 0; i < enrolled.size(); i++) {
+            JSONObject e = enrolled.getJSONObject(i);
+            if (e == null) {
+                continue;
+            }
+            String instId = e.getString("instId");
+            JSONObject snap = e.getJSONObject("char");
+            if (instId == null || snap == null) {
+                continue;
+            }
+            JSONObject ch = JSONObject.parseObject(snap.toJSONString());
+            int ev = ch.getIntValue("evolvePhase");
+            if (ev < 2) {
+                ch.put("evolvePhase", ev + 1);
+            }
+            ch.put("_r5Promoted", true);
+            ch.remove("_r5Enrolled");
+            ch.put("instId", instId);
+            ch.put("troopInstId", instId);
+            chars.put(instId, ch);
+            restoredKeys.add(instId);
+        }
+        // 2) 所有非入卷 NORMAL 干员禁用（从 troop.chars 移除；ASSIST 保留）
+        java.util.List<String> removeKeys = new java.util.ArrayList<>();
+        for (String k : chars.keySet()) {
+            if (restoredKeys.contains(k)) {
+                continue;
+            }
+            JSONObject ch = chars.getJSONObject(k);
+            if (ch != null && (ch.getString("type") == null || "NORMAL".equals(ch.getString("type")))) {
+                removeKeys.add(k);
+            }
+        }
+        for (String k : removeKeys) {
+            chars.remove(k);
+        }
+        if (rec != null) {
+            rec.put("r5Returned", true);
+        }
+        ArknightsApplication.LOGGER.info("[rlv2] 大狩维天：入卷干员 {} 人回归（进阶嘉奖），非入卷干员 {} 人禁用",
+                restoredKeys.size(), removeKeys.size());
+    }
+
+    /** r5 误入奇境节点对应的 portal 场景：f1→portal1、f3 中段(202)→portal3、f4→portal2、f7→portal5 */
+    private static String r5SpecialZoneScene(JSONObject cur, JSONObject node) {
+        int lv = currentLevel(cur);
+        String idx = node == null ? null : String.valueOf(node.get("index"));
+        // f7 明灭顶的误入奇境是特殊版本「古今交汇」→ 今昔境（scene_ro5_portalboss_enter），不是普通 portal5
+        if (lv == 7) {
+            return "scene_ro5_portalboss_enter";
+        }
+        int portal = 1;
+        if ("202".equals(idx)) {
+            portal = 3;
+        } else if (lv == 4) {
+            portal = 2;
+        } else if (lv == 3) {
+            portal = 3;
+        }
+        JSONObject details = themeDetails("rogue_5");
+        JSONObject scenes = details == null ? null : details.getJSONObject("choiceScenes");
+        String sid = "scene_ro5_portal" + portal + "_enter";
+        if (scenes != null && !scenes.containsKey(sid)) {
+            sid = "scene_ro5_portal1_enter";
+        }
+        return sid;
+    }
+
+    /** 进入岁兽残识特殊空区：zone_sky_1（index=1000+zones.size()，占 1003）+ module.sky + 初始揭示 + DRAW_COPPER */
+    private static boolean enterSkyZone(JSONObject userData, JSONObject cur, int entryZone, JSONObject entryPos, boolean entryIsExit) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject tpl = skyTemplate();
+        if (tpl == null || tpl.isEmpty()) {
+            return false;
+        }
+        JSONObject zone = JSONObject.parseObject(tpl.toJSONString());
+        int index = 1000 + zones.size();
+        while (zones.containsKey(String.valueOf(index))) {
+            index++;
+        }
+        zone.put("index", index);
+        zone.put("id", "zone_sky_1");
+        zone.put("type", 1);
+        if (zone.getJSONArray("variation") == null) {
+            zone.put("variation", new JSONArray());
+        }
+        zones.put(String.valueOf(index), zone);
+        seedSkyModule(cur, "rogue_5");
+        JSONObject state = skyZoneState(cur, index, true);
+        state.put("ap", 6);
+        JSONObject snodes = new JSONObject(true);
+        JSONObject mapNodes = zone.getJSONObject("nodes");
+        if (mapNodes != null) {
+            for (String nk : mapNodes.keySet()) {
+                JSONObject sn = new JSONObject(true);
+                sn.put("type", 0);
+                sn.put("state", 0);
+                snodes.put(nk, sn);
+            }
+        }
+        state.put("nodes", snodes);
+        JSONObject pad = new JSONObject(true);
+        pad.put("left", 0);
+        pad.put("right", 0);
+        state.put("mapExPad", pad);
+        state.put("_entryZone", entryZone);
+        state.put("_entryPos", entryPos == null ? null : JSONObject.parseObject(entryPos.toJSONString()));
+        state.put("_entryIsExit", entryIsExit);
+
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("zone", index);
+        cursor.put("position", null);
+        player.put("state", "WAIT_MOVE");
+        player.put("pending", new JSONArray());
+        // 初始揭示：中心 302（state=3）+ 四邻 202/301/303/402（type 8/8/16/32）
+        skyRevealNode(cur, index, "302");
+        JSONObject sn302 = state.getJSONObject("nodes").getJSONObject("302");
+        if (sn302 != null) {
+            sn302.put("state", 3);
+        }
+        skyRevealNeighbors(cur, index, "302");
+        // 中心已揭示的四个邻居（若 prev/next 没覆盖全，补上）
+        for (String k : new String[]{"202", "301", "303", "402"}) {
+            skyRevealNode(cur, index, k);
+        }
+        pushDrawCopperPending(cur, null);
+        ArknightsApplication.LOGGER.info("[rlv2] 进入岁兽残识 zone_sky_1 index={} 入口层={} 坐标={}（isExit={}）",
+                index, entryZone, entryPos, entryIsExit);
+        return true;
+    }
+
+    /**
+     * 进入今昔境（zone_sky_2）：PRTS 5×5=25 节点，起点左列中央 (0,2)，起点+四邻揭示；
+     * 烛火=baseCandle（古今交汇：融入残识 7 / 燃烛或该考量行动了 6 / 直接 7）；每步消耗1点，耗尽返回。
+     */
+    private static boolean enterSky2Zone(JSONObject userData, JSONObject cur, int entryZone, JSONObject entryPos, int baseCandle) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject tpl = skyTemplate2();
+        if (tpl == null || tpl.isEmpty()) {
+            return false;
+        }
+        JSONObject zone = JSONObject.parseObject(tpl.toJSONString());
+        int index = 1000 + zones.size();
+        while (zones.containsKey(String.valueOf(index))) {
+            index++;
+        }
+        zone.put("index", index);
+        zone.put("id", "zone_sky_2");
+        zone.put("type", 1);
+        zones.put(String.valueOf(index), zone);
+        seedSkyModule(cur, "rogue_5");
+        JSONObject state = skyZoneState(cur, index, true);
+        state.put("ap", Math.max(1, baseCandle));
+        JSONObject snodes = new JSONObject(true);
+        JSONObject mapNodes = zone.getJSONObject("nodes");
+        if (mapNodes != null) {
+            for (String nk : mapNodes.keySet()) {
+                JSONObject sn = new JSONObject(true);
+                sn.put("type", sky2TypeFor(nk));
+                sn.put("state", 0);
+                snodes.put(nk, sn);
+            }
+        }
+        state.put("nodes", snodes);
+        JSONObject pad = new JSONObject(true);
+        pad.put("left", 0);
+        pad.put("right", 0);
+        state.put("mapExPad", pad);
+        state.put("_entryZone", entryZone);
+        state.put("_entryPos", entryPos == null ? null : JSONObject.parseObject(entryPos.toJSONString()));
+        state.put("_entryIsExit", false);
+        state.put("_sky2", true);
+
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("zone", index);
+        cursor.put("position", null);
+        player.put("state", "WAIT_MOVE");
+        player.put("pending", new JSONArray());
+        // 起点 (0,2)=key "2" 已探明；揭示其相邻四格
+        JSONObject snStart = snodes.getJSONObject("2");
+        if (snStart != null) {
+            snStart.put("type", 8);
+            snStart.put("state", 3);
+            snStart.put("sceneSubType", 0);
+        }
+        skyRevealNode(cur, index, "2");
+        if (snStart != null) {
+            snStart.put("state", 3);
+        }
+        skyRevealNeighbors(cur, index, "2");
+        ArknightsApplication.LOGGER.info("[rlv2] 进入今昔境 zone_sky_2 index={} 烛火={} 入口层={} 坐标={}",
+                index, baseCandle, entryZone, entryPos);
+        return true;
+    }
+
+    /** 天空节点落地后的 pending：战斗=WAIT_MOVE、商店=BATTLE_SHOP、事件=SCENE */
+    private static void pushSkyNodePending(JSONObject cur) {
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        int zkey = cursor.getIntValue("zone");
+        JSONObject pos = cursor.getJSONObject("position");
+        if (pos == null) {
+            player.put("state", "WAIT_MOVE");
+            return;
+        }
+        String nodeKey = String.valueOf(pos.getIntValue("x") * 100 + pos.getIntValue("y"));
+        boolean sky2 = isSky2Zone(currentZoneObj(cur));
+        JSONObject state = skyZoneState(cur, zkey, true);
+        JSONObject nodes = state.getJSONObject("nodes");
+        JSONObject sn = nodes == null ? null : nodes.getJSONObject(nodeKey);
+        int type = sn == null ? 0 : sn.getIntValue("type");
+        player.put("pending", new JSONArray());
+        if (type == 1) {
+            // ORIGIN 起点：无场景，可直接继续探索
+            player.put("state", "WAIT_MOVE");
+            return;
+        }
+        if (type == 2 || type == 512) {
+            // BATTLE(2) / BATTLE_HARD(512)：等客户端调 moveAndBattleStart
+            JSONObject z = currentZoneObj(cur);
+            JSONObject mn = z == null || z.getJSONObject("nodes") == null ? null : z.getJSONObject("nodes").getJSONObject(nodeKey);
+            if (mn != null && (mn.getString("stage") == null || mn.getString("stage").isEmpty())) {
+                String st = skyStageFor(cur, nodeKey);
+                if (st != null) {
+                    mn.put("stage", st);
+                }
+            }
+            player.put("state", "WAIT_MOVE");
+            return;
+        }
+        if (type == 32) {
+            // SHOP 易与：走商店交互
+            JSONArray arr = buildShopPending(cur);
+            if (arr != null && !arr.isEmpty()) {
+                JSONObject pend = arr.getJSONObject(0);
+                JSONObject content = pend.getJSONObject("content");
+                if (content != null) {
+                    JSONObject shop = content.getJSONObject("shop");
+                    if (shop != null) {
+                        content.remove("shop");
+                        content.put("battleShop", shop);
+                        shop.put("id", "zonesky_1_shop_" + nodeKey);
+                        shop.put("canBattle", false);
+                        shop.put("hasBoss", true);
+                        shop.put("refreshCnt", 3);
+                        shop.put("refreshCost", 1);
+                        shop.put("showRefresh", false);
+                        shop.put("refreshMethod", "direct");
+                        shop.put("recycleCount", -1);
+                        JSONObject bank = shop.getJSONObject("bank");
+                        if (bank != null) {
+                            bank.put("open", false);
+                            bank.put("canPut", false);
+                            bank.put("canWithdraw", false);
+                            bank.put("cost", 0);
+                            bank.put("withdrawLimit", 0);
+                        }
+                        // 官服 077-19 实证：岁兽残识·易与以「目标生命」为价（priceId=rogue_5_hp，1~5 生命）；
+                        // 岁兽残识（sky1）第一个易与以 5 生命原价出售【无封长盒】final_5（ED4 入卷前置）。
+                        JSONArray sg = shop.getJSONArray("goods");
+                        if (sg != null) {
+                            JSONObject recSky = cur.getJSONObject("record");
+                            if (recSky == null) {
+                                recSky = new JSONObject(true);
+                                cur.put("record", recSky);
+                            }
+                            boolean firstSkyShop = !sky2 && !recSky.getBooleanValue("_r5FirstSkyShop");
+                            for (int gi = 0; gi < sg.size(); gi++) {
+                                JSONObject gg = sg.getJSONObject(gi);
+                                int rawP = Math.max(1, gg.getIntValue("priceCount"));
+                                int hpP = Math.max(1, Math.min(5, (rawP + 1) / 2));
+                                gg.put("priceId", "rogue_5_hp");
+                                gg.put("priceCount", hpP);
+                                gg.put("origCost", hpP);
+                                gg.put("displayPriceChg", false);
+                            }
+                            if (firstSkyShop) {
+                                JSONObject box = new JSONObject(true);
+                                box.put("index", "0");
+                                box.put("itemId", "rogue_5_relic_final_5");
+                                box.put("count", 1);
+                                box.put("priceId", "rogue_5_hp");
+                                box.put("priceCount", 5);
+                                box.put("origCost", 5);
+                                box.put("displayPriceChg", false);
+                                box.put("_retainDiscount", 1);
+                                JSONArray ng = new JSONArray();
+                                ng.add(box);
+                                for (int gi = 0; gi < sg.size() && ng.size() < 6; gi++) {
+                                    ng.add(sg.getJSONObject(gi));
+                                }
+                                for (int gi = 0; gi < ng.size(); gi++) {
+                                    ng.getJSONObject(gi).put("index", String.valueOf(gi));
+                                }
+                                shop.put("goods", ng);
+                                recSky.put("_r5FirstSkyShop", true);
+                                ArknightsApplication.LOGGER.info("[rlv2] 岁兽残识首个易与：上架【无封长盒】final_5（5 目标生命）");
+                            }
+                        }
+                    }
+                }
+                pend.put("type", "BATTLE_SHOP");
+                player.put("pending", arr);
+                player.put("state", "PENDING");
+                return;
+            }
+            player.put("state", "WAIT_MOVE");
+            return;
+        }
+        String sid = null;
+        if (type == 8) {
+            // INCIDENT 传说（spring/res6 两套传说事件）
+            sid = "scene_ro5_spring_enter";
+        } else if (type == 16) {
+            // TREASURE 拾遗
+            sid = "scene_ro5_trash5_enter";
+        } else if (type == 128) {
+            // ENTERTAINMENT 常乐
+            sid = "scene_ro5_ent1_enter";
+        } else if (type == 64) {
+            // SACRIFICE 筹谋
+            sid = "scene_ro5_swpp_enter";
+        } else if (type == 256) {
+            // MARKET 故肆
+            sid = "scene_ro5_marketsp_enter";
+        } else if (type == 4) {
+            // TRIAL_GATE 杂疑：今昔境用 lokksp（入卷/收藏品）；是非境用 lokk24/53
+            sid = sky2 ? "scene_ro5_lokksp_enter"
+                    : ("204".equals(nodeKey) ? "scene_ro5_lokk53_enter" : "scene_ro5_lokk24_enter");
+        }
+        if (sid != null) {
+            JSONArray scene = buildSceneById(cur, sid);
+            if (scene == null) {
+                scene = buildSceneByPrefix(cur, sid);
+            }
+            if (scene != null) {
+                player.put("pending", scene);
+                player.put("state", "PENDING");
+                return;
+            }
+            ArknightsApplication.LOGGER.warn("[rlv2] 岁兽残识场景构建失败: node={} type={} scene={}", nodeKey, type, sid);
+        }
+        player.put("state", "WAIT_MOVE");
+    }
+
+    /**
+     * 完成天空节点（离开场景/商店/战斗奖励后）：set state、ap-1、揭示 prev∪next 邻格；
+     * 泉（type8）/ap=0/提前离开 → 返回进入层入口坐标（入口是层出口则直接进下一层），并推 DRAW_COPPER。
+     * @return true=已离开天空层（调用方需输出 pushMessage rlv2LeaveSkyZone）
+     */
+    private static boolean completeSkyNode(JSONObject userData, JSONObject cur, String reason, String choice) {
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        int zkey = cursor.getIntValue("zone");
+        JSONObject z = currentZoneObj(cur);
+        if (!isSkyZone(z)) {
+            return false;
+        }
+        JSONObject state = skyZoneState(cur, zkey, false);
+        JSONObject pos = cursor.getJSONObject("position");
+        if (state == null || pos == null) {
+            return false;
+        }
+        String nodeKey = String.valueOf(pos.getIntValue("x") * 100 + pos.getIntValue("y"));
+        JSONObject nodes = state.getJSONObject("nodes");
+        JSONObject sn = nodes == null ? null : nodes.getJSONObject(nodeKey);
+        int type = sn == null ? 0 : sn.getIntValue("type");
+        if (sn != null) {
+            // SHOP 易与(32)/SACRIFICE 筹谋(64)/ENTERTAINMENT 常乐(128)/MARKET 故肆(256) 永久开放（state=2）
+            sn.put("state", (type == 32 || type == 64 || type == 128 || type == 256) ? 2 : 3);
+        }
+        int ap = state.getIntValue("ap");
+        // 官服实证：choice_ro5_lokk24_2 直接结束场景不扣 ap；今昔境杂疑「离开」choice_ro5_lokksp_2 同理不扣
+        boolean noApCost = "choice_ro5_lokk24_2".equals(choice) || "choice_ro5_lokksp_2".equals(choice);
+        if (!noApCost && ap > 0) {
+            ap--;
+        }
+        state.put("ap", ap);
+        skyRevealNeighbors(cur, zkey, nodeKey);
+        boolean sky2Now = isSky2Zone(z);
+        // 官方枚举 8=INCIDENT 传说（没有泉节点）：返回只靠烛火耗尽或主动离开
+        boolean isSpring = false;
+        boolean returnNow = "leave".equals(reason) || isSpring || ap <= 0;
+        if (!returnNow) {
+            player.put("pending", new JSONArray());
+            player.put("state", "WAIT_MOVE");
+            return false;
+        }
+        int entryZone = state.getIntValue("_entryZone");
+        if (entryZone < 1000) {
+            entryZone = 1000;
+        }
+        JSONObject entryPos = state.getJSONObject("_entryPos");
+        boolean entryIsExit = state.getBooleanValue("_entryIsExit");
+        cursor.put("zone", entryZone);
+        cursor.put("position", entryPos == null ? null : JSONObject.parseObject(entryPos.toJSONString()));
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        if (entryIsExit) {
+            String th = cur.getJSONObject("game").getString("theme");
+            ArknightsApplication.LOGGER.info("[rlv2] 岁兽残识返回：入口是层出口 → 推进下一层");
+            advanceLinearExit(userData, cur, th, "skyReturn");
+        } else if (!sky2Now) {
+            // 是非境返回时推 DRAW_COPPER；今昔境（古今交汇）不推铜钱
+            pushDrawCopperPending(cur, null);
+        }
+        ArknightsApplication.LOGGER.info("[rlv2] 离开岁兽残识：返回 zone={} pos={}（ap={}，reason={}）",
+                entryZone, entryPos, ap, reason);
+        return true;
+    }
+
+    private static JSONArray skyLeavePushMessage() {
+        JSONObject pm = new JSONObject(true);
+        pm.put("path", "rlv2LeaveSkyZone");
+        pm.put("payload", new JSONObject(true));
+        JSONArray arr = new JSONArray();
+        arr.add(pm);
+        return arr;
+    }
+
+    // ───────────────────── 2026-12-20 rogue_2 绀碧摇篮（zone_7 侧层，误入奇境「瞥视」）─────────────────────
+
+    private static boolean isR2SideZone(JSONObject cur) {
+        JSONObject z = currentZoneObj(cur);
+        return z != null && "zone_7".equals(z.getString("id"));
+    }
+
+    /** 误入奇境 TELEPORT → 进入绀碧摇篮侧层（zone_7，动态 index；通关后返回进入时的区域/节点） */
+    private static boolean enterR2SideZone(JSONObject cur) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject tpl = com.hypergryph.arknights.core.function.RogueMapGen.cleanTemplate("rogue_2", "zone_7");
+        if (tpl == null) {
+            return false;
+        }
+        int index = 1000 + zones.size();
+        while (zones.containsKey(String.valueOf(index))) {
+            index++;
+        }
+        tpl.put("index", index);
+        tpl.put("id", "zone_7");
+        if (tpl.getJSONArray("variation") == null) {
+            tpl.put("variation", new JSONArray());
+        }
+        zones.put(String.valueOf(index), tpl);
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null) {
+            rec = new JSONObject(true);
+            cur.put("record", rec);
+        }
+        rec.put("spPrevZone", cursor.getIntValue("zone"));
+        rec.put("spPrevPos", cursor.getJSONObject("position") == null ? null
+                : JSONObject.parseObject(cursor.getJSONObject("position").toJSONString()));
+        cursor.put("zone", index);
+        cursor.put("position", null);
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        ArknightsApplication.LOGGER.info("[rlv2] 进入绀碧摇篮侧层 zone_7 index={} 返回点 zone={} pos={}",
+                index, rec.get("spPrevZone"), rec.get("spPrevPos"));
+        return true;
+    }
+
+    /** 绀碧摇篮 BOSS 通关：返回进入误入奇境时的区域与节点位置（PRTS：通过该层后返回原区域） */
+    private static boolean returnFromR2Side(JSONObject cur) {
+        if (!isR2SideZone(cur)) {
+            return false;
+        }
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null || !rec.containsKey("spPrevZone")) {
+            return false;
+        }
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("zone", rec.getIntValue("spPrevZone"));
+        JSONObject prev = rec.getJSONObject("spPrevPos");
+        cursor.put("position", prev == null ? null : JSONObject.parseObject(prev.toJSONString()));
+        rec.remove("spPrevZone");
+        rec.remove("spPrevPos");
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        ArknightsApplication.LOGGER.info("[rlv2] 绀碧摇篮通关 → 返回 zone={} pos={}",
+                cursor.getIntValue("zone"), cursor.get("position"));
+        return true;
+    }
+
+    // ───────────────────── 2026-12-20 rogue_3 深埋迷境（zone_s_* 侧层，树篱之途）─────────────────────
+
+    private static boolean isR3SideZone(JSONObject cur) {
+        JSONObject z = currentZoneObj(cur);
+        return z != null && z.getString("id") != null && z.getString("id").startsWith("zone_s_");
+    }
+
+    /** 树篱之途 TELEPORT（消耗1抗干扰）→ 深埋迷境侧层（PRTS 排布①–⑧推演，按 seed 取一种；通关返回原区域/节点） */
+    private static boolean enterR3SideZone(JSONObject cur) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject game = cur.getJSONObject("game");
+        String seed = String.valueOf(game == null ? "" : game.get("seed")) + ":r3side:" + zones.size();
+        JSONObject tpl = com.hypergryph.arknights.core.function.RogueMapGen.generateR3DeepForest(seed);
+        if (tpl == null) {
+            tpl = com.hypergryph.arknights.core.function.RogueMapGen.cleanTemplate("rogue_3", "zone_s_3_2a_6");
+        }
+        if (tpl == null) {
+            return false;
+        }
+        com.hypergryph.arknights.core.function.RogueMapGen.normalizeLinearZone(tpl, "rogue_3", 0);
+        int index = 1000 + zones.size();
+        while (zones.containsKey(String.valueOf(index))) {
+            index++;
+        }
+        tpl.put("index", index);
+        if (tpl.getJSONArray("variation") == null) {
+            tpl.put("variation", new JSONArray());
+        }
+        zones.put(String.valueOf(index), tpl);
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null) {
+            rec = new JSONObject(true);
+            cur.put("record", rec);
+        }
+        rec.put("spPrevZone", cursor.getIntValue("zone"));
+        rec.put("spPrevPos", cursor.getJSONObject("position") == null ? null
+                : JSONObject.parseObject(cursor.getJSONObject("position").toJSONString()));
+        cursor.put("zone", index);
+        cursor.put("position", null);
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        // PRTS：树上就不能走吗？→ 消耗 1 抗干扰指数（module.vision.value）进入深埋迷境
+        JSONObject modR3 = cur.getJSONObject("module");
+        JSONObject visR3 = modR3 == null ? null : modR3.getJSONObject("vision");
+        if (visR3 != null) {
+            visR3.put("value", Math.max(0, visR3.getIntValue("value") - 1));
+        }
+        ArknightsApplication.LOGGER.info("[rlv2] 进入深埋迷境侧层 {} index={} 返回点 zone={} pos={}",
+                tpl.getString("id"), index, rec.get("spPrevZone"), rec.get("spPrevPos"));
+        return true;
+    }
+
+    /** 深埋迷境走到出口（type16 zone_end）→ 返回树篱之途节点（PRTS：通过该层返回进入时的区域） */
+    private static boolean returnFromR3Side(JSONObject cur) {
+        if (!isR3SideZone(cur)) {
+            return false;
+        }
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null || !rec.containsKey("spPrevZone")) {
+            return false;
+        }
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("zone", rec.getIntValue("spPrevZone"));
+        JSONObject prev = rec.getJSONObject("spPrevPos");
+        cursor.put("position", prev == null ? null : JSONObject.parseObject(prev.toJSONString()));
+        rec.remove("spPrevZone");
+        rec.remove("spPrevPos");
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        ArknightsApplication.LOGGER.info("[rlv2] 深埋迷境通关 → 返回 zone={} pos={}",
+                cursor.getIntValue("zone"), cursor.get("position"));
+        return true;
+    }
+
+    // ───────────────────── 2026-12-20 rogue_4 诡谲断章（zone_portal_* 侧层）─────────────────────
+
+    private static boolean isR4SideZone(JSONObject cur) {
+        JSONObject z = currentZoneObj(cur);
+        String id = z == null ? null : z.getString("id");
+        return id != null && (id.startsWith("zone_portal_normal_") || "zone_portal_travel_1".equals(id));
+    }
+
+    /**
+     * r4 诡谲断章侧层：按 PRTS 固定排布 ①–④（普通「思维边界」/变幻之城）或 special=时光凯旋
+     * （待诉说的真相：2紧急作战→2命运所指「扣响异音」→险路恶敌「时光凯旋」）。
+     * 通关后返回进入时的节点位置（PRTS：通过该层后返回进入该层时所在节点的位置）。
+     */
+    private static boolean enterR4SideZone(JSONObject cur, boolean special) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject game = cur.getJSONObject("game");
+        String seed = String.valueOf(game == null ? "" : game.get("seed")) + ":r4portal:" + zones.size();
+        JSONObject tpl = com.hypergryph.arknights.core.function.RogueMapGen.generateR4Portal(seed, special);
+        if (tpl == null) {
+            return false;
+        }
+        int index = 1000 + zones.size();
+        while (zones.containsKey(String.valueOf(index))) {
+            index++;
+        }
+        tpl.put("index", index);
+        if (tpl.getJSONArray("variation") == null) {
+            tpl.put("variation", new JSONArray());
+        }
+        zones.put(String.valueOf(index), tpl);
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null) {
+            rec = new JSONObject(true);
+            cur.put("record", rec);
+        }
+        rec.put("spPrevZone", cursor.getIntValue("zone"));
+        rec.put("spPrevPos", cursor.getJSONObject("position") == null ? null
+                : JSONObject.parseObject(cursor.getJSONObject("position").toJSONString()));
+        cursor.put("zone", index);
+        cursor.put("position", null);
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        ArknightsApplication.LOGGER.info("[rlv2] 进入诡谲断章{} {} index={} 返回点 zone={} pos={}",
+                special ? "(时光凯旋)" : "", tpl.getString("id"), index, rec.get("spPrevZone"), rec.get("spPrevPos"));
+        return true;
+    }
+
+    /** 诡谲断章通关（BOSS/紧急作战/事件出口）→ 返回进入时所在节点 */
+    private static boolean returnFromR4Side(JSONObject cur) {
+        if (!isR4SideZone(cur)) {
+            return false;
+        }
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null || !rec.containsKey("spPrevZone")) {
+            return false;
+        }
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("zone", rec.getIntValue("spPrevZone"));
+        JSONObject prev = rec.getJSONObject("spPrevPos");
+        cursor.put("position", prev == null ? null : JSONObject.parseObject(prev.toJSONString()));
+        rec.remove("spPrevZone");
+        rec.remove("spPrevPos");
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        ArknightsApplication.LOGGER.info("[rlv2] 诡谲断章通关 → 返回 zone={} pos={}",
+                cursor.getIntValue("zone"), cursor.get("position"));
+        return true;
     }
 
     private static void removePending(JSONObject cur, String type) {
@@ -1376,6 +2884,8 @@ public class rlv2 {
             seedNodeUpgradeModule(cur, theme);
             seedWeatherModule(cur, theme);
             seedGridZoneModule(cur, theme);
+            seedSkyModule(cur, theme);
+            seedCopperModule(cur, theme);
             rl.put("current", cur);
             com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
             JSONObject themeOuter = Rlv2Helper.outerTheme(userData, theme);
@@ -1662,6 +3172,71 @@ public class rlv2 {
             JSONArray pend = new JSONArray();
             JSONObject one = new JSONObject(true);
             one.put("index", "e_9");
+            String themeP = themeOf(cur);
+            if ("rogue_6".equals(themeP)) {
+                // r6 步数耗尽追猎：注入最右下方追猎战斗节点（官服实证 2141 011_23：L1 节点 503=(5,3)，
+                // type=4 BATTLE_BOSS、zone_end=true、stage=ro6_c_1_c、fts 写入；cursor/trace 落到该点，推 BATTLE）
+                JSONObject zP = currentZoneObj(cur);
+                JSONObject nP = zP == null ? null : zP.getJSONObject("nodes");
+                if (nP != null) {
+                    int maxX = 0, maxY = 0;
+                    for (String k : nP.keySet()) {
+                        JSONObject nn = nP.getJSONObject(k);
+                        JSONObject pp = nn == null ? null : nn.getJSONObject("pos");
+                        if (pp != null) {
+                            maxX = Math.max(maxX, pp.getIntValue("x"));
+                            maxY = Math.max(maxY, pp.getIntValue("y"));
+                        }
+                    }
+                    int lvP = currentLevel(cur);
+                    String stageP = lvP <= 1 ? "ro6_c_1_c" : "ro6_c_" + lvP;
+                    JSONObject detailsP = themeDetails("rogue_6");
+                    JSONObject stagesP = detailsP == null ? null : detailsP.getJSONObject("stages");
+                    if (stagesP != null && !stagesP.containsKey(stageP)) {
+                        stageP = stagesP.containsKey("ro6_c_1_c") ? "ro6_c_1_c" : "ro6_c_1";
+                    }
+                    int px = maxX + 1, py = maxY + 1;
+                    JSONObject nodeP = new JSONObject(true);
+                    nodeP.put("index", String.valueOf(px * 100 + py));
+                    JSONObject posP = new JSONObject(true);
+                    posP.put("x", px);
+                    posP.put("y", py);
+                    nodeP.put("pos", posP);
+                    nodeP.put("next", new JSONArray());
+                    nodeP.put("type", 4);
+                    nodeP.put("zone_end", true);
+                    nodeP.put("stage", stageP);
+                    nodeP.put("visibility", 0);
+                    nodeP.put("fts", ArknightsApplication.getTimestamp());
+                    nP.put(String.valueOf(px * 100 + py), nodeP);
+                    JSONObject cursorP = player.getJSONObject("cursor");
+                    cursorP.put("position", posP);
+                    JSONArray traceP = player.getJSONArray("trace");
+                    if (traceP == null) {
+                        traceP = new JSONArray();
+                        player.put("trace", traceP);
+                    }
+                    JSONObject trP = new JSONObject(true);
+                    trP.put("zone", cursorP.getIntValue("zone"));
+                    trP.put("position", posP);
+                    traceP.add(trP);
+                    JSONObject content = new JSONObject(true);
+                    JSONObject battle = new JSONObject(true);
+                    battle.put("state", 0);
+                    content.put("battle", battle);
+                    one.put("type", "BATTLE");
+                    one.put("content", content);
+                    pend.add(one);
+                    seedGridZoneModule(cur, "rogue_6");
+                    player.put("pending", pend);
+                    player.put("state", "PENDING");
+                    ArknightsApplication.LOGGER.info("[rlv2] 步数归零追猎：注入节点 {} stage={} → PENDING BATTLE",
+                            px * 100 + py, stageP);
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    return delta(cur);
+                }
+            }
             String nodeType = nodeTypeNameAt(cur, player.getJSONObject("cursor").getJSONObject("position"));
             if (nodeType != null && nodeType.startsWith("BATTLE")) {
                 JSONObject content = new JSONObject(true);
@@ -1989,7 +3564,9 @@ public class rlv2 {
                             // 官服虽然写 2 但它的 UI 是「变暗」而不是隐藏，这里先保证不消失。
                             // 官服：gz.state=2 只在「退出选项」后出现（041_12），不能由 fts 推（fts 踏入就写，041_10 时 state 仍 0）
                             boolean gzDone = n != null && n.getIntValue("gzDone") > 0;
-                            int newState = (isEmptyNode || gzDone) ? 2 : 0;
+                            // 官服实证：DOOR 曲折密道 gz.state 恒为 1（不完成、可重复使用）
+                            boolean isDoorNode = n != null && n.getIntValue("type") == 4194304;
+                            int newState = isDoorNode ? 1 : ((isEmptyNode || gzDone) ? 2 : 0);
                             JSONObject gNode = new JSONObject(true);
                             // 保留上一份 gridZone 里该节点的 content（商店 goods 必须留着，否则商品消失）
                             JSONObject prevContent = null;
@@ -2947,6 +4524,8 @@ public class rlv2 {
                             cand.remove("_skip");
                             cand.put("instId", String.valueOf(list.size()));
                             cand.put("troopInstId", "0");
+                            // 招募候选的希望价（0/2/3/6 等；已拥有 -2）；客户端展示 + recruitChar 结算都读它
+                            cand.put("population", recruitHopeCost(theme, cand.getString("charId"), cur));
                             list.add(cand);
                         }
                     } else if (ownedChars != null && !ownedChars.isEmpty()) {
@@ -2978,6 +4557,8 @@ public class rlv2 {
                             cand.remove("_skip");
                             cand.put("instId", String.valueOf(list.size()));
                             cand.put("troopInstId", "0");
+                            // 招募候选的希望价（0/2/3/6 等；已拥有 -2）；客户端展示 + recruitChar 结算都读它
+                            cand.put("population", recruitHopeCost(theme, cand.getString("charId"), cur));
                             list.add(cand);
                         }
                     }
@@ -3020,6 +4601,172 @@ public class rlv2 {
             com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
             return delta(cur);
         }
+    }
+
+    /**
+     * config.json 开关：buyCharNoCostHope（买/招募干员不消耗希望）。
+     * 兼容配置节名 rogue（现网 LocalArknights_rootlocation/config.json）、rouge / roguelike（根目录示例）；
+     * 同时兼容旧键名 noCostHope。
+     */
+    private static boolean noCostHope() {
+        try {
+            JSONObject cfg = ArknightsApplication.serverConfig;
+            if (cfg == null) {
+                return false;
+            }
+            for (String sec : new String[]{"rogue", "rouge", "roguelike"}) {
+                JSONObject o = cfg.getJSONObject(sec);
+                if (o != null && (o.getBooleanValue("buyCharNoCostHope") || o.getBooleanValue("noCostHope"))) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[rlv2] 读取 buyCharNoCostHope 配置失败: {}", e.toString());
+        }
+        return false;
+    }
+
+    /**
+     * config.json 开关：freeShop=true 时商店所有商品价格清零（全免费）。
+     * 节名兼容 rogue / rouge / roguelike。
+     */
+    private static boolean freeShop() {
+        try {
+            JSONObject cfg = ArknightsApplication.serverConfig;
+            if (cfg == null) {
+                return false;
+            }
+            for (String sec : new String[]{"rogue", "rouge", "roguelike"}) {
+                JSONObject o = cfg.getJSONObject(sec);
+                if (o != null && o.getBooleanValue("freeShop")) {
+                    return true;
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[rlv2] 读取 freeShop 配置失败: {}", e.toString());
+        }
+        return false;
+    }
+
+    /**
+     * 招募结算希望：官服 population={cost(已用), max(上限)}，招募按候选干员 population 值增加 cost；
+     * 当 rogue.noCostHope=true 时不增加（任何干员招募都不消耗希望）。返回实际消耗。
+     */
+    private static int consumeRecruitHope(JSONObject cur, int rawCost) {
+        if (rawCost <= 0) {
+            return 0;
+        }
+        if (noCostHope()) {
+            ArknightsApplication.LOGGER.info("[rlv2] buyCharNoCostHope=true：招募 {} 希望不消耗（免希望）", rawCost);
+            return 0;
+        }
+        JSONObject prop = cur.getJSONObject("player").getJSONObject("property");
+        JSONObject pop = prop == null ? null : prop.getJSONObject("population");
+        if (pop == null) {
+            return 0;
+        }
+        int before = pop.getIntValue("cost");
+        pop.put("cost", before + rawCost);
+        ArknightsApplication.LOGGER.info("[rlv2] 招募消耗希望 {}（cost {}→{}，max {}）",
+                rawCost, before, before + rawCost, pop.getIntValue("max"));
+        return rawCost;
+    }
+
+    /**
+     * 控制台 /rouge grantItem 用：给当前肉鸽局发放物品（收藏品/零件/招募券/通用资源类 itemId）。
+     * @return 结果说明；失败返回错误说明
+     */
+    public static String grantConsoleItem(JSONObject userData, String itemName, int number) {
+        if (itemName == null || itemName.isEmpty()) {
+            return "itemName 不能为空";
+        }
+        Rlv2Helper.ensure(userData);
+        JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
+        String theme = cur.getJSONObject("game") == null ? null : cur.getJSONObject("game").getString("theme");
+        if (theme == null || theme.isEmpty()) {
+            return "当前没有进行中的肉鸽";
+        }
+        int n = Math.max(1, number);
+        if (itemName.contains("_relic_") || itemName.startsWith("relic_")) {
+            addRelic(cur, itemName, n);
+            return "已给予收藏品 " + itemName + " x" + n;
+        }
+        if (itemName.contains("_scrap_") || itemName.startsWith("scrap_")) {
+            int done = 0;
+            for (int i = 0; i < n; i++) {
+                int before = 0;
+                JSONObject inv = cur.getJSONObject("module") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("scrap") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("scrap").getJSONObject("inventory");
+                if (inv != null) {
+                    before = inv.size();
+                }
+                grantScrapById(cur, itemName);
+                JSONObject inv2 = cur.getJSONObject("module") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("scrap") == null ? null
+                        : cur.getJSONObject("module").getJSONObject("scrap").getJSONObject("inventory");
+                if (inv2 != null && inv2.size() > before) {
+                    done++;
+                } else {
+                    break;
+                }
+            }
+            return "已给予零件 " + itemName + " x" + done + (done < n ? "（零件箱已满/模块不存在）" : "");
+        }
+        if (itemName.contains("recruit_ticket") || itemName.contains("upgrade_ticket")) {
+            for (int i = 0; i < n; i++) {
+                addRecruitTicket(cur, itemName, itemName.contains("upgrade_ticket"));
+            }
+            return "已给予招募券 " + itemName + " x" + n;
+        }
+        if (itemName.endsWith("_vision_item")) {
+            // r3 抗干扰指数（module.vision.value）
+            JSONObject module = cur.getJSONObject("module");
+            if (module == null) {
+                module = new JSONObject(true);
+                cur.put("module", module);
+            }
+            JSONObject vision = module.getJSONObject("vision");
+            if (vision == null) {
+                vision = new JSONObject(true);
+                vision.put("value", 0);
+                vision.put("isMax", false);
+                module.put("vision", vision);
+            }
+            vision.put("value", vision.getIntValue("value") + n);
+            return "已给予抗干扰指数 " + itemName + " x" + n + " → vision.value=" + vision.getIntValue("value");
+        }
+        if (itemName.contains("_totem_")) {
+            // r3 图腾（module.totem.totemPiece 追加，index 递增 t_N）
+            JSONObject module = cur.getJSONObject("module");
+            if (module == null) {
+                module = new JSONObject(true);
+                cur.put("module", module);
+            }
+            JSONObject totem = module.getJSONObject("totem");
+            if (totem == null) {
+                totem = new JSONObject(true);
+                totem.put("totemPiece", new JSONArray());
+                module.put("totem", totem);
+            }
+            JSONArray pieces = totem.getJSONArray("totemPiece");
+            if (pieces == null) {
+                pieces = new JSONArray();
+                totem.put("totemPiece", pieces);
+            }
+            long ts = ArknightsApplication.getTimestamp();
+            for (int i = 0; i < n; i++) {
+                JSONObject one = new JSONObject(true);
+                one.put("id", itemName);
+                one.put("index", "t_" + (pieces.size() + 1));
+                one.put("used", false);
+                one.put("ts", ts);
+                pieces.add(one);
+            }
+            return "已给予图腾 " + itemName + " x" + n + " → totemPiece=" + pieces.size();
+        }
+        applyShopItem(userData, cur, itemName, n);
+        return "已给予物品 " + itemName + " x" + n;
     }
 
     @PostMapping(value = {"/recruitChar"}, produces = {"application/json;charset=UTF-8"})
@@ -3066,6 +4813,13 @@ public class rlv2 {
             if (newChar == null) {
                 newChar = buildChar(userData, 0);
             }
+            // 官服实证（1206b 002_11 / 168-05）：招募按候选 population 增加 property.population.cost（希望已用），
+            // max 不变；config rogue.noCostHope=true 时不增加。入队后的干员实例 population 置 0（与 168-05 一致）。
+            int hopeRaw = newChar == null ? 0 : newChar.getIntValue("population");
+            int hopePaid = consumeRecruitHope(cur, hopeRaw);
+            if (newChar != null) {
+                newChar.put("population", 0);
+            }
             if (newChar != null) {
                 JSONObject existed = ownedInRun(cur, newChar.getString("charId"));
                 boolean upgrade = newChar.getBooleanValue("isUpgrade") || existed != null;
@@ -3097,9 +4851,8 @@ public class rlv2 {
                 if (upgrade) {
                     recInc(cur, "cntUpgradeChar", 1);
                 }
-                int popCost = newChar.getIntValue("population");
-                if (popCost > 0) {
-                    recInc(cur, "cntUsePopulation", popCost);
+                if (hopePaid > 0) {
+                    recInc(cur, "cntUsePopulation", hopePaid);
                 } else {
                     recInc(cur, "cntRecruitFree", 1);
                 }
@@ -3511,6 +5264,41 @@ public class rlv2 {
         ArknightsApplication.LOGGER.info("[rlv2] 初始化骰子模块 {} count=1（theme={}）", diceId, theme);
     }
 
+    /**
+     * 是否为可随机/可售卖的“真收藏品”：relics 表里还混有 band（分队）、feature/end（二结局前置事件/弹窗等
+     * 流程标记）与 final（结局收藏品，沙盘β 另行特判注入），这些不能进商店/随机池。
+     */
+    private static boolean isRealRelicId(String id) {
+        if (id == null || !id.contains("_relic_")) {
+            return false;
+        }
+        return !id.contains("_band_") && !id.contains("_feature_") && !id.contains("_end_");
+    }
+
+    /** 招募候选干员的希望价：r1–r3 4★2/5★3/6★6；r4–r6 4★0/5★2/6★6；已拥有再招募 -2（不低于 0）。 */
+    private static int recruitHopeCost(String theme, String charId, JSONObject cur) {
+        String rar = null;
+        try {
+            JSONObject table = ArknightsApplication.characterJson;
+            JSONObject def = table == null || charId == null ? null : table.getJSONObject(charId);
+            rar = def == null ? null : def.getString("rarity");
+        } catch (Exception ignore) {
+        }
+        boolean oldTheme = "rogue_1".equals(theme) || "rogue_2".equals(theme) || "rogue_3".equals(theme);
+        int base = 0;
+        if ("TIER_6".equals(rar)) {
+            base = 6;
+        } else if ("TIER_5".equals(rar)) {
+            base = oldTheme ? 3 : 2;
+        } else if ("TIER_4".equals(rar)) {
+            base = oldTheme ? 2 : 0;
+        }
+        if (base > 0 && charId != null && ownedInRun(cur, charId) != null) {
+            base = Math.max(0, base - 2);
+        }
+        return base;
+    }
+
     private static String randomRelicId(String theme) {
         JSONObject details = themeDetails(theme);
         JSONObject relics = details == null ? null : details.getJSONObject("relics");
@@ -3520,7 +5308,7 @@ public class rlv2 {
         java.util.List<String> ids = new java.util.ArrayList<>();
         for (String k : relics.keySet()) {
             String id = relics.getJSONObject(k).getString("id");
-            if (id != null && !id.contains("_band_")) {
+            if (isRealRelicId(id) && !id.contains("_final_")) {
                 ids.add(id);
             }
         }
@@ -3669,6 +5457,19 @@ public class rlv2 {
                     return null;
                 }
             }
+        } else if ("rogue_6".equals(themeOf(cur))) {
+            // 步行单格 route ["203"]：也必须与当前格相邻（否则可隔空走到熄日余径 island / 跳格）
+            JSONObject curPos = cursor.getJSONObject("position");
+            JSONObject toPos = node.getJSONObject("pos");
+            if (curPos != null && toPos != null) {
+                int man = Math.abs(curPos.getIntValue("x") - toPos.getIntValue("x"))
+                        + Math.abs(curPos.getIntValue("y") - toPos.getIntValue("y"));
+                if (man > 1) {
+                    ArknightsApplication.LOGGER.warn("[rlv2] 徒步目标不相邻（{} → {}，曼哈顿 {}），拒绝",
+                            curPos, toPos, man);
+                    return null;
+                }
+            }
         }
         // 扣网格行动力。官方实测（15 条抓包 100% 吻合）：
         //   步行 (isWalk=true)      → 扣「曼哈顿距离」步
@@ -3723,8 +5524,65 @@ public class rlv2 {
                 enterFirstZone(userData, cur);
             }
             boolean advanced = false;
+            boolean teleported = false;
             JSONObject prevPos = player.getJSONObject("cursor").getJSONObject("position");
             boolean wasAtZoneEnd = isZoneEndAt(cur, prevPos);
+            boolean linearMove = isLinearTheme(themeOf(cur));
+            // 2026-12-20 r1–r5 线状地图移动校验（官服：首次只能落在最左列入口节点；之后只能走当前节点 next，
+            // 含 key:true 的同列纵向边；r5 特殊空区 zone1003 走 module.sky 规则：只能点已揭示节点，不校验 next 邻接）
+            if (linearMove && to != null && isCurrentSkyZone(cur)) {
+                String skyKey = String.valueOf(to.getIntValue("x") * 100 + to.getIntValue("y"));
+                JSONObject skyStateV = skyZoneState(cur, player.getJSONObject("cursor").getIntValue("zone"), false);
+                JSONObject skyNodeV = skyStateV == null || skyStateV.getJSONObject("nodes") == null ? null
+                        : skyStateV.getJSONObject("nodes").getJSONObject(skyKey);
+                if (skyNodeV == null || skyNodeV.getIntValue("state") == 0) {
+                    ArknightsApplication.LOGGER.warn("[rlv2] 岁兽残识节点 {} 尚未揭示，拒绝移动", skyKey);
+                    return bad("该节点尚未揭示", 1);
+                }
+            }
+            if (linearMove && to != null && isLinearMoveTargetValidatable(cur)) {
+                JSONObject targetNode = nodeAtPos(cur, to);
+                if (targetNode == null) {
+                    return bad("目标节点不存在", 1);
+                }
+                if (prevPos == null) {
+                    int minX = Integer.MAX_VALUE;
+                    JSONObject cursorNow = player.getJSONObject("cursor");
+                    JSONObject zNow = cur.getJSONObject("map").getJSONObject("zones")
+                            .getJSONObject(String.valueOf(cursorNow.getIntValue("zone")));
+                    JSONObject nodesNow = zNow == null ? null : zNow.getJSONObject("nodes");
+                    if (nodesNow != null) {
+                        for (String nk : nodesNow.keySet()) {
+                            JSONObject p = nodesNow.getJSONObject(nk).getJSONObject("pos");
+                            if (p != null) {
+                                minX = Math.min(minX, p.getIntValue("x"));
+                            }
+                        }
+                    }
+                    if (to.getIntValue("x") != minX) {
+                        ArknightsApplication.LOGGER.warn("[rlv2] 线状图首步必须落在最左列 x={}，收到 {}", minX, to);
+                        return bad("只能进入最左列的入口节点", 1);
+                    }
+                } else {
+                    JSONObject here = nodeAtPos(cur, prevPos);
+                    boolean linked = false;
+                    JSONArray nextArr = here == null ? null : here.getJSONArray("next");
+                    if (nextArr != null) {
+                        for (int k = 0; k < nextArr.size(); k++) {
+                            JSONObject e = nextArr.getJSONObject(k);
+                            if (e.getIntValue("x") == to.getIntValue("x")
+                                    && e.getIntValue("y") == to.getIntValue("y")) {
+                                linked = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (!linked) {
+                        ArknightsApplication.LOGGER.warn("[rlv2] 线状图非法移动 {} -> {}", prevPos, to);
+                        return bad("该节点不可到达", 1);
+                    }
+                }
+            }
             // /moveTo（非 gridZone 版）也走同一套载具落点校验，避免绕过 translateRoute
             if (to != null && freeRide(cur)) {
                 JSONObject targetNodeCheck = nodeAtPos(cur, to);
@@ -3738,8 +5596,15 @@ public class rlv2 {
                 // 网格行动力：这里才真正扣（translateRoute 里的计算不落库，之前一直白扣）
                 JSONObject gridMod = cur.getJSONObject("module") == null ? null
                         : cur.getJSONObject("module").getJSONObject("gridZone");
-                if (gridMod != null) {
+                if (gridMod != null && "rogue_6".equals(themeOf(cur))) {
                     JSONObject toNodeForCost = nodeAtPos(cur, to);
+                    boolean pursuitTarget = toNodeForCost != null && toNodeForCost.getString("stage") != null
+                            && toNodeForCost.getString("stage").startsWith("ro6_c_");
+                    if (pursuitTarget) {
+                        // 步数归零追猎战斗（ro6_c_*）：moveAndBattleStart 落回追猎节点，不再扣行动力/不触发步数确认
+                        gridMod.put("needConfirmStepZero", false);
+                        ArknightsApplication.LOGGER.info("[rlv2] 追猎战斗落点 {} 不扣行动力", to);
+                    } else {
                     int cost = toNodeForCost == null ? 1 : gridMoveCost(cur, toNodeForCost);
                     boolean zeroStepVehicle = freeRide(cur);
                     if (cost <= 0 && !zeroStepVehicle) {
@@ -3753,10 +5618,57 @@ public class rlv2 {
                     } else {
                         int remainSteps = Math.max(0, gridMod.getIntValue("stepRemain") - cost);
                         gridMod.put("stepRemain", remainSteps);
+                        // 2026-12-20：特勤任务 Rlv2MoveCostAp（累计消耗行动力，抓包 021-02 mcnist_t_master4_2=21）
+                        recInc(cur, "cntMoveCostAp", cost);
                         if (remainSteps == 0) {
-                            gridMod.put("needConfirmStepZero", true);
+                            // 落在层出口（FINAL/EVACUATE）时余 0 不触发步数确认（官服 017-19 实证）
+                            JSONObject ntZero = nodeAtPos(cur, to);
+                            boolean atExitZero = ntZero != null && (ntZero.getIntValue("type") == 8388608
+                                    || ntZero.getIntValue("type") == 16777216 || ntZero.getBooleanValue("zone_end"));
+                            gridMod.put("needConfirmStepZero", !atExitZero);
                         }
                         ArknightsApplication.LOGGER.info("[rlv2] 网格步数 -{} → {}", cost, remainSteps);
+                    }
+                    }
+                }
+                // r6 曲折密道（DOOR 4194304）：终点落在 DOOR 才传送（路线途经不触发；PRTS「徒步跋涉可以越过」）；
+                // 行动力只按「走到入口 DOOR 的步数」扣（已在上面按 to=入口 计算），传送本身不额外扣行动力。
+                if ("rogue_6".equals(themeOf(cur)) && to != null) {
+                    JSONObject doorEntry = nodeAtPos(cur, to);
+                    if (doorEntry != null && doorEntry.getIntValue("type") == 4194304) {
+                        JSONObject doorPeer = r6DoorPeer(cur, to);
+                        if (doorPeer != null) {
+                            long doorTs = ArknightsApplication.getTimestamp();
+                            JSONObject fromDoorPos = JSONObject.parseObject(to.toJSONString());
+                            // 官服实测（parsed_b_rlv2_2150 015_00）：两端 fts 同时间戳；gz.state 恒 1（不写 gzDone）；
+                            // trace 依次追加「入口 DOOR → 配对 DOOR」两条；DOOR 到达计数 +2（cntNodeByType.DOOR）。
+                            if (doorEntry.getLongValue("fts") == 0) {
+                                doorEntry.put("fts", doorTs);
+                            }
+                            if (doorPeer.getLongValue("fts") == 0) {
+                                doorPeer.put("fts", doorTs);
+                            }
+                            JSONObject peerPos = doorPeer.getJSONObject("pos");
+                            if (peerPos != null) {
+                                JSONArray traceD = player.getJSONArray("trace");
+                                if (traceD == null) {
+                                    traceD = new JSONArray();
+                                    player.put("trace", traceD);
+                                }
+                                JSONObject trDoor = new JSONObject(true);
+                                trDoor.put("zone", player.getJSONObject("cursor").getIntValue("zone"));
+                                trDoor.put("position", fromDoorPos);
+                                traceD.add(trDoor);
+                                recIncNodeType(cur, "DOOR");
+                                recInc(cur, "cntNodeNonEmpty", 1);
+                                to = JSONObject.parseObject(peerPos.toJSONString());
+                                teleported = true;
+                                if (battle) {
+                                    battle = false; // 传送落点是 DOOR，不是战斗
+                                }
+                                ArknightsApplication.LOGGER.info("[rlv2] 曲折密道传送 {} → {}", fromDoorPos, to);
+                            }
+                        }
                     }
                 }
                 player.getJSONObject("cursor").put("position", to);
@@ -3767,12 +5679,36 @@ public class rlv2 {
                 if (activeVeh != null && !activeVeh.getBooleanValue("isWalk")
                         && activeVeh.getString("instId") != null && !activeVeh.getString("instId").isEmpty()) {
                     recInc(cur, "cntMoveByScrap", 1);
+                    // 祭日之契（rogue_6_relic_final_8）：加工品移动后损毁（该载具从零件箱移除并切回步行）
+                    if ("rogue_6".equals(themeOf(cur)) && ownedRunRelics(cur).contains("rogue_6_relic_final_8")) {
+                        String vid = activeVeh.getString("instId");
+                        JSONObject invD = scrapModMove.getJSONObject("inventory");
+                        if (invD != null && vid != null) {
+                            invD.remove(vid);
+                        }
+                        JSONObject walkV = new JSONObject(true);
+                        walkV.put("isWalk", true);
+                        scrapModMove.put("activeVehicle", walkV);
+                        recInc(cur, "cntScrapDestroyed", 1);
+                        ArknightsApplication.LOGGER.info("[rlv2] 祭日之契：加工品 {} 移动后损毁，切回步行", vid);
+                    }
                 }
                 if (prevPos != null && prevPos.getIntValue("x") == to.getIntValue("x")
                         && prevPos.getIntValue("y") != to.getIntValue("y")) {
                     recInc(cur, "cntOpenRoad", 1);
                 }
                 if ("rogue_6".equals(themeOf(cur))) {
+                    // 羽瞰点（LIGHT 67108864）：到达后 +1 行动力，并把周围 12 格（曼哈顿半径 2）节点揭示/定型
+                    JSONObject landedL = nodeAtPos(cur, to);
+                    if (landedL != null && landedL.getIntValue("type") == 67108864) {
+                        JSONObject gm = cur.getJSONObject("module") == null ? null
+                                : cur.getJSONObject("module").getJSONObject("gridZone");
+                        if (gm != null) {
+                            gm.put("stepRemain", gm.getIntValue("stepRemain") + 1);
+                        }
+                        r6RevealRadius(cur, "rogue_6", 2);
+                        ArknightsApplication.LOGGER.info("[rlv2] 羽瞰点：行动力+1，揭示周围12格（半径2）");
+                    }
                     seedGridZoneModule(cur, themeOf(cur));
                 }
                 // 埋点：按节点类型计数（PassNodeType / PassNodeSkyType / 非空节点 / 特殊区进场记录）
@@ -3839,22 +5775,42 @@ public class rlv2 {
                         n0.put("fts", ArknightsApplication.getTimestamp());
                     }
                 }
-                JSONObject traceEntry = new JSONObject(true);
-                traceEntry.put("zone", player.getJSONObject("cursor").getIntValue("zone"));
-                traceEntry.put("position", to);
-                trace.add(traceEntry);
+                // 追猎战斗落点与当前格相同（cursor 已在追猎节点）：不重复追加 trace（官方 012_00 trace 长度不变）
+                boolean samePosMove = prevPos != null && prevPos.getIntValue("x") == to.getIntValue("x")
+                        && prevPos.getIntValue("y") == to.getIntValue("y");
+                if (!samePosMove) {
+                    JSONObject traceEntry = new JSONObject(true);
+                    traceEntry.put("zone", player.getJSONObject("cursor").getIntValue("zone"));
+                    traceEntry.put("position", to);
+                    trace.add(traceEntry);
+                }
+                // 岁兽残识战斗：官方把 sky 战斗关卡写到 map 节点的 stage（客户端 moveAndBattleStart 带 stageId）
+                if (battle && body != null && body.getString("stageId") != null && isCurrentSkyZone(cur)) {
+                    JSONObject ndSkyB = nodeAtPos(cur, to);
+                    if (ndSkyB != null) {
+                        ndSkyB.put("stage", body.getString("stageId"));
+                    }
+                }
                 // ⚠ 已删除「站在终点再走一步就进下一层」：官服是 selectChoice 选 *_final*_数字 才进层，
                 // 旧逻辑会把玩家瞬移到新层的旧坐标 → 地图突变、出口消失（2026-11-06 修）
             }
             if (!advanced) {
-                if (battle) {
+                if (teleported) {
+                    // 曲折密道传送：落点是另一个 DOOR 节点，不触发场景/战斗，直接 WAIT_MOVE 可继续走
+                    player.put("state", "WAIT_MOVE");
+                    player.put("pending", new JSONArray());
+                    if ("rogue_6".equals(themeOf(cur))) {
+                        revealAroundCursor(cur, themeOf(cur), 1);
+                        seedGridZoneModule(cur, themeOf(cur));
+                    }
+                } else if (battle) {
                     player.put("state", "PENDING");
                     player.put("pending", buildBattlePending(cur));
                 } else {
                     pushNodePending(cur);
-                // 走到某格后，紧邻这一圈的未定型格才显现内容（用户实测：距离 1 且连线）
-                revealAroundCursor(cur, themeOf(cur), 1);
+                // 走到某格后，紧邻这一圈的未定型格才显现内容（r6 网格；r1–r5 线状图不做可见性揭示）
                 if ("rogue_6".equals(themeOf(cur))) {
+                    revealAroundCursor(cur, themeOf(cur), 1);
                     seedGridZoneModule(cur, themeOf(cur));
                 }
                 }
@@ -4090,6 +6046,321 @@ public class rlv2 {
         }
     }
 
+    // ───────────────────── rogue_6 误入奇境·黑潭侧层（zone_portal_normal_*）─────────────────────
+
+    private static boolean isR6PortalZone(JSONObject cur) {
+        JSONObject z = currentZoneObj(cur);
+        String id = z == null ? null : z.getString("id");
+        return id != null && id.startsWith("zone_portal_normal_");
+    }
+
+    /** 扣 1 件加工品（零件箱第一件）；没有则返回 false */
+    private static boolean consumeOneScrap(JSONObject cur) {
+        JSONObject module = cur.getJSONObject("module");
+        JSONObject scrap = module == null ? null : module.getJSONObject("scrap");
+        JSONObject inv = scrap == null ? null : scrap.getJSONObject("inventory");
+        if (inv == null || inv.isEmpty()) {
+            return false;
+        }
+        String first = null;
+        for (String k : inv.keySet()) {
+            first = k;
+            break;
+        }
+        if (first == null) {
+            return false;
+        }
+        inv.remove(first);
+        return true;
+    }
+
+    /** r6 误入奇境 TELEPORT「成功了」→ 黑潭侧层（扣 1 加工品；独立 AP；通关返回原层节点） */
+    private static boolean enterR6PortalZone(JSONObject cur) {
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        int fromZone = cursor.getIntValue("zone");
+        JSONObject fromPos = cursor.getJSONObject("position");
+        if (!consumeOneScrap(cur)) {
+            ArknightsApplication.LOGGER.warn("[rlv2] 黑潭入口：没有可用加工品，拒绝进入");
+            return false;
+        }
+        int level = currentLevel(cur);
+        JSONObject tpl = com.hypergryph.arknights.core.function.RogueMapGen.generateR6PortalZone(
+                String.valueOf(cur.getJSONObject("game") == null ? "" : cur.getJSONObject("game").get("seed")) + ":portal",
+                level);
+        if (tpl == null) {
+            return false;
+        }
+        int index = 1000 + zones.size();
+        while (zones.containsKey(String.valueOf(index))) {
+            index++;
+        }
+        tpl.put("index", index);
+        zones.put(String.valueOf(index), tpl);
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null) {
+            rec = new JSONObject(true);
+            cur.put("record", rec);
+        }
+        rec.put("_r6PortalPrevZone", fromZone);
+        rec.put("_r6PortalPrevPos", fromPos == null ? null : JSONObject.parseObject(fromPos.toJSONString()));
+        JSONObject gm = cur.getJSONObject("module") == null ? null : cur.getJSONObject("module").getJSONObject("gridZone");
+        if (gm != null) {
+            rec.put("_r6PortalPrevStep", gm.getIntValue("stepRemain"));
+        }
+        JSONObject entryPos = new JSONObject(true);
+        entryPos.put("x", 0);
+        entryPos.put("y", 0);
+        cursor.put("zone", index);
+        cursor.put("position", entryPos);
+        JSONArray trace = player.getJSONArray("trace");
+        if (trace == null) {
+            trace = new JSONArray();
+            player.put("trace", trace);
+        }
+        JSONObject tr = new JSONObject(true);
+        tr.put("zone", index);
+        tr.put("position", entryPos);
+        trace.add(tr);
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        seedGridZoneModule(cur, "rogue_6");
+        if (gm != null) {
+            gm.put("stepRemain", 6);
+            gm.put("needConfirmStepZero", false);
+        }
+        ArknightsApplication.LOGGER.info("[rlv2] 进入误入奇境黑潭侧层 {} index={} 返回点 zone={} pos={}（扣1加工品）",
+                tpl.getString("id"), index, fromZone, fromPos);
+        return true;
+    }
+
+    /** 黑潭侧层 BOSS 通关 → 返回原层原节点并恢复行动力 */
+    private static boolean returnFromR6Portal(JSONObject cur) {
+        if (!isR6PortalZone(cur)) {
+            return false;
+        }
+        JSONObject rec = cur.getJSONObject("record");
+        if (rec == null || !rec.containsKey("_r6PortalPrevZone")) {
+            return false;
+        }
+        JSONObject player = cur.getJSONObject("player");
+        JSONObject cursor = player.getJSONObject("cursor");
+        cursor.put("zone", rec.getIntValue("_r6PortalPrevZone"));
+        JSONObject prev = rec.getJSONObject("_r6PortalPrevPos");
+        cursor.put("position", prev == null ? null : JSONObject.parseObject(prev.toJSONString()));
+        int prevStep = rec.getIntValue("_r6PortalPrevStep");
+        rec.remove("_r6PortalPrevZone");
+        rec.remove("_r6PortalPrevPos");
+        rec.remove("_r6PortalPrevStep");
+        player.put("pending", new JSONArray());
+        player.put("state", "WAIT_MOVE");
+        seedGridZoneModule(cur, "rogue_6");
+        JSONObject gm = cur.getJSONObject("module") == null ? null : cur.getJSONObject("module").getJSONObject("gridZone");
+        if (gm != null) {
+            gm.put("stepRemain", prevStep);
+            gm.put("needConfirmStepZero", false);
+        }
+        ArknightsApplication.LOGGER.info("[rlv2] 黑潭通关 → 返回 zone={} pos={}（行动力恢复 {}）",
+                cursor.getIntValue("zone"), cursor.get("position"), prevStep);
+        return true;
+    }
+
+    // ───────────────────── rogue_6 曲折密道 / 羽瞰点 ─────────────────────
+
+    /** 消耗 1 张留存招募券（r5 焚香点烛/燃烛）；返回是否成功 */
+    private static boolean consumeStashTicket(JSONObject cur) {
+        JSONObject inv = cur.getJSONObject("inventory");
+        JSONArray stashed = inv == null ? null : inv.getJSONArray("stashRecruit");
+        if (stashed == null || stashed.isEmpty()) {
+            return false;
+        }
+        String removed = stashed.getString(stashed.size() - 1);
+        stashed.remove(stashed.size() - 1);
+        ArknightsApplication.LOGGER.info("[rlv2] 消耗 1 张留存招募券 {}（剩 {} 张）", removed, stashed.size());
+        return true;
+    }
+
+    /** 熄日余径普通战斗胜利的“出土文物？”：从本主题非 final 收藏品里随机取一个 */
+    private static String randomIslandRelicId(String theme) {
+        JSONObject details = themeDetails(theme);
+        JSONObject relics = details == null ? null : details.getJSONObject("relics");
+        if (relics == null) {
+            return null;
+        }
+        java.util.List<String> ids = new java.util.ArrayList<>();
+        for (String k : relics.keySet()) {
+            JSONObject one = relics.getJSONObject(k);
+            String id = one == null ? null : one.getString("id");
+            if (id == null) {
+                id = k;
+            }
+            if (id.contains("_relic_") && !id.contains("_final_")) {
+                ids.add(id);
+            }
+        }
+        return ids.isEmpty() ? null : ids.get(RANDOM.nextInt(ids.size()));
+    }
+
+    /** 恢复被“流窜居民”占据的节点（清 attach，还原原类型/原 stage） */
+    private static void restoreBubbleNode(JSONObject n) {
+        if (n == null) {
+            return;
+        }
+        JSONArray at = n.getJSONArray("attach");
+        if (at == null || at.isEmpty()) {
+            return;
+        }
+        if (n.containsKey("_origType")) {
+            n.put("type", n.getIntValue("_origType"));
+            n.remove("_origType");
+        }
+        if (n.containsKey("_origStage")) {
+            n.put("stage", n.getString("_origStage"));
+            n.remove("_origStage");
+        } else if (n.getString("stage") != null
+                && (n.getString("stage").startsWith("ro6_t_8") || n.getString("stage").startsWith("ro6_t_9"))) {
+            n.remove("stage");
+        }
+        n.remove("attach");
+    }
+
+    /** 居民据点胜利：驱逐全区域流窜居民，恢复所有被占据节点 */
+    private static void clearAllBubbles(JSONObject cur) {
+        JSONObject z = currentZoneObj(cur);
+        JSONObject nodes = z == null ? null : z.getJSONObject("nodes");
+        if (nodes == null) {
+            return;
+        }
+        int n = 0;
+        for (String k : nodes.keySet()) {
+            JSONObject nd = nodes.getJSONObject(k);
+            if (nd != null && nd.getJSONArray("attach") != null && !nd.getJSONArray("attach").isEmpty()) {
+                restoreBubbleNode(nd);
+                n++;
+            }
+        }
+        if (n > 0) {
+            ArknightsApplication.LOGGER.info("[rlv2] 居民据点胜利：驱逐 {} 个流窜居民，恢复节点", n);
+        }
+    }
+
+    /** r6 加工品入账（FINAL/EVACUATE/事件奖励用；官方 G_01 普通加工品，上限 10） */
+    private static void grantScrapOnce(JSONObject cur, String theme) {
+        JSONObject module = cur.getJSONObject("module");
+        JSONObject scrap = module == null ? null : module.getJSONObject("scrap");
+        if (scrap == null) {
+            return;
+        }
+        JSONObject inv = scrap.getJSONObject("inventory");
+        if (inv == null) {
+            inv = new JSONObject(true);
+            scrap.put("inventory", inv);
+        }
+        int limit = scrap.getIntValue("limit");
+        if (limit <= 0) {
+            limit = 10;
+        }
+        if (inv.size() >= limit) {
+            return;
+        }
+        int n = 1;
+        while (inv.containsKey("s_" + n)) {
+            n++;
+        }
+        JSONObject one = new JSONObject(true);
+        one.put("instId", "s_" + n);
+        one.put("id", theme + "_scrap_G_01");
+        one.put("value", 2);
+        one.put("useCnt", 0);
+        one.put("ts", ArknightsApplication.getTimestamp());
+        inv.put("s_" + n, one);
+        ArknightsApplication.LOGGER.info("[rlv2] 获得加工品 {}（s_{}）", theme + "_scrap_G_01", n);
+    }
+
+    /** 找同一区域内与给定 DOOR 节点成对的另一个 DOOR（按节点 index 升序两两配对；官方 2 个/层） */
+    private static JSONObject r6DoorPeer(JSONObject cur, JSONObject doorPos) {
+        if (doorPos == null) {
+            return null;
+        }
+        JSONObject cursor = cur.getJSONObject("player").getJSONObject("cursor");
+        JSONObject zones = cur.getJSONObject("map").getJSONObject("zones");
+        JSONObject zone = zones == null ? null : zones.getJSONObject(String.valueOf(cursor.getIntValue("zone")));
+        JSONObject nodes = zone == null ? null : zone.getJSONObject("nodes");
+        if (nodes == null) {
+            return null;
+        }
+        java.util.List<String> doorIds = new java.util.ArrayList<>();
+        for (String k : nodes.keySet()) {
+            JSONObject n = nodes.getJSONObject(k);
+            if (n != null && n.getIntValue("type") == 4194304) {
+                doorIds.add(k);
+            }
+        }
+        if (doorIds.size() < 2) {
+            return null;
+        }
+        doorIds.sort((a, b) -> {
+            try {
+                return Integer.compare(Integer.parseInt(a), Integer.parseInt(b));
+            } catch (Exception e) {
+                return a.compareTo(b);
+            }
+        });
+        int idx = -1;
+        for (int i = 0; i < doorIds.size(); i++) {
+            JSONObject n = nodes.getJSONObject(doorIds.get(i));
+            JSONObject p = n == null ? null : n.getJSONObject("pos");
+            if (p != null && p.getIntValue("x") == doorPos.getIntValue("x")
+                    && p.getIntValue("y") == doorPos.getIntValue("y")) {
+                idx = i;
+                break;
+            }
+        }
+        if (idx < 0) {
+            return null;
+        }
+        int peer = (idx % 2 == 0) ? idx + 1 : idx - 1;
+        if (peer < 0 || peer >= doorIds.size()) {
+            return null;
+        }
+        return nodes.getJSONObject(doorIds.get(peer));
+    }
+
+    /** rogue_6 羽瞰点/视野揭示：把光标周围曼哈顿距离 ≤ radius 的未定型格定型并设 visibility=0 */
+    private static void r6RevealRadius(JSONObject cur, String theme, int radius) {
+        JSONObject cursor = cur.getJSONObject("player").getJSONObject("cursor");
+        JSONObject cp = cursor == null ? null : cursor.getJSONObject("position");
+        if (cp == null) {
+            return;
+        }
+        JSONObject z = currentZoneObj(cur);
+        JSONObject nodes = z == null ? null : z.getJSONObject("nodes");
+        if (nodes == null) {
+            return;
+        }
+        int cx = cp.getIntValue("x");
+        int cy = cp.getIntValue("y");
+        int level = currentLevel(cur);
+        for (String k : nodes.keySet()) {
+            JSONObject n = nodes.getJSONObject(k);
+            JSONObject p = n == null ? null : n.getJSONObject("pos");
+            if (p == null) {
+                continue;
+            }
+            int man = Math.abs(p.getIntValue("x") - cx) + Math.abs(p.getIntValue("y") - cy);
+            if (man > radius) {
+                continue;
+            }
+            if (n.getIntValue("type") == 256) {
+                resolvePlaceholderNode(n, theme, level);
+            }
+            if (n.getIntValue("visibility") != 0) {
+                n.put("visibility", 0);
+            }
+        }
+    }
+
     /** 把一格 256 定型：vis=2（凶戾）→ 战斗；vis=1（诡秘）→ 事件/商店 */
     /** 按类型名挑一个该主题真实存在的 *_enter 场景（确定性：节点 index 哈希） */
     private static String sceneForTypeName(String theme, String typeName, String nodeIndex) {
@@ -4109,6 +6380,7 @@ public class rlv2 {
             case "EVACUATE": tokens = new String[]{"_evacuate_enter", "_evacuate"}; break;
             case "FINAL": tokens = new String[]{"_final1_enter", "_final"}; break;
             case "DUEL": tokens = new String[]{"_duel", "enter"}; break;
+            case "STORY": tokens = new String[]{"_lokk", "_story", "_fin", "enter"}; break;
             case "INCIDENT": tokens = new String[]{"_normal1_enter", "_surprise_enter", "_relic", "_bomb", "_task", "_sala", "_normal"}; break;
             default: tokens = new String[]{"enter"};
         }
@@ -4265,7 +6537,10 @@ public class rlv2 {
             cleared = new JSONArray();
             cur.put("_cleared", cleared);
         }
-        String key = pos.getIntValue("x") * 100 + pos.getIntValue("y") + "";
+        // 官服 r1–r5 每层坐标会重复（每层都从 (0,0) 起步）→ 去重键必须带 zone，
+        // 否则上层走过的 (2,0) 会让下一层同坐标节点被误判「已触发」而跳过（r4 回放实证）
+        int zkey = cur.getJSONObject("player").getJSONObject("cursor").getIntValue("zone");
+        String key = zkey + ":" + pos.getIntValue("x") * 100 + pos.getIntValue("y");
         for (int i = 0; i < cleared.size(); i++) {
             if (key.equals(cleared.getString(i))) {
                 return true;
@@ -4279,6 +6554,10 @@ public class rlv2 {
 
     private static void pushNodePending(JSONObject cur) {
         String theme = cur.getJSONObject("game").getString("theme");
+        if (isCurrentSkyZone(cur)) {
+            pushSkyNodePending(cur);
+            return;
+        }
         // 点进来的那一格如果是「未定型占位(256)」，此刻才定型（只改这一格）
         resolveClickedPlaceholder(cur, theme);
         JSONObject player = cur.getJSONObject("player");
@@ -4289,9 +6568,208 @@ public class rlv2 {
         // 先清空残留 pending：否则上一节点的 SCENE/BATTLE 会一直挂着，看起来像「节点不触发」或「触发错节点」
         player.put("pending", new JSONArray());
 
-        // 古堡馈赠（rogue_1 的 TREASURE 位）：直接给一件收藏品
+        // r6 曲折密道 / 羽瞰点：节点本身无场景，效果在 moveInternal 落点处理（传送/揭示+行动力），直接 WAIT_MOVE
+        if ("rogue_6".equals(theme) && ("DOOR".equals(typeName) || "LIGHT".equals(typeName))) {
+            player.put("state", "WAIT_MOVE");
+            ArknightsApplication.LOGGER.info("[rlv2] r6 特殊节点 {} 到达 → WAIT_MOVE（传送/羽瞰点效果已在 moveInternal 处理）", typeName);
+            return;
+        }
+
+        // r5 误入奇境（SPECIAL_ZONE 1048576）：按层/节点选 portal 场景（f1→portal1、f3 202→portal3、f4→portal2、f7→portal5）
+        if ("rogue_5".equals(theme) && "SPECIAL_ZONE".equals(typeName)) {
+            JSONObject ndSpz = nodeAtPos(cur, pos);
+            String sidSpz = r5SpecialZoneScene(cur, ndSpz);
+            JSONArray scSpz = buildSceneById(cur, sidSpz);
+            if (scSpz == null) {
+                scSpz = buildSceneByPrefix(cur, sidSpz);
+            }
+            if (scSpz != null) {
+                player.put("pending", scSpz);
+                player.put("state", "PENDING");
+                ArknightsApplication.LOGGER.info("[rlv2] r5 误入奇境 → 场景 {}", sidSpz);
+                return;
+            }
+        }
+
+        // r4 去伪存真（ALCHEMY）：进节点先推 ALCHEMY 待办（客户端随后调 /rlv2/alchemy；leave=1 时若是层出口则进下一层）
+        if ("ALCHEMY".equals(typeName)) {
+            JSONObject alchemy = new JSONObject(true);
+            alchemy.put("isEnd", 0);
+            alchemy.put("canAlchemy", true);
+            JSONObject alcContent = new JSONObject(true);
+            alcContent.put("alchemy", alchemy);
+            JSONObject alcPend = new JSONObject(true);
+            alcPend.put("index", "e_24");
+            alcPend.put("type", "ALCHEMY");
+            alcPend.put("content", alcContent);
+            JSONArray alcArr = new JSONArray();
+            alcArr.add(alcPend);
+            player.put("pending", alcArr);
+            player.put("state", "PENDING");
+            ArknightsApplication.LOGGER.info("[rlv2] 落在去伪存真节点 → 推 ALCHEMY 待办");
+            return;
+        }
+        // r5 得偿所愿（WISH）用宝箱场景（scene_ro5_chest_enter）；指点迷津（STASHED_RECRUIT）用营地场景
+        if ("rogue_5".equals(theme) && "WISH".equals(typeName)) {
+            JSONArray scW = buildSceneById(cur, "scene_ro5_chest_enter");
+            if (scW == null) {
+                scW = buildSceneByPrefix(cur, "scene_ro5_chest_enter");
+            }
+            if (scW != null) {
+                player.put("pending", scW);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+        if ("rogue_5".equals(theme) && "STASHED_RECRUIT".equals(typeName)) {
+            JSONArray scS = buildSceneById(cur, "scene_ro5_camp2_enter");
+            if (scS == null) {
+                scS = buildSceneByPrefix(cur, "scene_ro5_camp2_enter");
+            }
+            if (scS != null) {
+                player.put("pending", scS);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r2 误入奇境（PORTAL 8192）：场景 scene_ro2_teleport_enter → 瞥视 → teleport_3 进入绀碧摇篮侧层
+        if ("rogue_2".equals(theme) && "PORTAL".equals(typeName)) {
+            JSONArray scP = buildSceneById(cur, "scene_ro2_teleport_enter");
+            if (scP == null) {
+                scP = buildSceneByPrefix(cur, "scene_ro2_teleport_enter");
+            }
+            if (scP != null) {
+                player.put("pending", scP);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r3 树篱之途（PORTAL 8192）：场景 scene_ro3_portalsample_enter → 「树上就不能走吗？」TELEPORT → 深埋迷境
+        if ("rogue_3".equals(theme) && "PORTAL".equals(typeName)) {
+            JSONArray scP3 = buildSceneById(cur, "scene_ro3_portalsample_enter");
+            if (scP3 == null) {
+                scP3 = buildSceneByPrefix(cur, "scene_ro3_portalsample_enter");
+            }
+            if (scP3 != null) {
+                player.put("pending", scP3);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r4 思维边界（PORTAL 8192）：场景 scene_ro4_nportal1_enter → 「进入其中」TELEPORT → 诡谲断章
+        if ("rogue_4".equals(theme) && "PORTAL".equals(typeName)) {
+            JSONArray scP4 = buildSceneById(cur, "scene_ro4_nportal1_enter");
+            if (scP4 == null) {
+                scP4 = buildSceneByPrefix(cur, "scene_ro4_nportal1_enter");
+            }
+            if (scP4 != null) {
+                player.put("pending", scP4);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r6 L5 命运所指（STORY_HIDDEN，持沙盘α+β 时生成 3 个）：
+        //   1 个「窥视箱中」→ scene_ro6_end2_enter；2 个「好奇心与死」→ scene_ro6_end1_enter
+        if ("rogue_6".equals(theme) && currentLevel(cur) == 5
+                && ("STORY_HIDDEN".equals(typeName) || "STORY".equals(typeName))
+                && nodeAtPos(cur, pos) != null && !nodeAtPos(cur, pos).getBooleanValue("_end2Boss")) {
+            String fateSid = nodeAtPos(cur, pos).getBooleanValue("_end1Fate")
+                    ? "scene_ro6_end1_enter" : "scene_ro6_end2_enter";
+            JSONArray sc2 = buildSceneById(cur, fateSid);
+            if (sc2 == null) {
+                sc2 = buildSceneByPrefix(cur, fateSid);
+            }
+            if (sc2 != null) {
+                player.put("pending", sc2);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r6 L6 命运所指（STORY_HIDDEN）：结局3/4「灾厄之口」削弱事件 scene_ro6_end3_enter
+        if ("rogue_6".equals(theme) && currentLevel(cur) == 6
+                && ("STORY_HIDDEN".equals(typeName) || "STORY".equals(typeName))) {
+            JSONArray sc3 = buildSceneById(cur, "scene_ro6_end3_enter");
+            if (sc3 == null) {
+                sc3 = buildSceneByPrefix(cur, "scene_ro6_end3_enter");
+            }
+            if (sc3 != null) {
+                player.put("pending", sc3);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r5 f7 明灭顶·命运所指（STORY 节点 400）：大狩维天 scene_ro5_end4_enter
+        if ("rogue_5".equals(theme) && currentLevel(cur) == 7
+                && ("STORY".equals(typeName) || "STORY_HIDDEN".equals(typeName))) {
+            JSONArray scG = buildSceneById(cur, "scene_ro5_end4_enter");
+            if (scG == null) {
+                scG = buildSceneByPrefix(cur, "scene_ro5_end4_enter");
+            }
+            if (scG != null) {
+                player.put("pending", scG);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r6 误入奇境（PORTAL 8192）：场景 scene_ro6_portal{层}{a/b}_enter（a/b 按节点 index 哈希）
+        if ("rogue_6".equals(theme) && "PORTAL".equals(typeName)) {
+            int lvP6 = currentLevel(cur);
+            String nodeIdx6 = String.valueOf(nodeAtPos(cur, pos) == null ? "0" : nodeAtPos(cur, pos).get("index"));
+            String ab = (Math.abs(nodeIdx6.hashCode()) % 2 == 0) ? "a" : "b";
+            String sidP6 = "scene_ro6_portal" + lvP6 + ab + "_enter";
+            JSONArray scP6 = buildSceneById(cur, sidP6);
+            if (scP6 == null) {
+                scP6 = buildSceneByPrefix(cur, sidP6);
+            }
+            if (scP6 != null) {
+                player.put("pending", scP6);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // r6 熄日余径·命运所指（_bigButton）：大红按钮事件 scene_ro6_end4_enter → `_1` → `_3` 进入灰坑 ro6_s_1
+        if ("rogue_6".equals(theme) && nodeAtPos(cur, pos) != null && nodeAtPos(cur, pos).getBooleanValue("_bigButton")) {
+            JSONArray scB = buildSceneById(cur, "scene_ro6_end4_enter");
+            if (scB == null) {
+                scB = buildSceneByPrefix(cur, "scene_ro6_end4_enter");
+            }
+            if (scB != null) {
+                player.put("pending", scB);
+                player.put("state", "PENDING");
+                return;
+            }
+        }
+
+        // 古堡馈赠（rogue_1 的 TREASURE 位）：官服是进场景（scene_treasure1_enter → choice_treasure1_1 → leave），
+        // 离开出口才会进下一层；之前直接发收藏品 + WAIT_MOVE 导致 r1 f2/f4 出口永远卡住。
         int treasureBit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(theme, "TREASURE");
         if (!empty && treasureBit != 0 && type == treasureBit) {
+            if ("rogue_1".equals(theme)) {
+                int lvT = currentLevel(cur);
+                String sidT = lvT <= 2 ? "scene_treasure1_enter" : "scene_treasure2_enter";
+                JSONObject detailsT = themeDetails(theme);
+                JSONObject scenesT = detailsT == null ? null : detailsT.getJSONObject("choiceScenes");
+                if (scenesT != null && !scenesT.containsKey(sidT)) {
+                    sidT = "scene_treasure1_enter";
+                }
+                JSONArray scT = buildSceneById(cur, sidT);
+                if (scT == null) {
+                    scT = buildSceneByPrefix(cur, sidT);
+                }
+                if (scT != null) {
+                    player.put("pending", scT);
+                    player.put("state", "PENDING");
+                    return;
+                }
+            }
             String relic = randomRelic(theme, cur);
             if (relic != null) {
                 addRelic(cur, relic, 1);
@@ -4300,9 +6778,14 @@ public class rlv2 {
             return;
         }
 
-        // 商店类：SHOP / BATTLE_SHOP / SCRAP_SHOP / EMPLOY
-        if ("SHOP".equals(typeName) || "BATTLE_SHOP".equals(typeName)
-                || "SCRAP_SHOP".equals(typeName) || "EMPLOY".equals(typeName)) {
+        // r6 专用商店：EMPLOY 应急助力（干员）/ SCRAP_SHOP 秘境行商（零件）
+        if ("rogue_6".equals(theme) && ("EMPLOY".equals(typeName) || "SCRAP_SHOP".equals(typeName))) {
+            player.put("pending", buildR6SpecialShop(cur, "EMPLOY".equals(typeName) ? "employ" : "scrap"));
+            player.put("state", "PENDING");
+            return;
+        }
+        // 商店类：SHOP / BATTLE_SHOP
+        if ("SHOP".equals(typeName) || "BATTLE_SHOP".equals(typeName)) {
             player.put("pending", buildShopPending(cur));
             player.put("state", "PENDING");
             return;
@@ -4422,12 +6905,122 @@ public class rlv2 {
         return display != null && "battle".equalsIgnoreCase(display.getString("funcIconId"));
     }
 
+    /**
+     * 2026-12-20：抓包实证的 sceneId → 真实 choices / choiceAdditional / 动态 nextScene 表
+     * （来源：CN 38.7.61 抓包 + 历次 GF/B 抓包；文件 data/rlv2_scene_choices.json）。
+     * 官方大量「结果场景」并不仅提供 choice_leave：如 scene_ro5_portal1_1 有 portal1_2/portal1_4、
+     * scene_ro5_chest_3 有 chest_9/10/5；旧实现把它们一律折叠成 leave → 真实客户端点不到后续选项。
+     */
+    private static JSONObject SCENE_CHOICES;
+
+    private static synchronized JSONObject sceneChoiceTable() {
+        if (SCENE_CHOICES == null) {
+            String path = System.getProperty("user.dir") + "/data/rlv2_scene_choices.json";
+            try {
+                SCENE_CHOICES = JSONObject.parseObject(
+                        new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(path)),
+                                java.nio.charset.StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[rlv2] 读取 rlv2_scene_choices.json 失败: {}", e.toString());
+                SCENE_CHOICES = new JSONObject(true);
+            }
+        }
+        return SCENE_CHOICES;
+    }
+
+    private static JSONObject sceneChoiceDef(String sceneId) {
+        JSONObject table = sceneChoiceTable();
+        JSONObject scenes = table == null ? null : table.getJSONObject("scenes");
+        return scenes == null || sceneId == null ? null : scenes.getJSONObject(sceneId);
+    }
+
+    /** 当前 pending 里的 SCENE id（用于查动态 nextScene 表） */
+    private static String currentSceneId(JSONObject cur) {
+        JSONObject player = cur == null ? null : cur.getJSONObject("player");
+        JSONArray pending = player == null ? null : player.getJSONArray("pending");
+        if (pending == null) {
+            return null;
+        }
+        for (int i = 0; i < pending.size(); i++) {
+            JSONObject p = pending.getJSONObject(i);
+            if (p == null || !"SCENE".equals(p.getString("type"))) {
+                continue;
+            }
+            JSONObject sc = p.getJSONObject("content") == null ? null : p.getJSONObject("content").getJSONObject("scene");
+            if (sc != null && sc.getString("id") != null) {
+                return sc.getString("id");
+            }
+        }
+        return null;
+    }
+
+    /** 选项后的下一段场景：优先抓包实证的 (当前场景, choice) → nextScene，其次 choices 表 nextSceneId */
+    private static String nextSceneForChoice(JSONObject cur, String theme, String choice) {
+        String curScene = currentSceneId(cur);
+        JSONObject table = sceneChoiceTable();
+        JSONObject trans = table == null ? null : table.getJSONObject("transitions");
+        if (curScene != null && trans != null) {
+            JSONObject m = trans.getJSONObject(curScene);
+            if (m != null && m.containsKey(choice)) {
+                String ns = m.getString(choice);
+                if (ns != null && !ns.isEmpty()) {
+                    return ns;
+                }
+                // 抓包显示该选项后没有新的 SCENE（直接 WAIT_MOVE / 进层 / DRAW_COPPER 等）
+                return null;
+            }
+        }
+        return nextSceneId(theme, choice);
+    }
+
     private static JSONArray buildSceneByPrefix(JSONObject cur, String sceneId) {
         String theme = cur.getJSONObject("game").getString("theme");
         JSONObject details = themeDetails(theme);
         JSONObject choices = details == null ? null : details.getJSONObject("choices");
         if (choices == null) {
             return null;
+        }
+        // ① 抓包实证表优先：任何场景（含结果场景）都按官方真实 choices/choiceAdditional 构建
+        JSONObject sdef = sceneChoiceDef(sceneId);
+        if (sdef != null) {
+            JSONArray ids = sdef.getJSONArray("choices");
+            if (ids != null && !ids.isEmpty()) {
+                JSONObject choiceMap = new JSONObject(true);
+                JSONObject additional = new JSONObject(true);
+                JSONObject addTable = sdef.getJSONObject("additional");
+                for (int i = 0; i < ids.size(); i++) {
+                    String cid = ids.getString(i);
+                    JSONObject def = choices.getJSONObject(cid);
+                    if (def != null && "HIDDEN".equals(def.getString("type"))) {
+                        continue;
+                    }
+                    choiceMap.put(cid, 1);
+                    JSONObject extra = new JSONObject(true);
+                    JSONObject ex = addTable == null ? null : addTable.getJSONObject(cid);
+                    if (ex != null) {
+                        extra = JSONObject.parseObject(ex.toJSONString());
+                    } else {
+                        extra.put("rewards", new JSONArray());
+                        extra.put("costs", new JSONArray());
+                    }
+                    additional.put(cid, extra);
+                }
+                if (!choiceMap.isEmpty()) {
+                    JSONObject scene = new JSONObject(true);
+                    scene.put("id", sceneId);
+                    scene.put("choices", choiceMap);
+                    scene.put("choiceAdditional", additional);
+                    JSONObject content = new JSONObject(true);
+                    content.put("scene", scene);
+                    JSONObject pending = new JSONObject(true);
+                    pending.put("index", "e_6");
+                    pending.put("type", "SCENE");
+                    pending.put("content", content);
+                    JSONArray arr = new JSONArray();
+                    arr.add(pending);
+                    return arr;
+                }
+            }
         }
         // 官服语义（参考实现实证）：只有 _enter 结尾的是决策页，其余是结果确认页，
         // 结果页仅提供 choice_leave，否则选项的 nextSceneId 会自引用成死循环
@@ -4496,51 +7089,186 @@ public class rlv2 {
         return arr;
     }
 
+    /** 普通商店可上架的 RELIC 分类（按官服 168-03 / 1206b / 1104 等抓包实证；不含结局/诅咒/初始类） */
+    private static boolean shopRelicCategoryAllowed(String theme, String rest) {
+        if (rest == null) {
+            return false;
+        }
+        switch (theme) {
+            case "rogue_1":
+                // 官服 r1 商店：职业/分队/典训类（p/a/r），不卖 q/n/sp/c/m 等事件/结局遗物
+                return rest.startsWith("p") || rest.startsWith("a") || rest.startsWith("r");
+            case "rogue_2":
+                return rest.startsWith("fight_") || rest.startsWith("grace_");
+            case "rogue_3":
+                return rest.startsWith("legacy_") || rest.startsWith("boss_");
+            case "rogue_4":
+                return rest.startsWith("legacy_") || rest.startsWith("fight_")
+                        || rest.startsWith("book_") || rest.startsWith("hand_") || rest.startsWith("res_");
+            case "rogue_5":
+                return rest.startsWith("legacy_") || rest.startsWith("explore_");
+            case "rogue_6":
+                return rest.startsWith("assign_") || rest.startsWith("legacy_")
+                        || rest.startsWith("fight_") || rest.startsWith("cargo_");
+            default:
+                return false;
+        }
+    }
+
+    private static int shopRelicPrice(String theme, String rest, String rarity) {
+        if (rest != null && rest.startsWith("boss_")) {
+            return 1;                          // r3 首领遗物，官服商店 1 源石锭
+        }
+        if (rest != null && rest.startsWith("hand_")) {
+            return 16;
+        }
+        if ("rogue_5".equals(theme) && rest != null && rest.startsWith("legacy_")) {
+            return 4 + 2 * RANDOM.nextInt(3);  // r5 legacy 实测 4/6/8
+        }
+        if ("SUPER_RARE".equals(rarity)) {
+            return 16;
+        }
+        if ("RARE".equals(rarity)) {
+            return 12;
+        }
+        return 8;
+    }
+
+    /**
+     * 生成普通商店货物（官服口径，2026-12-21 修）：
+     * <ul>
+     *   <li>从「全量道具定义」里按主题可上架分类抽取，<b>绝不卖</b> 目标生命(theme_hp)/源石锭(theme_gold)/
+     *       希望/人口/护盾等资源货币，也不卖玩家已拥有的遗物；</li>
+     *   <li>可上架：各主题指定 RELIC 分类 + 招募券 + 支援道具 + 主题特殊货物
+     *       （r4 碎片 fragment、r5 change_copper_*、r6 零件 scrap）；</li>
+     *   <li>价格按官服抓包：券 4、支援道具 8、遗物 8/12/16（r3 首领 1、r5 legacy 4/6/8）、碎片 4/6/8、零件 4~12。</li>
+     * </ul>
+     */
     private static JSONArray generateShopGoods(String theme, JSONObject details, String goldId, int n) {
         JSONArray goods = new JSONArray();
-        JSONObject relics = details == null ? null : details.getJSONObject("relics");
+        if (details == null) {
+            details = themeDetails(theme);   // 兜底：测试/缺省调用直接用主题全量表
+        }
+        JSONObject items = details == null ? null : details.getJSONObject("items");
+        // 注意：这里传进来的 details 是 roguelike_topic_table 的静态主题定义（relics/recruitTickets 是
+        // 全量定义表），不是玩家当前持有的物品；不能拿它当“已拥有”过滤，否则会把所有遗物/支援道具滤空。
+        java.util.Set<String> ownedRelicIds = new java.util.HashSet<>();
+        java.util.Set<String> ownedToolIds = new java.util.HashSet<>();
         java.util.List<String> relicIds = new java.util.ArrayList<>();
-        if (relics != null) {
-            for (String k : relics.keySet()) {
-                String id = relics.getJSONObject(k).getString("id");
-                if (id != null && !id.contains("_band_")) {
+        java.util.List<String> ticketIds = new java.util.ArrayList<>();
+        java.util.List<String> toolIds = new java.util.ArrayList<>();
+        java.util.List<String> extraIds = new java.util.ArrayList<>();
+        if (items != null) {
+            String pfx = theme + "_";
+            for (String id : items.keySet()) {
+                JSONObject it = items.getJSONObject(id);
+                if (it == null || id == null || !id.startsWith(pfx)) {
+                    continue;
+                }
+                String type = it.getString("type");
+                String rest = id.substring(pfx.length());
+                if ("RELIC".equals(type)) {
+                    if (rest.startsWith("relic_")) {
+                        rest = rest.substring("relic_".length());
+                    }
+                    if (!shopRelicCategoryAllowed(theme, rest)) {
+                        continue;
+                    }
+                    if (ownedRelicIds.contains(id)) {
+                        continue;
+                    }
                     relicIds.add(id);
+                } else if ("RECRUIT_TICKET".equals(type)) {
+                    if (rest.contains("custom")) {
+                        continue;
+                    }
+                    ticketIds.add(id);
+                } else if ("ACTIVE_TOOL".equals(type)) {
+                    if (ownedToolIds.contains(id)) {
+                        continue;
+                    }
+                    toolIds.add(id);
+                } else if ("FRAGMENT".equals(type) && "rogue_4".equals(theme)) {
+                    extraIds.add(id);
+                } else if ("SCRAP".equals(type) && "rogue_6".equals(theme)) {
+                    extraIds.add(id);
+                } else if ("rogue_5".equals(theme) && rest.startsWith("change_copper_")) {
+                    extraIds.add(id);
                 }
             }
         }
-        JSONObject tickets = details == null ? null : details.getJSONObject("recruitTickets");
-        java.util.List<String> ticketIds = tickets == null
-                ? new java.util.ArrayList<>() : new java.util.ArrayList<>(tickets.keySet());
-        java.util.List<String> tools = new java.util.ArrayList<>();
-        if (details != null && details.getJSONObject("activeTools") != null) {
-            tools.addAll(details.getJSONObject("activeTools").keySet());
-        }
+        java.util.Set<String> used = new java.util.HashSet<>();
         for (int i = 0; i < n; i++) {
-            String itemId;
-            int price;
+            String itemId = null;
+            int price = 8;
+            // 类别权重：遗物 45% / 招募券 20% / 支援道具 15% / 主题特殊 20%（某类空则顺延）
             int roll = RANDOM.nextInt(100);
-            if (roll < 40 && !relicIds.isEmpty()) {
-                itemId = relicIds.get(RANDOM.nextInt(relicIds.size()));
-                price = 6 + RANDOM.nextInt(7);
+            if (roll < 45 && !relicIds.isEmpty()) {
+                itemId = pickUnused(relicIds, used);
+                if (itemId != null && itemId.startsWith(theme + "_")) {
+                    JSONObject it = items.getJSONObject(itemId);
+                    String rest = itemId.substring((theme + "_").length());
+                    if (rest.startsWith("relic_")) {
+                        rest = rest.substring("relic_".length());
+                    }
+                    price = shopRelicPrice(theme, rest, it == null ? "NORMAL" : it.getString("rarity"));
+                }
             } else if (roll < 65 && !ticketIds.isEmpty()) {
-                itemId = ticketIds.get(RANDOM.nextInt(ticketIds.size()));
-                price = 4 + RANDOM.nextInt(3);
-            } else if (roll < 78 && !tools.isEmpty()) {
-                itemId = tools.get(RANDOM.nextInt(tools.size()));
-                price = 6 + RANDOM.nextInt(5);
-            } else if (roll < 90) {
-                itemId = theme + "_hp";
-                price = 3 + RANDOM.nextInt(3);
-            } else {
-                itemId = theme + "_gold";
-                price = 2 + RANDOM.nextInt(3);
+                itemId = pickUnused(ticketIds, used);
+                price = 4;
+            } else if (roll < 80 && !toolIds.isEmpty()) {
+                itemId = pickUnused(toolIds, used);
+                price = 8;
+            } else if (!extraIds.isEmpty()) {
+                itemId = pickUnused(extraIds, used);
+                if (itemId != null) {
+                    JSONObject it = items.getJSONObject(itemId);
+                    String tp = it == null ? "" : String.valueOf(it.getString("type"));
+                    if ("FRAGMENT".equals(tp)) {
+                        price = 4 + 2 * RANDOM.nextInt(3);   // 4/6/8
+                    } else if ("SCRAP".equals(tp)) {
+                        price = 4 + 2 * RANDOM.nextInt(5);   // 4/6/8/10/12
+                    } else {
+                        price = 8;                            // r5 change
+                    }
+                }
+            }
+            if (itemId == null) {
+                // 兜底：依次从仍可用的池里挑；都空则跳过（不再拿 hp/gold 凑数）
+                if (!relicIds.isEmpty()) {
+                    itemId = pickUnused(relicIds, used);
+                    price = 8;
+                } else if (!ticketIds.isEmpty()) {
+                    itemId = pickUnused(ticketIds, used);
+                    price = 4;
+                } else if (!toolIds.isEmpty()) {
+                    itemId = pickUnused(toolIds, used);
+                    price = 8;
+                } else if (!extraIds.isEmpty()) {
+                    itemId = pickUnused(extraIds, used);
+                    price = 8;
+                }
+            }
+            if (itemId == null) {
+                // 表未加载（离线单测/极端兜底）：给主题确实存在的支援道具/招募券，绝不再回退 hp/gold
+                if (items == null) {
+                    if (i % 2 == 0) {
+                        itemId = theme + "_active_tool_" + (1 + (i / 2) % 6);
+                        price = 8;
+                    } else {
+                        itemId = theme + "_recruit_ticket_sniper";
+                        price = 4;
+                    }
+                } else {
+                    continue;
+                }
             }
             JSONObject good = new JSONObject(true);
-            good.put("index", String.valueOf(i));
+            good.put("index", String.valueOf(goods.size()));
             good.put("itemId", itemId);
             good.put("count", 1);
             good.put("priceId", goldId);
-            good.put("priceCount", price);
+            good.put("priceCount", freeShop() ? 0 : price);
             good.put("origCost", price);
             good.put("displayPriceChg", false);
             good.put("_retainDiscount", 1);
@@ -4548,16 +7276,34 @@ public class rlv2 {
         }
         // PRTS：沙盘β「大概率在第Ⅰ层到第Ⅲ层的诡意行商中以 1 源石锭的价格出售」
         // （rogue_6 专用；结局2 维度重构 的关键道具）
-        if ("rogue_6".equals(theme) && !goods.isEmpty() && RANDOM.nextInt(100) < 60) {
+        if ("rogue_6".equals(theme) && !goods.isEmpty() && RANDOM.nextInt(100) < 60
+                && !ownedRelicIds.contains("rogue_6_relic_final_2")) {
             int slot = RANDOM.nextInt(goods.size());
             JSONObject g2 = goods.getJSONObject(slot);
             g2.put("itemId", "rogue_6_relic_final_2");
             g2.put("count", 1);
             g2.put("priceId", goldId);
-            g2.put("priceCount", 1);
+            g2.put("priceCount", freeShop() ? 0 : 1);
             g2.put("origCost", 1);
         }
         return goods;
+    }
+
+    /** 从候选池随机取一个本次商店尚未用过的 itemId（优先不重复；都重复则允许重复） */
+    private static String pickUnused(java.util.List<String> pool, java.util.Set<String> used) {
+        if (pool == null || pool.isEmpty()) {
+            return null;
+        }
+        for (int tries = 0; tries < 8; tries++) {
+            String id = pool.get(RANDOM.nextInt(pool.size()));
+            if (!used.contains(id)) {
+                used.add(id);
+                return id;
+            }
+        }
+        String id = pool.get(RANDOM.nextInt(pool.size()));
+        used.add(id);
+        return id;
     }
 
     private static JSONArray buildShopPending(JSONObject cur) {
@@ -4568,13 +7314,38 @@ public class rlv2 {
         int level = currentLevel(cur);
 
         JSONArray goods = generateShopGoods(theme, details, goldId, 5);
+        // 官服 168-03 实证：r3 商店固定含「抗干扰指数(rogue_3_vision_item)」「预测图腾(rogue_3_totem_R_*)」两类特殊货物
+        if ("rogue_3".equals(theme) && goods != null) {
+            JSONArray g3 = new JSONArray();
+            String[][] sp3 = {{"rogue_3_vision_item", "8", "12"}, {"rogue_3_totem_R_L5", "8", "12"}};
+            for (int i = 0; i < sp3.length; i++) {
+                JSONObject g = new JSONObject(true);
+                g.put("index", String.valueOf(i));
+                g.put("itemId", sp3[i][0]);
+                g.put("count", 1);
+                g.put("priceId", goldId);
+                g.put("priceCount", freeShop() ? 0 : intOrDefault(sp3[i][1], 8));
+                g.put("origCost", intOrDefault(sp3[i][2], 12));
+                g.put("displayPriceChg", true);
+                g.put("_retainDiscount", 1);
+                g3.add(g);
+            }
+            int keep = 4;
+            for (int i = 0; i < goods.size() && keep > 0; i++, keep--) {
+                g3.add(goods.getJSONObject(i));
+            }
+            for (int i = 0; i < g3.size(); i++) {
+                g3.getJSONObject(i).put("index", String.valueOf(i));
+            }
+            goods = g3;
+        }
         Random rnd = null;
         JSONObject relics = null;
         java.util.List<String> relicIds = new java.util.ArrayList<>();
         if (relics != null) {
             for (String k : relics.keySet()) {
                 String id = relics.getJSONObject(k).getString("id");
-                if (id != null && !id.contains("_band_")) {
+                if (isRealRelicId(id) && !id.contains("_final_")) {
                     relicIds.add(id);
                 }
             }
@@ -4583,24 +7354,109 @@ public class rlv2 {
         java.util.List<String> ticketIds = tickets == null
                 ? new java.util.ArrayList<>() : new java.util.ArrayList<>(tickets.keySet());
 
+        // 官服实测（2026-12-20 r3 168-03）：r2+ 商店 pending = BATTLE_SHOP + content.battleShop，
+        // bank={open:true,canPut:false,canWithdraw:false,withdraw:0,cost:1,withdrawLimit:12}，id=default_shop。
+        // r1 老主题仍用 SHOP + content.shop + 可存取 bank。
+        boolean r1Shop = "rogue_1".equals(theme);
         JSONObject bank = new JSONObject(true);
         bank.put("open", true);
-        bank.put("canPut", true);
-        bank.put("canWithdraw", true);
+        bank.put("canPut", r1Shop);
+        bank.put("canWithdraw", r1Shop);
         bank.put("withdraw", 0);
         bank.put("cost", 1);
+        if (!r1Shop) {
+            bank.put("withdrawLimit", 12);
+        }
+        if (goods != null) {
+            for (int gi = 0; gi < goods.size(); gi++) {
+                JSONObject g = goods.getJSONObject(gi);
+                g.put("_retainDiscount", 1);
+                if (!g.containsKey("displayPriceChg")) {
+                    g.put("displayPriceChg", false);
+                }
+                if (!g.containsKey("origCost")) {
+                    g.put("origCost", g.getIntValue("priceCount"));
+                }
+            }
+        }
         JSONObject shop = new JSONObject(true);
         shop.put("bank", bank);
-        shop.put("id", "zone_" + level + "_shop");
+        shop.put("id", r1Shop ? ("zone_" + level + "_shop") : "default_shop");
         shop.put("goods", goods);
         shop.put("_done", false);
         JSONObject content = new JSONObject(true);
-        content.put("shop", shop);
+        content.put(r1Shop ? "shop" : "battleShop", shop);
         JSONObject pending = new JSONObject(true);
         pending.put("index", "e_3");
-        // rogue_1 老主题用 SHOP，新主题用 BATTLE_SHOP
-        pending.put("type", "rogue_1".equals(theme) || "rogue_2".equals(theme) || "rogue_3".equals(theme)
-                ? "SHOP" : "BATTLE_SHOP");
+        pending.put("type", r1Shop ? "SHOP" : "BATTLE_SHOP");
+        pending.put("content", content);
+        JSONArray arr = new JSONArray();
+        arr.add(pending);
+        return arr;
+    }
+
+    /** r6 专用商店：EMPLOY 应急助力（char_* 干员货物）/ SCRAP_SHOP 秘境行商（零件货物）；bank 全关、content.battleShop */
+    private static JSONArray buildR6SpecialShop(JSONObject cur, String kind) {
+        int level = currentLevel(cur);
+        JSONObject details = themeDetails("rogue_6");
+        JSONObject gameConst = details == null ? null : details.getJSONObject("gameConst");
+        String goldId = gameConst == null ? "rogue_6_gold" : gameConst.getString("goldItemId");
+        JSONArray goods = new JSONArray();
+        if ("employ".equals(kind)) {
+            String[][] emp = {
+                    {"char_510_amedic", "0"}, {"char_509_acast", "0"}, {"char_508_aguard", "0"},
+                    {"char_430_fartth", "4"}, {"char_4145_ulpia", "4"}, {"char_1020_reed2", "4"},
+                    {"char_4226_veen", "4"}, {"char_1040_blaze2", "4"}};
+            for (int i = 0; i < emp.length; i++) {
+                int price = intOrDefault(emp[i][1], 4);
+                JSONObject g = new JSONObject(true);
+                g.put("index", String.valueOf(i));
+                g.put("itemId", emp[i][0]);
+                g.put("count", 1);
+                g.put("priceId", goldId);
+                g.put("priceCount", freeShop() ? 0 : price);
+                g.put("origCost", price);
+                g.put("displayPriceChg", false);
+                g.put("_retainDiscount", 1);
+                goods.add(g);
+            }
+        } else {
+            String[][] scrap = {
+                    {"rogue_6_scrap_M_05", "4"}, {"rogue_6_scrap_M_13", "4"}, {"rogue_6_scrap_G_05", "6"},
+                    {"rogue_6_scrap_G_14", "6"}, {"rogue_6_scrap_G_07", "12"}, {"rogue_6_scrap_P_01", "4"}};
+            for (int i = 0; i < scrap.length; i++) {
+                int price = intOrDefault(scrap[i][1], 4);
+                JSONObject g = new JSONObject(true);
+                g.put("index", String.valueOf(i));
+                g.put("itemId", scrap[i][0]);
+                g.put("count", 1);
+                g.put("priceId", goldId);
+                g.put("priceCount", freeShop() ? 0 : price);
+                g.put("origCost", price);
+                g.put("displayPriceChg", false);
+                g.put("_retainDiscount", 1);
+                goods.add(g);
+            }
+        }
+        JSONObject bank = new JSONObject(true);
+        bank.put("open", false);
+        bank.put("canPut", false);
+        bank.put("canWithdraw", false);
+        bank.put("withdraw", 0);
+        bank.put("cost", 0);
+        JSONObject shop = new JSONObject(true);
+        shop.put("bank", bank);
+        shop.put("id", "zone_" + level + ("employ".equals(kind) ? "_employ" : "_scrap_shop_a"));
+        shop.put("goods", goods);
+        shop.put("_done", false);
+        if ("scrap".equals(kind)) {
+            shop.put("recycleCount", 1);
+        }
+        JSONObject content = new JSONObject(true);
+        content.put("battleShop", shop);
+        JSONObject pending = new JSONObject(true);
+        pending.put("index", "e_3");
+        pending.put("type", "BATTLE_SHOP");
         pending.put("content", content);
         JSONArray arr = new JSONArray();
         arr.add(pending);
@@ -4614,6 +7470,10 @@ public class rlv2 {
         }
         if (id.contains("startbuff") || id.contains("_revive")) {
             return true;
+        }
+        // rogue_6『制图桌』是普通不期而遇事件（scene_ro6_end5_*），不是结局场景
+        if (id.contains("_end5_")) {
+            return false;
         }
         return java.util.regex.Pattern.compile(".*_end\\d*.*").matcher(id).matches();
     }
@@ -4836,7 +7696,11 @@ public class rlv2 {
         } else if ("FINAL".equalsIgnoreCase(typeName)) {
             groups = new String[]{"_final"};
         } else {
-            groups = new String[]{"_normal", "_surprise", "_relic", "_sala", "_chimera", "_bomb", "_hire"};
+            if ("rogue_6".equals(theme)) {
+                groups = new String[]{"_normal", "_surprise", "_relic", "_sala", "_chimera", "_bomb", "_hire", "_end5"};
+            } else {
+                groups = new String[]{"_normal", "_surprise", "_relic", "_sala", "_chimera", "_bomb", "_hire"};
+            }
         }
         java.util.List<String> pool = new java.util.ArrayList<>();
         for (String id : scenes.keySet()) {
@@ -4929,7 +7793,11 @@ public class rlv2 {
         } else if ("FINAL".equalsIgnoreCase(nodeType)) {
             groups = new String[]{"_final"};
         } else {
-            groups = new String[]{"_normal", "_surprise", "_relic", "_sala", "_chimera", "_bomb", "_hire"};
+            if ("rogue_6".equals(themeOf(cur))) {
+                groups = new String[]{"_normal", "_surprise", "_relic", "_sala", "_chimera", "_bomb", "_hire", "_end5"};
+            } else {
+                groups = new String[]{"_normal", "_surprise", "_relic", "_sala", "_chimera", "_bomb", "_hire"};
+            }
         }
         java.util.List<String> prefer = new java.util.ArrayList<>();
         for (String id : candidates) {
@@ -4964,6 +7832,11 @@ public class rlv2 {
         JSONObject choices = details == null ? null : details.getJSONObject("choices");
         if (choices == null || sceneId == null) {
             return null;
+        }
+        JSONObject sdefExplicit = sceneChoiceDef(sceneId);
+        if (sdefExplicit != null && sdefExplicit.getJSONArray("choices") != null
+                && !sdefExplicit.getJSONArray("choices").isEmpty()) {
+            return buildSceneByPrefix(cur, sceneId);
         }
         String prefix = sceneId.startsWith("scene_") ? sceneId.substring(6) : sceneId;
         if (prefix.endsWith("_enter")) {
@@ -5046,7 +7919,30 @@ public class rlv2 {
         battleObj.put("boxInfo", boxInfo);
         battleObj.put("tmpChar", new JSONArray());
         battleObj.put("sanity", 0);
-        battleObj.put("unKeepBuff", new JSONArray());
+        // 收藏品战斗/即时 buff 汇总：官服 moveAndBattleStart 的 battle.unKeepBuff = 本局已拥有收藏品各自的 buffs
+        // （capture 2150：immediate_reward/bp_reward_increase/char_attribute_mul/unlock_node/... 全量进 unKeepBuff）
+        JSONArray unKeep = new JSONArray();
+        JSONObject invB = cur.getJSONObject("inventory");
+        JSONObject ownedRelics = invB == null ? null : invB.getJSONObject("relic");
+        JSONObject relicsTbl = details == null ? null : details.getJSONObject("relics");
+        if (ownedRelics != null && relicsTbl != null) {
+            for (String rk : ownedRelics.keySet()) {
+                JSONObject ro = ownedRelics.getJSONObject(rk);
+                String rid = ro == null ? null : ro.getString("id");
+                JSONObject rdef = rid == null ? null : relicsTbl.getJSONObject(rid);
+                JSONArray rbufs = rdef == null ? null : rdef.getJSONArray("buffs");
+                if (rbufs == null) {
+                    continue;
+                }
+                for (int bi = 0; bi < rbufs.size(); bi++) {
+                    JSONObject b = rbufs.getJSONObject(bi);
+                    if (b != null) {
+                        unKeep.add(JSONObject.parseObject(b.toJSONString()));
+                    }
+                }
+            }
+        }
+        battleObj.put("unKeepBuff", unKeep);
         battleObj.put("seed", rnd.nextInt(0x7FFFFFFF));
         battleObj.put("enemyHpInfo", new JSONObject(true));
         JSONObject content = new JSONObject(true);
@@ -5221,6 +8117,31 @@ public class rlv2 {
                 // 按当前节点类型统计普通 / 精英 / BOSS 战斗次数
                 String t = cur.getJSONObject("game").getString("theme");
                 int curNodeBit = cursorNodeType(cur);
+                JSONObject curBattleNode = nodeAtPos(cur, cur.getJSONObject("player").getJSONObject("cursor").getJSONObject("position"));
+                // r6 熄日余径：灰坑(ro6_s_1)胜利 → 【祭日之契】final_8；普通作战胜利 → 随机“出土文物？”收藏品
+                if ("rogue_6".equals(t) && curBattleNode != null) {
+                    if ("ro6_s_1".equals(curBattleNode.getString("stage"))) {
+                        addRelic(cur, "rogue_6_relic_final_8", 1);
+                        curBattleNode.put("_bigButtonDone", true);
+                        recInc(cur, "cntBigButton", 1);
+                        ArknightsApplication.LOGGER.info("[rlv2] 灰坑通关：获得【祭日之契】rogue_6_relic_final_8（后续熄日余径消失）");
+                    } else if (curBattleNode.getBooleanValue("island") && curBattleNode.getIntValue("type") == 1
+                            && !curBattleNode.getBooleanValue("_bigButton")) {
+                        String rid = randomIslandRelicId("rogue_6");
+                        if (rid != null) {
+                            addRelic(cur, rid, 1);
+                            recInc(cur, "cntIslandRelic", 1);
+                            ArknightsApplication.LOGGER.info("[rlv2] 熄日余径战斗胜利：出土文物？→ {}", rid);
+                        }
+                    }
+                }
+                // 被流窜居民占据的普通节点：战斗胜利即恢复该节点（原类型/stage），不按据点全清
+                if (curBattleNode != null && curBattleNode.getJSONArray("attach") != null
+                        && !curBattleNode.getJSONArray("attach").isEmpty() && curNodeBit != 134217728) {
+                    restoreBubbleNode(curBattleNode);
+                    recInc(cur, "cntBubbleClear", 1);
+                    curNodeBit = curBattleNode.getIntValue("type");
+                }
                 int bossBit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(t, "BATTLE_BOSS");
                 int eliteBit = com.hypergryph.arknights.core.function.RogueMapGen.typeBit(t, "BATTLE_ELITE");
                 if (bossBit != 0 && curNodeBit == bossBit) {
@@ -5228,12 +8149,17 @@ public class rlv2 {
                     record.put("clearedBoss", true);
                     ArknightsApplication.LOGGER.info("[rlv2] 击败 BOSS，标记本局通关");
                 } else if (curNodeBit == 134217728) {
-                    recInc(cur, "cntBattleBoss", 1);
-                    record.put("clearedBoss", true);
-                    if ("rogue_6".equals(t)) {
+                    if ("rogue_6".equals(t) && !(curBattleNode != null && curBattleNode.getBooleanValue("zone_end"))) {
+                        // r6 BATTLE_SAVAGE=居民据点（非通关 BOSS）：胜利得奖励并驱逐全区域流窜居民
                         recInc(cur, "cntKillWeather", 1);
+                        recInc(cur, "cntSavageWin", 1);
+                        clearAllBubbles(cur);
+                        ArknightsApplication.LOGGER.info("[rlv2] 击败居民据点，驱逐全区域流窜居民");
+                    } else {
+                        recInc(cur, "cntBattleBoss", 1);
+                        record.put("clearedBoss", true);
+                        ArknightsApplication.LOGGER.info("[rlv2] 击败险路恶敌，标记本局通关");
                     }
-                    ArknightsApplication.LOGGER.info("[rlv2] 击败险路恶敌，标记本局通关");
                 } else if (eliteBit != 0 && curNodeBit == eliteBit) {
                     recInc(cur, "cntBattleElite", 1);
                 } else {
@@ -5271,6 +8197,40 @@ public class rlv2 {
                         popMax.put("max", popMax.getIntValue("max") + up);
                     }
                 }
+            }
+
+            // 战败/生命归零：官服直接推 GAME_SETTLE(success=0)，不再发 BATTLE_REWARD（021-01 r6 / 079-01 r5 实证）
+            if (!win || (meta != null && meta.getIntValue("remainingLifePoint") <= 0)) {
+                String thL = cur.getJSONObject("game").getString("theme");
+                String endingL = defaultEnding(thL);
+                player.put("toEnding", endingL);
+                player.put("chgEnding", false);
+                JSONObject contentL = buildGiveUpSettleContent(cur, userData);
+                contentL.put("success", 0);
+                JSONObject rrL = contentL.getJSONObject("result");
+                if (rrL != null) {
+                    JSONObject bbL = rrL.getJSONObject("brief");
+                    if (bbL != null) {
+                        bbL.put("success", 0);
+                        bbL.put("over", true);
+                        if (bbL.getString("ending") == null || bbL.getString("ending").isEmpty()) {
+                            bbL.put("ending", endingL);
+                        }
+                    }
+                }
+                JSONObject pendL = new JSONObject(true);
+                pendL.put("index", "e_88");
+                pendL.put("type", "GAME_SETTLE");
+                pendL.put("content", contentL);
+                JSONArray paL = new JSONArray();
+                paL.add(pendL);
+                player.put("pending", paL);
+                player.put("state", "PENDING");
+                ArknightsApplication.LOGGER.info("[rlv2] 战斗失败/生命归零（theme={}，win={}）→ 推 GAME_SETTLE(success=0) 结局 {}",
+                        thL, win, endingL);
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                return delta(cur);
             }
 
             // 战斗奖励：多选一（官服 wire：BATTLE_REWARD / battleReward）
@@ -5519,13 +8479,64 @@ public class rlv2 {
             player.put("state", "WAIT_MOVE");
             // 官服实证：fts 不是结算时写的，而是「离开该格」时写的（见 moveTo）
 
-            // 险路恶敌（第3/5层出口）：战斗结算后进下一层
+            // r6 误入奇境黑潭侧层 BOSS 通关 → 返回原层原节点并恢复行动力
+            if ("rogue_6".equals(cur.getJSONObject("game").getString("theme")) && isR6PortalZone(cur)
+                    && isLinearAtExit(cur)) {
+                returnFromR6Portal(cur);
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                return delta(cur);
+            }
+            // r2 绀碧摇篮侧层 BOSS 通关 → 返回进入误入奇境时的区域/节点（不结束、不按顺序进层）
+            if ("rogue_2".equals(cur.getJSONObject("game").getString("theme")) && isR2SideZone(cur)
+                    && isLinearAtExit(cur)) {
+                returnFromR2Side(cur);
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                return delta(cur);
+            }
+            // r4 诡谲断章侧层战斗出口（普通③的紧急作战 / 时光凯旋 BOSS）：领奖后返回进入时节点
+            if ("rogue_4".equals(cur.getJSONObject("game").getString("theme")) && isR4SideZone(cur)
+                    && isLinearAtExit(cur)) {
+                returnFromR4Side(cur);
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                return delta(cur);
+            }
+            // 岁兽残识战斗：领完奖励 → 完成天空节点（ap-1、揭示邻格；ap 归零返回）
+            if (isCurrentSkyZone(cur)) {
+                boolean retSkyB = completeSkyNode(userData, cur, "battle", null);
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                JSONObject skyBattleRes = delta(cur);
+                if (retSkyB) {
+                    skyBattleRes.put("pushMessage", skyLeavePushMessage());
+                }
+                return skyBattleRes;
+            }
+            // 2026-12-20 r1–r5 线状图：出口 BOSS 战斗奖励领完后进下一层/结局（官服 GF 2105：finishBattleReward 后才 zone 1002→1003）
+            {
+                String thFB = cur.getJSONObject("game").getString("theme");
+                if (isLinearTheme(thFB)) {
+                    JSONObject posF = cur.getJSONObject("player").getJSONObject("cursor").getJSONObject("position");
+                    JSONObject ndF = nodeAtPos(cur, posF);
+                    int typeF = ndF == null ? 0 : ndF.getIntValue("type");
+                    if (ndF != null && (typeF == 4 || typeF == 134217728) && isLinearExitAt(cur, posF)) {
+                        advanceLinearExit(userData, cur, thFB, "battleReward");
+                    }
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    return delta(cur);
+                }
+            }
+            // 险路恶敌（第3/5层出口）：战斗结算后进下一层（r6 网格图）
             {
                 JSONObject pos0 = cur.getJSONObject("player").getJSONObject("cursor").getJSONObject("position");
                 JSONObject nd0 = nodeAtPos(cur, pos0);
                 // 恶敌出口：第3层官服实证是 BATTLE_BOSS(4)，第5/6层是 BATTLE_SAVAGE(134217728)
                 int nd0Type = nd0 == null ? 0 : nd0.getIntValue("type");
-                if (nd0 != null && (nd0Type == 134217728 || nd0Type == 4) && nd0.getBooleanValue("zone_end")) {
+                if ("rogue_6".equals(cur.getJSONObject("game").getString("theme"))
+                        && nd0 != null && (nd0Type == 134217728 || nd0Type == 4) && nd0.getBooleanValue("zone_end")) {
                     int lv = currentLevel(cur);
                     String th0 = cur.getJSONObject("game").getString("theme");
                     if ("rogue_6".equals(th0) && lv >= 5) {
@@ -5582,8 +8593,10 @@ public class rlv2 {
                     return delta(cur);
                 }
             }
-            revealAroundCursor(cur, cur.getJSONObject("game").getString("theme"), 2);
-            seedGridZoneModule(cur, cur.getJSONObject("game").getString("theme"));
+            if ("rogue_6".equals(cur.getJSONObject("game").getString("theme"))) {
+                revealAroundCursor(cur, cur.getJSONObject("game").getString("theme"), 2);
+                seedGridZoneModule(cur, cur.getJSONObject("game").getString("theme"));
+            }
             userDao.setUserData(uid, userData);
             return delta(cur);
         }
@@ -5609,14 +8622,60 @@ public class rlv2 {
             Rlv2Helper.ensure(userData);
             JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
             noteEndingChoice(cur, choice);
-            // ── 险路尽头：在 applyChoiceEffect 之前拦截，任何非 leave 选项都推进/结算 ──
+            // ── r1–r5 线状图：最右列出口为 FINAL 节点（r3）/ *_final* 选项时，选推进即进下一层/结局；
+            //    其他出口（WISH/TREASURE/SHOP/ALCH/SPZ）必须让选项效果正常结算，等 choice_leave/shop leave 再进层 ──
+            {
+                JSONObject playerE0 = cur.getJSONObject("player");
+                String thE0 = cur.getJSONObject("game").getString("theme");
+                JSONObject posE0 = playerE0.getJSONObject("cursor").getJSONObject("position");
+                JSONObject hereE0 = nodeAtPos(cur, posE0);
+                int hereTypeE0 = hereE0 == null ? 0 : hereE0.getIntValue("type");
+                if (isLinearTheme(thE0) && choice != null && !isLeaveChoice(cur, choice)
+                        && isLinearExitAt(cur, posE0)
+                        && (hereTypeE0 == 8388608 || (choice.contains("_final") && !choice.contains("leave")))) {
+                    playerE0.put("pending", new JSONArray());
+                    if (advanceLinearExit(userData, cur, thE0, "choice:" + choice)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        return delta(cur);
+                    }
+                }
+            }
+            // ── r6 险路尽头：在 applyChoiceEffect 之前拦截，任何非 leave 选项都推进/结算 ──
             // （applyChoiceEffect 会先把选项当普通场景选项消费掉 → 之前「选了却不进下一层」）
             {
                 JSONObject playerE = cur.getJSONObject("player");
                 String thE = cur.getJSONObject("game").getString("theme");
                 JSONObject hereE = nodeAtPos(cur, playerE.getJSONObject("cursor").getJSONObject("position"));
-                boolean atExitE = hereE != null && hereE.getIntValue("type") == exitBitOf(thE);
-                if (atExitE && choice != null && !isLeaveChoice(cur, choice)) {
+                // r6 层出口有两种：险路尽头 FINAL(8388608) 与 险路小径 EVACUATE(16777216)
+                boolean atExitE = !isLinearTheme(thE) && hereE != null
+                        && (hereE.getIntValue("type") == exitBitOf(thE) || hereE.getIntValue("type") == 16777216);
+                // 只有真正的 ZONE_END 选项（final1_3 / evacuate*_4）才进层；其它选项必须走场景链/效果
+                if (atExitE && choice != null && isZoneEndChoice(cur, choice)) {
+                    boolean evacE = hereE.getIntValue("type") == 16777216;
+                    JSONObject gridE = cur.getJSONObject("module") == null ? null
+                            : cur.getJSONObject("module").getJSONObject("gridZone");
+                    int remainE = gridE == null ? 0 : gridE.getIntValue("stepRemain");
+                    if (evacE) {
+                        // 险路小径：保留剩余行动力带入下一层（PRTS：可以携带剩余行动力进入下一层）
+                        JSONObject recE = cur.getJSONObject("record");
+                        if (recE == null) {
+                            recE = new JSONObject(true);
+                            cur.put("record", recE);
+                        }
+                        recE.put("_carryStep", remainE);
+                    } else {
+                        // 险路尽头：剩余行动力转化为等量希望（population.max += stepRemain），再进下一层
+                        JSONObject propE = playerE.getJSONObject("property");
+                        JSONObject popE = propE == null ? null : propE.getJSONObject("population");
+                        if (popE != null && remainE > 0) {
+                            popE.put("max", popE.getIntValue("max") + remainE);
+                        }
+                        if (gridE != null) {
+                            gridE.put("stepRemain", 0);
+                        }
+                        ArknightsApplication.LOGGER.info("[rlv2] 险路尽头：剩余行动力 {} → 希望，pop.max 增加", remainE);
+                    }
                     int levelE = currentLevel(cur);
                     int targetMaxE = targetMaxFloorForTheme(cur, thE);
                     String planned = levelE >= targetMaxE
@@ -5675,6 +8734,246 @@ public class rlv2 {
             }
 
             String theme = cur.getJSONObject("game").getString("theme");
+
+            // ── r5 其他误入奇境 portal（f1 portal1 / f4 portal2 / f7 portal5/6 等）TELEPORT → 岁兽残识 sky1 ──
+            //    portal1_2；portal2/4/5/6_3；f4 的两个 SPZ 是 zone_end 出口 → entryIsExit=true，返回时直接推进 f5
+            if ("rogue_5".equals(theme) && choice != null
+                    && ("choice_ro5_portal1_2".equals(choice) || choice.matches("choice_ro5_portal[2456]_3"))) {
+                JSONObject ndP0 = currentNodeAtCursor(cur);
+                if (ndP0 != null && ndP0.getIntValue("type") == 1048576) {
+                    JSONObject cursorP0 = player.getJSONObject("cursor");
+                    int ez0 = cursorP0.getIntValue("zone");
+                    JSONObject ep0 = cursorP0.getJSONObject("position");
+                    boolean exit0 = ep0 != null && isLinearExitAt(cur, ep0);
+                    if (enterSkyZone(userData, cur, ez0, ep0, exit0)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        JSONObject skyRes0 = delta(cur);
+                        skyRes0.put("items", items);
+                        return skyRes0;
+                    }
+                }
+            }
+
+            // ── r5 岁兽残识入口：1002 中段误入奇境(202) → 场景 portal3_enter → portal3_1 → portal3_3(TELEPORT)
+            //    进入特殊空区 zone_sky_1（index 1003）+ module.sky + DRAW_COPPER ──
+            if ("rogue_5".equals(theme) && "choice_ro5_portal3_3".equals(choice)) {
+                JSONObject ndP = currentNodeAtCursor(cur);
+                if (ndP != null && ndP.getIntValue("type") == 1048576 && !ndP.getBooleanValue("zone_end")) {
+                    JSONObject cursorP = player.getJSONObject("cursor");
+                    int entryZoneP = cursorP.getIntValue("zone");
+                    JSONObject entryPosP = cursorP.getJSONObject("position");
+                    if (enterSkyZone(userData, cur, entryZoneP, entryPosP, false)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        JSONObject skyRes = delta(cur);
+                        skyRes.put("items", items);
+                        return skyRes;
+                    }
+                }
+            }
+
+            // ── r2 误入奇境「瞥视」→ teleport_3（TELEPORT）进入绀碧摇篮侧层 zone_7 ──
+            if ("rogue_2".equals(theme) && "choice_ro2_teleport_3".equals(choice)) {
+                JSONObject ndT = currentNodeAtCursor(cur);
+                if (ndT != null && ndT.getIntValue("type") == 8192) {
+                    if (enterR2SideZone(cur)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        JSONObject sideRes = delta(cur);
+                        sideRes.put("items", items);
+                        return sideRes;
+                    }
+                }
+            }
+
+            // ── r3 树篱之途「树上就不能走吗？」→ TELEPORT 进入深埋迷境侧层 ──
+            if ("rogue_3".equals(theme) && choice != null && choice.startsWith("choice_ro3_portal")) {
+                JSONObject ndT3 = currentNodeAtCursor(cur);
+                if (ndT3 != null && ndT3.getIntValue("type") == 8192) {
+                    if (enterR3SideZone(cur)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        JSONObject sideRes3 = delta(cur);
+                        sideRes3.put("items", items);
+                        return sideRes3;
+                    }
+                }
+            }
+
+            // ── r4 诡谲断章入口：思维边界 nportal/eportal「进入其中」或 变幻之城「我回去了？」(special=时光凯旋) ──
+            if ("rogue_4".equals(theme) && choice != null
+                    && (choice.startsWith("choice_ro4_nportal") || choice.startsWith("choice_ro4_eportal")
+                            || "choice_ro4_normal8_3".equals(choice))) {
+                boolean r4Special = "choice_ro4_normal8_3".equals(choice);
+                if (enterR4SideZone(cur, r4Special)) {
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    JSONObject sideRes4 = delta(cur);
+                    sideRes4.put("items", items);
+                    return sideRes4;
+                }
+            }
+
+            // ── r5 今昔境入口（f7 明灭顶 误入奇境(特)「古今交汇」）：portal boss 场景 ──
+            //    _1 融入残识 +7 烛火；_2 焚香点烛 +6；_4 该考量行动了 +6；_3 睁开双眼—— → 进入 zone_sky_2
+            // r5 入卷（ED4 关键）：杂疑 lokksp_3 / 先行一步 scout_4/5 → 首次入卷获得【无墨长卷】final_6
+            if ("rogue_5".equals(theme) && ("choice_ro5_lokksp_3".equals(choice)
+                    || "choice_ro5_scout_4".equals(choice) || "choice_ro5_scout_5".equals(choice))) {
+                java.util.Set<String> haveRj = ownedRunRelics(cur);
+                // PRTS：持有【无封长盒】(final_5) 且未持有【云与漆】(final_1) 才能入卷
+                if (!haveRj.contains("rogue_5_relic_final_5")) {
+                    return bad("需要无封长盒才能入卷", 1);
+                }
+                if (haveRj.contains("rogue_5_relic_final_1")) {
+                    return bad("已持有云与漆，无法入卷", 1);
+                }
+                String enrChar = r5EnrollChar(cur, body);
+                if (enrChar == null) {
+                    return bad("没有可入卷的干员", 1);
+                }
+                if (!haveRj.contains("rogue_5_relic_final_6")) {
+                    addRelic(cur, "rogue_5_relic_final_6", 1);
+                    ArknightsApplication.LOGGER.info("[rlv2] r5 首次入卷 → 获得无墨长卷 rogue_5_relic_final_6（开启 f7 明灭顶路线）");
+                }
+                recInc(cur, "cntRujuan", 1);
+            }
+            // r5 大狩维天（f7 明灭顶·命运所指）：选「我们上吧」结束事件 → 非入卷干员禁用、入卷干员回归
+            if ("rogue_5".equals(theme) && ("choice_ro5_end4_3".equals(choice) || "choice_ro5_end4_9".equals(choice))
+                    && currentLevel(cur) == 7) {
+                r5GrandHuntComplete(cur);
+            }
+            // r5 误入奇境「焚香点烛」类选项（USE_STASHED_TICKET）：消耗 1 张留存招募券
+            if ("rogue_5".equals(theme) && choice != null
+                    && (choice.matches("choice_ro5_portal\\d+_2") || "choice_ro5_portalboss_2".equals(choice))) {
+                consumeStashTicket(cur);
+            }
+            if ("rogue_5".equals(theme) && choice != null && choice.startsWith("choice_ro5_portalboss_")) {
+                // _5 凝视仪器 / _6 直面祂 仅在持有追忆仪（final_7 / feature_ending_5）时可选
+                if (("choice_ro5_portalboss_5".equals(choice) || "choice_ro5_portalboss_6".equals(choice))
+                        && !ownedRunRelics(cur).contains("rogue_5_relic_final_7")
+                        && !hasAnyPrefix(ownedRunRelics(cur), "rogue_5_feature_ending_5")) {
+                    return bad("需要追忆仪", 1);
+                }
+                JSONObject recPB = cur.getJSONObject("record");
+                if (recPB == null) {
+                    recPB = new JSONObject(true);
+                    cur.put("record", recPB);
+                }
+                if ("choice_ro5_portalboss_1".equals(choice)) {
+                    recPB.put("_candleBase", 7);
+                } else if ("choice_ro5_portalboss_2".equals(choice) || "choice_ro5_portalboss_4".equals(choice)) {
+                    recPB.put("_candleBase", 6);
+                }
+                if ("choice_ro5_portalboss_3".equals(choice)) {
+                    int baseCandle = recPB.getIntValue("_candleBase");
+                    if (baseCandle <= 0) {
+                        baseCandle = 7;
+                    }
+                    recPB.remove("_candleBase");
+                    JSONObject cursorPB = player.getJSONObject("cursor");
+                    int entryZonePB = cursorPB.getIntValue("zone");
+                    JSONObject entryPosPB = cursorPB.getJSONObject("position");
+                    if (enterSky2Zone(userData, cur, entryZonePB, entryPosPB, baseCandle)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        JSONObject sky2Res = delta(cur);
+                        sky2Res.put("items", items);
+                        return sky2Res;
+                    }
+                }
+            }
+
+            // ── r6 误入奇境（黑潭）：choice_ro6_portal{层}{a/b}_4「成功了」→ 扣 1 加工品进 zone_portal_normal_* ──
+            if ("rogue_6".equals(theme) && choice != null && choice.matches("choice_ro6_portal\\d+[ab]_4")) {
+                if (enterR6PortalZone(cur)) {
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    JSONObject r6pRes = delta(cur);
+                    r6pRes.put("items", items);
+                    return r6pRes;
+                }
+            }
+
+            // r6 制图桌（end5）：「端详那册精致的图纸」→ 固定获得【生命蓝图】rogue_6_relic_final_10
+            if ("rogue_6".equals(theme) && "choice_ro6_end5_3".equals(choice)) {
+                addRelic(cur, "rogue_6_relic_final_10", 1);
+                recInc(cur, "cntBlueprint", 1);
+                ArknightsApplication.LOGGER.info("[rlv2] r6 制图桌：获得【生命蓝图】rogue_6_relic_final_10");
+            }
+            // r6 结局2「好奇心与死」：消耗 50 源石锭立即标记当前命运所指为「窥视箱中」（_end2Box），之后可再访
+            if ("rogue_6".equals(theme) && "choice_ro6_end1_1".equals(choice)) {
+                JSONObject ndFate = nodeAtPos(cur, player.getJSONObject("cursor").getJSONObject("position"));
+                if (ndFate != null) {
+                    ndFate.put("_end2Box", true);
+                    ndFate.remove("_end1Fate");
+                    ArknightsApplication.LOGGER.info("[rlv2] r6 好奇心与死：花费 50 源石锭将命运所指标记为【窥视箱中】");
+                }
+            }
+            // r6 结局2「窥视箱中」：选「保护证据/这块石板…」→ 当前命运所指节点变为险路恶敌并开战
+            //   end2_6 → 混沌源阶理论 ro6_b_5；end2_3（经 _5 持祭日之契）→ 失恒常量 ro6_b_5_b
+            if ("rogue_6".equals(theme) && ("choice_ro6_end2_3".equals(choice) || "choice_ro6_end2_6".equals(choice))) {
+                JSONObject posE2 = player.getJSONObject("cursor").getJSONObject("position");
+                JSONObject ndE2 = nodeAtPos(cur, posE2);
+                if (ndE2 != null) {
+                    boolean hardE2 = "choice_ro6_end2_3".equals(choice)
+                            || (cur.getJSONObject("record") != null
+                                && cur.getJSONObject("record").getBooleanValue("_r6HardBoss"));
+                    ndE2.put("type", 4);
+                    ndE2.put("zone_end", true);
+                    ndE2.put("stage", hardE2 ? "ro6_b_5_b" : "ro6_b_5");
+                    ndE2.put("_end2Boss", true);
+                    JSONObject bc2 = new JSONObject(true);
+                    JSONObject b2 = new JSONObject(true);
+                    b2.put("state", 0);
+                    bc2.put("battle", b2);
+                    JSONObject bp2 = new JSONObject(true);
+                    bp2.put("index", "e_22");
+                    bp2.put("type", "BATTLE");
+                    bp2.put("content", bc2);
+                    JSONArray ba2 = new JSONArray();
+                    ba2.add(bp2);
+                    player.put("pending", ba2);
+                    player.put("state", "PENDING");
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    JSONObject bRes2 = delta(cur);
+                    bRes2.put("items", items);
+                    ArknightsApplication.LOGGER.info("[rlv2] r6 结局2 命运所指 → 险路恶敌 {}（{}）",
+                            hardE2 ? "失恒常量" : "混沌源阶理论", hardE2 ? "ro6_b_5_b" : "ro6_b_5");
+                    return bRes2;
+                }
+            }
+            // r6 结局2 高难分支：持祭日之契选「等等，这东西不太对劲」→ 后续 L5 首领改用【失恒常量】ro6_b_5_b
+            if ("rogue_6".equals(theme) && "choice_ro6_end2_5".equals(choice)) {
+                JSONObject recHB = cur.getJSONObject("record");
+                if (recHB == null) {
+                    recHB = new JSONObject(true);
+                    cur.put("record", recHB);
+                }
+                recHB.put("_r6HardBoss", true);
+                ArknightsApplication.LOGGER.info("[rlv2] r6 结局2 高难分支：L5 首领将使用【失恒常量】ro6_b_5_b");
+            }
+            // ── r6 熄日余径·大红按钮：choice_ro6_end4_3「这下有麻烦了」→ 推 BATTLE（灰坑 ro6_s_1）──
+            if ("rogue_6".equals(theme) && "choice_ro6_end4_3".equals(choice)) {
+                JSONObject bc = new JSONObject(true);
+                JSONObject b = new JSONObject(true);
+                b.put("state", 0);
+                bc.put("battle", b);
+                JSONObject bp = new JSONObject(true);
+                bp.put("index", "e_22");
+                bp.put("type", "BATTLE");
+                bp.put("content", bc);
+                JSONArray ba = new JSONArray();
+                ba.add(bp);
+                player.put("pending", ba);
+                player.put("state", "PENDING");
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                JSONObject bRes = delta(cur);
+                bRes.put("items", items);
+                return bRes;
+            }
 
             // 官服实测（024_26 rogue_3）：选项本身是「进入战斗」→ 推 BATTLE 待办（state:0）
             // 水月（rogue_2）：选项 displayData.itemId 以 _dice 结尾 → 「获得N掷骰次数」（此处只加次数，
@@ -5737,13 +9036,32 @@ public class rlv2 {
                 return battleResult;
             }
 
-            // 官方场景链：选项的 nextSceneId 指向下一段场景（choices 表）
-            String nextScene = nextSceneId(theme, choice);
+            // 官方场景链：优先抓包实证 (当前场景, choice) → nextScene，其次 choices 表 nextSceneId
+            String nextScene = nextSceneForChoice(cur, theme, choice);
             if (nextScene != null) {
                 JSONArray scene = buildSceneByPrefix(cur, nextScene);
+                if (scene == null) {
+                    scene = buildSceneById(cur, nextScene);
+                }
                 if (scene != null) {
                     player.put("pending", scene);
                     player.put("state", "PENDING");
+                    // 官服 r5：部分选项先抽铜钱再进结果场景（chest_5 → DRAW_COPPER{rewards:[fight_12,res_1]} + SCENE(chest_6)；
+                    // res6_16 → DRAW_COPPER + SCENE(res6_9)）
+                    if ("rogue_5".equals(theme) && ("choice_ro5_chest_5".equals(choice) || "choice_ro5_res6_16".equals(choice))) {
+                        JSONArray drawRw = new JSONArray();
+                        if ("choice_ro5_chest_5".equals(choice)) {
+                            JSONObject r1 = new JSONObject(true);
+                            r1.put("id", "rogue_5_relic_fight_12");
+                            r1.put("count", 1);
+                            drawRw.add(r1);
+                            JSONObject r2 = new JSONObject(true);
+                            r2.put("id", "rogue_5_relic_res_1");
+                            r2.put("count", 1);
+                            drawRw.add(r2);
+                        }
+                        pushDrawCopperPending(cur, drawRw);
+                    }
                     // 官服实测（009_10 rogue_2）：许愿类选项（leftDecoType=DICE）→ pending 变成 ["DICE","SCENE"]
                     if (choiceTriggersDice(theme, choice)) {
                         pushDiceIfNeeded(cur, theme, player);
@@ -5763,7 +9081,8 @@ public class rlv2 {
                 JSONObject here = nodeAtPos(cur, cursorPos);
                 int hereType = here == null ? 0 : here.getIntValue("type");
                 String th = cur.getJSONObject("game").getString("theme");
-                boolean atExit = hereType == exitBitOf(th) || (choice.contains("_final") && !choice.contains("leave"));
+                // 仅 ZONE_END 选项才进层；其它非 leave 选项必须正常走 nextScene/效果（场景链）
+                boolean atExit = isZoneEndChoice(cur, choice);
                 if (atExit) {
                     int level = currentLevel(cur);
                     int targetMax = targetMaxFloorForTheme(cur, th);
@@ -5817,17 +9136,43 @@ public class rlv2 {
 
             boolean leave = isLeaveChoice(cur, choice);
             if (leave) {
+                // 岁兽残识：离开事件/泉水场景 → 完成天空节点（ap-1、揭示邻格、泉/ap0 返回原层入口）
+                if (isCurrentSkyZone(cur)) {
+                    boolean returned = completeSkyNode(userData, cur, "choice_leave", choice);
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    JSONObject skyChoiceRes = delta(cur);
+                    skyChoiceRes.put("items", items);
+                    if (returned) {
+                        skyChoiceRes.put("pushMessage", skyLeavePushMessage());
+                    }
+                    return skyChoiceRes;
+                }
                 player.put("pending", new JSONArray());
                 player.put("state", "WAIT_MOVE");
-                // 官服实证（041_12）：退出选项这一包，把当前格的 gridZone.state 置 2（= 已完成 ✓）
-                markCurrentState2(cur);
-                // 官服实证（041_09）：离开场景 → 揭示前方（fts 留到离开该格时再写）
-
-                revealAroundCursor(cur, theme, 2);
-                seedGridZoneModule(cur, theme);
-                // 官服实测（009_12 rogue_2）：离开场景时若还有剩余掷骰次数，会再弹 DICE
-                if (choiceTriggersDice(theme, choice)) {
-                    pushDiceIfNeeded(cur, theme, player);
+                if (isLinearTheme(theme)) {
+                    // r1–r5 线状图：在出口场景（WISH/TREASURE/STORY 等）选「离开」→ 进下一层/结局
+                    if (isLinearAtExit(cur) && advanceLinearExit(userData, cur, theme, "choice_leave:" + choice)) {
+                        userDao.setUserData(uid, userData);
+                        com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                        JSONObject advResult = delta(cur);
+                        advResult.put("items", items);
+                        return advResult;
+                    }
+                    // r2：离开场景时若还有剩余掷骰次数，会再弹 DICE
+                    if (choiceTriggersDice(theme, choice)) {
+                        pushDiceIfNeeded(cur, theme, player);
+                    }
+                } else {
+                    // 官服实证（041_12）：退出选项这一包，把当前格的 gridZone.state 置 2（= 已完成 ✓）
+                    markCurrentState2(cur);
+                    // 官服实证（041_09）：离开场景 → 揭示前方（fts 留到离开该格时再写）
+                    revealAroundCursor(cur, theme, 2);
+                    seedGridZoneModule(cur, theme);
+                    // 官服实测（009_12 rogue_2）：离开场景时若还有剩余掷骰次数，会再弹 DICE
+                    if (choiceTriggersDice(theme, choice)) {
+                        pushDiceIfNeeded(cur, theme, player);
+                    }
                 }
             } else {
                 player.put("state", "PENDING");
@@ -5865,6 +9210,22 @@ public class rlv2 {
         JSONObject def = details == null || details.getJSONObject("choices") == null ? null
                 : details.getJSONObject("choices").getJSONObject(choice);
         return def != null && "LEAVE".equals(def.getString("type"));
+    }
+
+    /** 真正的层出口选项：r6 的 ZONE_END（final1_3 / evacuate*_4）。其它非 leave 选项只是场景链，不能提前进层。 */
+    private static boolean isZoneEndChoice(JSONObject cur, String choice) {
+        if (choice == null) {
+            return false;
+        }
+        String theme = cur.getJSONObject("game").getString("theme");
+        JSONObject details = themeDetails(theme);
+        JSONObject def = details == null || details.getJSONObject("choices") == null ? null
+                : details.getJSONObject("choices").getJSONObject(choice);
+        if (def != null && "ZONE_END".equals(def.getString("type"))) {
+            return true;
+        }
+        return "choice_ro6_final1_3".equals(choice)
+                || (choice.startsWith("choice_ro6_evacuate") && choice.endsWith("_4"));
     }
 
     private static JSONArray applyChoiceEffect(JSONObject userData, JSONObject cur, String choice) {
@@ -6167,7 +9528,7 @@ public class rlv2 {
         java.util.List<String> ids = new java.util.ArrayList<>();
         for (String k : relics.keySet()) {
             String id = relics.getJSONObject(k).getString("id");
-            if (id == null || id.contains("_band_") || id.contains("_relic_a")) {
+            if (!isRealRelicId(id) || id.contains("_final_") || id.contains("_relic_a")) {
                 continue;
             }
             boolean has = false;
@@ -6264,6 +9625,16 @@ public class rlv2 {
             if (shop != null && bought != null && !bought.isEmpty()) {
                 JSONArray goods = shop.getJSONArray("goods");
                 JSONObject prop = cur.getJSONObject("player").getJSONObject("property");
+                // EMPLOY 应急助力：每次进入最多雇佣 3 名（PRTS）；已售出（count=0）的数量计入上限
+                boolean employShop = shop.getString("id") != null && shop.getString("id").endsWith("_employ");
+                int hiredNow = 0;
+                if (employShop && goods != null) {
+                    for (int gi = 0; gi < goods.size(); gi++) {
+                        if (goods.getJSONObject(gi).getIntValue("count") <= 0) {
+                            hiredNow++;
+                        }
+                    }
+                }
                 for (int i = 0; i < bought.size(); i++) {
                     String idx = bought.getString(i);
                     JSONObject good = null;
@@ -6286,24 +9657,69 @@ public class rlv2 {
                         ArknightsApplication.LOGGER.warn("[rlv2] 商品 {} 已售罄", idx);
                         continue;
                     }
-                    if (prop.getIntValue("gold") < price) {
-                        ArknightsApplication.LOGGER.warn("[rlv2] 源石锭不足，买不了 {}", idx);
+                    if (employShop && hiredNow >= 3) {
+                        ArknightsApplication.LOGGER.warn("[rlv2] EMPLOY 应急助力每次最多雇佣 3 名，忽略 {}", idx);
                         continue;
                     }
-                    prop.put("gold", prop.getIntValue("gold") - price);
+                    String buyPriceId = good.getString("priceId");
+                    boolean payHp = buyPriceId != null && buyPriceId.endsWith("_hp");
+                    if (payHp) {
+                        // 岁兽残识·易与：以目标生命支付（不低于 1）
+                        JSONObject hpShop = prop.getJSONObject("hp");
+                        int hpCur = hpShop == null ? 0 : hpShop.getIntValue("current");
+                        if (hpCur - price < 1) {
+                            ArknightsApplication.LOGGER.warn("[rlv2] 目标生命不足（{}-{}<1），买不了 {}", hpCur, price, idx);
+                            continue;
+                        }
+                        hpShop.put("current", hpCur - price);
+                        recInc(cur, "cntUseHp", price);
+                    } else {
+                        if (prop.getIntValue("gold") < price) {
+                            ArknightsApplication.LOGGER.warn("[rlv2] 源石锭不足，买不了 {}", idx);
+                            continue;
+                        }
+                        prop.put("gold", prop.getIntValue("gold") - price);
+                        recInc(cur, "cntUseGold", price);
+                    }
+                    if (employShop) {
+                        hiredNow++;
+                    }
                     good.put("count", count - 1);
-                    recInc(cur, "cntUseGold", price);
                     recInc(cur, "cntShopBuy", 1);
                     String itemId = good.getString("itemId");
                     applyShopItem(userData, cur, itemId, 1);
-                    ArknightsApplication.LOGGER.info("[rlv2] 商店购买 {} → {}（-{} 源石锭）", itemId, price, price);
+                    ArknightsApplication.LOGGER.info("[rlv2] 商店购买 {} → {}（-{} {}）", itemId, price,
+                            payHp ? "目标生命" : "源石锭");
                 }
             }
             JSONObject player = cur.getJSONObject("player");
             if (leave) {
+                // r5/r6 商店待办类型是 BATTLE_SHOP；r1–r4 部分主题是 SHOP
                 removePending(cur, "SHOP");
-                // 官服 B服 实测（024_22 rogue_3）：离开商店后推 PREDICT 待办 {"predict":{}}
+                removePending(cur, "BATTLE_SHOP");
+                // 岁兽残识商店：离开 → 完成天空节点（state=2、ap-1、揭示邻格；ap 归零则返回原层）
+                if (isCurrentSkyZone(cur)) {
+                    boolean returnedSky = completeSkyNode(userData, cur, "shop", null);
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    JSONObject skyShopRes = delta(cur);
+                    skyShopRes.put("items", new JSONArray());
+                    if (returnedSky) {
+                        skyShopRes.put("pushMessage", skyLeavePushMessage());
+                    }
+                    return skyShopRes;
+                }
+                // 官服实证：r1–r5 线状图最右列出口商店（r1 f1 SHOP / r2 f1、r4 f1 BATTLE_SHOP）离开即进下一层
                 String shopTheme = cur.getJSONObject("game").getString("theme");
+                if (isLinearTheme(shopTheme) && isLinearAtExit(cur)
+                        && advanceLinearExit(userData, cur, shopTheme, "shop")) {
+                    userDao.setUserData(uid, userData);
+                    com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                    JSONObject advShop = delta(cur);
+                    advShop.put("items", new JSONArray());
+                    return advShop;
+                }
+                // 官服 B服 实测（024_22 rogue_3）：离开商店后推 PREDICT 待办 {"predict":{}}
                 if (hasPredictModule(cur)) {
                     JSONObject predict = new JSONObject(true);
                     JSONObject content = new JSONObject(true);
@@ -6321,7 +9737,8 @@ public class rlv2 {
                     player.put("state", "PENDING");
                     ArknightsApplication.LOGGER.info("[rlv2] 离开商店 → 推出 PREDICT 待办（theme={}）", shopTheme);
                 }
-                player.put("state", "WAIT_MOVE");
+                JSONArray pendAfterShop = player.getJSONArray("pending");
+                player.put("state", (pendAfterShop == null || pendAfterShop.isEmpty()) ? "WAIT_MOVE" : "PENDING");
             } else {
                 player.put("state", "PENDING");
             }
@@ -6501,19 +9918,20 @@ public class rlv2 {
         }
         pending.add(0, pend);
         diceState.put("count", count - 1);
+        // 官服 r2：pending 里有 DICE 时 state 必须是 PENDING（之前调用方随后覆盖成 WAIT_MOVE，客户端不弹掷骰）
+        player.put("state", "PENDING");
         ArknightsApplication.LOGGER.info("[rlv2] 掷骰 {} 面 → 点数 {} 事件 {}", faces, roll, eventId);
     }
 
     private static boolean hasPredictModule(JSONObject cur) {
-        JSONObject module = cur.getJSONObject("module");
-        if (module != null && (module.getJSONObject("vision") != null || module.getJSONObject("predict") != null)) {
+        // 官服实证：PREDICT 是 rogue_3（萨米）专属（B 服 024_22 离开商店推 PREDICT）；
+        // r5 的 module.vision 是岁兽残识视野，不产生 PREDICT 待办 → 之前泛化导致 r5 商店离开多推 PREDICT。
+        String theme = cur.getJSONObject("game") == null ? null : cur.getJSONObject("game").getString("theme");
+        if ("rogue_3".equals(theme)) {
             return true;
         }
-        String theme = cur.getJSONObject("game").getString("theme");
-        JSONObject details = themeDetails(theme);
-        JSONObject gameConst = details == null ? null : details.getJSONObject("gameConst");
-        String tips = gameConst == null ? null : gameConst.getString("dsPredictTips");
-        return tips != null && !tips.isEmpty();
+        JSONObject module = cur.getJSONObject("module");
+        return module != null && module.getJSONObject("predict") != null;
     }
 
     private static JSONObject findShop(JSONObject cur) {
@@ -6542,8 +9960,80 @@ public class rlv2 {
         return null;
     }
 
+    /** 商店买入零件：按 itemId 放入 module.scrap.inventory（s_N，容量上限 limit） */
+    private static void grantScrapById(JSONObject cur, String itemId) {
+        JSONObject module = cur.getJSONObject("module");
+        JSONObject scrap = module == null ? null : module.getJSONObject("scrap");
+        if (scrap == null) {
+            return;
+        }
+        JSONObject inv = scrap.getJSONObject("inventory");
+        if (inv == null) {
+            inv = new JSONObject(true);
+            scrap.put("inventory", inv);
+        }
+        int limit = scrap.getIntValue("limit");
+        if (limit <= 0) {
+            limit = 10;
+        }
+        if (inv.size() >= limit) {
+            return;
+        }
+        int n = 1;
+        while (inv.containsKey("s_" + n)) {
+            n++;
+        }
+        JSONObject one = new JSONObject(true);
+        one.put("instId", "s_" + n);
+        one.put("id", itemId);
+        one.put("value", 2);
+        one.put("useCnt", 0);
+        one.put("ts", ArknightsApplication.getTimestamp());
+        inv.put("s_" + n, one);
+        recInc(cur, "cntGainScrap", 1);
+        ArknightsApplication.LOGGER.info("[rlv2] 商店买入零件 {} → s_{}", itemId, n);
+    }
+
+    /** EMPLOY 应急助力买入干员：按 char_table 建实例并入队 troop.chars（instId 取下一个空位） */
+    private static void recruitEmployChar(JSONObject userData, JSONObject cur, String charId) {
+        JSONObject c = buildCharFromTable(charId);
+        if (c == null) {
+            ArknightsApplication.LOGGER.warn("[rlv2] EMPLOY 干员 {} 在 character_table 中不存在", charId);
+            return;
+        }
+        JSONObject troop = cur.getJSONObject("troop");
+        if (troop == null) {
+            troop = new JSONObject(true);
+            cur.put("troop", troop);
+        }
+        JSONObject chars = troop.getJSONObject("chars");
+        if (chars == null) {
+            chars = new JSONObject(true);
+            troop.put("chars", chars);
+        }
+        int instId = 0;
+        while (chars.containsKey(String.valueOf(instId)) && instId < 500) {
+            instId++;
+        }
+        c.put("instId", String.valueOf(instId));
+        c.put("troopInstId", String.valueOf(instId));
+        chars.put(String.valueOf(instId), c);
+        recInc(cur, "cntRecruitChar", 1);
+        recInc(cur, "cntRecruitFree", 1);
+        recIncMap(cur, "cntRecruitProfession", String.valueOf(charProfession(charId)), 1);
+        ArknightsApplication.LOGGER.info("[rlv2] EMPLOY 应急助力入职 {} → instId={}", charId, instId);
+    }
+
     private static void applyShopItem(JSONObject userData, JSONObject cur, String itemId, int count) {
         if (itemId == null) {
+            return;
+        }
+        if (itemId.contains("_scrap_")) {
+            grantScrapById(cur, itemId);
+            return;
+        }
+        if (itemId.startsWith("char_")) {
+            recruitEmployChar(userData, cur, itemId);
             return;
         }
         if (itemId.contains("_relic")) {
@@ -7761,6 +11251,17 @@ public class rlv2 {
             JSONObject cur = userData.getJSONObject("rlv2").getJSONObject("current");
             JSONObject player = cur.getJSONObject("player");
             JSONObject cursor = player.getJSONObject("cursor");
+            // 岁兽残识：/specialZone/leave = 提前离开（烛火清空，按 spring/ap=0 返回）
+            if (isCurrentSkyZone(cur)) {
+                boolean returnedSz = completeSkyNode(userData, cur, "leave", null);
+                userDao.setUserData(uid, userData);
+                com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
+                JSONObject szRes = delta(cur);
+                if (returnedSz) {
+                    szRes.put("pushMessage", skyLeavePushMessage());
+                }
+                return szRes;
+            }
             JSONObject rec = cur.getJSONObject("record");
             if (rec != null && rec.containsKey("spPrevZone")) {
                 int retZ = rec.getIntValue("spPrevZone");
@@ -7861,6 +11362,8 @@ public class rlv2 {
             }
             JSONObject status = userData.getJSONObject("status");
             java.util.Map<String, String> beforeSnapshot = snapshotRewardNodes(userData);
+            String missionBeforeBp = userData.getJSONObject("mission") == null ? null
+                    : userData.getJSONObject("mission").toJSONString();
 
             JSONArray ids = new JSONArray();
             int cost = 0;
@@ -7908,6 +11411,17 @@ public class rlv2 {
                     ArknightsApplication.LOGGER.warn("[rlv2] bp 分数不足领取 {}（需要 {}，当前 {}）", id, need, point);
                     continue;
                 }
+                // 2026-12-20 真机（官服 007-01 /rlv2/battlePass/getReward rogue_6 bp_level_1）：
+                // 特勤干员（机械师 char_4230_mcnist）以 CHAR 奖励发放，需要建 troop.chars[instId=79] + spOperator +
+                // SPECIAL_OPERATOR/WEEKLY 任务 + pinnedSpecialOperator；不能走普通 char_table grantChar（表里没有特勤干员）。
+                if ("CHAR".equalsIgnoreCase(def.getString("itemType"))
+                        && SpecialOperatorHelper.isSpecial(def.getString("itemID"))) {
+                    JSONObject echo = SpecialOperatorHelper.grantSpecialOperator(userData, def.getString("itemID"), items);
+                    claimed.put(id, 1);
+                    ArknightsApplication.LOGGER.info("[rlv2] bp 特勤干员发放 {} → {} team={} uid={}",
+                            id, echo == null ? "null" : echo.toJSONString(), theme, uid);
+                    continue;
+                }
                 grantBpItem(userData, uid, i, items, def);
                 claimed.put(id, 1);
             }
@@ -7951,6 +11465,14 @@ public class rlv2 {
             JSONObject modified = new JSONObject(true);
             modified.put("rlv2", rl);
             mergeRewardSnapshotDiff(modified, userData, beforeSnapshot);
+            // 特勤干员发放会改 mission（SPECIAL_OPERATOR / SPECIAL_OPERATOR_WEEKLY / pinned / missionGroups）；
+            // mission 不在 REWARD_SNAPSHOT_NODES 里，这里按整节点补进 delta（与 confirmMission 一致，客户端可整体覆盖）。
+            if (missionBeforeBp != null) {
+                JSONObject missionNow = userData.getJSONObject("mission");
+                if (missionNow != null && !missionBeforeBp.equals(missionNow.toJSONString())) {
+                    modified.put("mission", missionNow);
+                }
+            }
             JSONArray pushMsg = com.hypergryph.arknights.core.function.MedalHelper
                     .syncAndPutDelta(userData, modified, (JSONArray) null);
             userDao.setUserData(uid, userData);
@@ -8842,7 +12364,38 @@ public class rlv2 {
                 chaos.put("chaosList", new JSONArray());
                 module.put("chaos", chaos);
             }
-            int dValue = 3 * cnt;
+            // 官服 168-02 实证：请求 totemIndex=["t_1","t_2"] 时 t_1 已 used，仅 t_2 生效 → deltaChaos.dValue=3；
+            // 只有本次新使用的图腾才计入增益/计数，并把 totemPiece.used=true、ts 写入。
+            JSONObject totemMod = module.getJSONObject("totem");
+            JSONArray pieces = totemMod == null ? null : totemMod.getJSONArray("totemPiece");
+            int newCnt = 0;
+            if (totems != null) {
+                long nowTs = ArknightsApplication.getTimestamp();
+                for (int ti = 0; ti < totems.size(); ti++) {
+                    String tidx = totems.getString(ti);
+                    JSONObject piece = null;
+                    if (pieces != null) {
+                        for (int pi = 0; pi < pieces.size(); pi++) {
+                            JSONObject p = pieces.getJSONObject(pi);
+                            if (p != null && tidx != null && tidx.equals(p.getString("index"))) {
+                                piece = p;
+                                break;
+                            }
+                        }
+                    }
+                    if (piece != null) {
+                        if (piece.getBooleanValue("used")) {
+                            continue; // 已使用过的图腾不重复生效
+                        }
+                        piece.put("used", true);
+                        piece.put("ts", nowTs);
+                        newCnt++;
+                    } else {
+                        newCnt++;
+                    }
+                }
+            }
+            int dValue = 3 * newCnt;
             int value = chaos.getIntValue("value") + dValue;
             int level = chaos.getIntValue("level");
             int curMax = chaos.getIntValue("curMaxValue");
@@ -8874,8 +12427,8 @@ public class rlv2 {
             deltaChaos.put("dChaos", dChaos);
             chaos.put("deltaChaos", deltaChaos);
 
-            recInc(cur, "cntUseTotem", cnt);
-            if (cnt >= 2) {
+            recInc(cur, "cntUseTotem", newCnt);
+            if (newCnt >= 2) {
                 recInc(cur, "cntTotemResonance", 1);
             }
             cur.getJSONObject("player").put("state", "WAIT_MOVE");
@@ -8908,6 +12461,13 @@ public class rlv2 {
             if (body != null && body.getBooleanValue("leave")) {
                 player.put("pending", new JSONArray());
                 player.put("state", "WAIT_MOVE");
+                // r1–r5 线状图：r4 第2层出口即 ALCHEMY 节点（官服 GF 1722：alchemy leave=1 后 zone 1001→1002）
+                String thA = cur.getJSONObject("game").getString("theme");
+                if (isLinearTheme(thA) && isLinearAtExit(cur)) {
+                    advanceLinearExit(userData, cur, thA, "alchemy");
+                    JSONArray pa = player.getJSONArray("pending");
+                    player.put("state", (pa == null || pa.isEmpty()) ? "WAIT_MOVE" : "PENDING");
+                }
                 JSONObject deletedOut = refreshNodesDeleted(cur, 1);
                 userDao.setUserData(uid, userData);
                 com.hypergryph.arknights.core.dao.RogueRunDao.save(account.getUid(), cur);
@@ -9253,43 +12813,29 @@ public class rlv2 {
                     }
                     JSONObject content = p.getJSONObject("content");
                     JSONObject draw = content == null ? null : content.getJSONObject("drawCopper");
-                    JSONArray coins = draw == null ? null : draw.getJSONArray("copper");
-                    JSONObject bag = copperBag(cur);
-                    if (coins != null) {
-                        for (int k = 0; k < coins.size(); k++) {
-                            String key = coins.getString(k);
-                            JSONObject coin = bag == null ? null : bag.getJSONObject(key);
-                            String coinId = coin == null ? null : coin.getString("id");
-                            String fam = "";
-                            if (coinId != null) {
-                                String[] parts = coinId.split("_");
-                                if (parts.length >= 5) {
-                                    fam = parts[3];
-                                }
+                    // 官服 CN 38.7.61：content 顶层就是 {copper:[...],divineGroupId,...}（无 drawCopper 包裹）
+                    if (draw == null) {
+                        draw = content;
+                    }
+                    // 官服 confirmDraw：只消费 DRAW_COPPER 待办；若 drawCopper.rewards 有奖励才发放，绝不按铜钱随机发收藏品
+                    JSONArray drawRewards = draw == null ? null : draw.getJSONArray("rewards");
+                    if (drawRewards != null) {
+                        for (int k = 0; k < drawRewards.size(); k++) {
+                            JSONObject it = drawRewards.getJSONObject(k);
+                            if (it == null) {
+                                continue;
                             }
-                            if ("H".equals(fam)) {
-                                prop.put("gold", prop.getIntValue("gold") + 1);
-                            } else if ("L".equals(fam)) {
-                                JSONObject details = themeDetails(theme);
-                                JSONObject tickets = details == null ? null : details.getJSONObject("recruitTickets");
-                                if (tickets != null && !tickets.isEmpty()) {
-                                    java.util.List<String> ids = new java.util.ArrayList<>(tickets.keySet());
-                                    for (int t = 0; t < 3; t++) {
-                                        addRecruitTicket(cur, ids.get(RANDOM.nextInt(ids.size())), false);
-                                    }
-                                }
-                            } else if ("E".equals(fam)) {
-                                JSONObject pop = prop.getJSONObject("population");
-                                pop.put("max", pop.getIntValue("max") + 3);
-                            } else {
-                                String relic = randomRelic(theme, cur);
-                                if (relic != null) {
-                                    addRelic(cur, relic, 1);
-                                    JSONObject one = new JSONObject(true);
-                                    one.put("id", relic);
-                                    one.put("count", 1);
-                                    granted.add(one);
-                                }
+                            String rid = it.getString("id");
+                            int rcount = it.getIntValue("count");
+                            if (rcount <= 0) {
+                                rcount = 1;
+                            }
+                            if (rid != null && !rid.isEmpty()) {
+                                applyShopItem(userData, cur, rid, rcount);
+                                JSONObject one = new JSONObject(true);
+                                one.put("id", rid);
+                                one.put("count", rcount);
+                                granted.add(one);
                             }
                         }
                     }
@@ -10861,6 +14407,7 @@ public class rlv2 {
             record.put("cntSaveGold", recStat == null ? 0 : recStat.getIntValue("cntSaveGold"));
             record.put("cntGainGold", recStat == null ? 0 : recStat.getIntValue("cntGainGold"));
             record.put("cntGainPopulation", recStat == null ? 0 : recStat.getIntValue("cntGainPopulation"));
+            record.put("cntMoveCostAp", recStat == null ? 0 : recStat.getIntValue("cntMoveCostAp"));
             record.put("cntGainRelic", recStat == null ? 0 : recStat.getIntValue("cntGainRelic"));
             record.put("cntInitRelic", recStat == null ? 0 : recStat.getIntValue("cntInitRelic"));
             record.put("cntGainCapsule", recStat == null ? 0 : recStat.getIntValue("cntGainCapsule"));
@@ -11039,6 +14586,9 @@ public class rlv2 {
             outerSummary.put("gp", 0);
             // 官服 rogue_6 结算带 spOperatorInfo（特殊/助战干员的经验变化），无则空数组
             outerSummary.put("spOperatorInfo", new JSONArray());
+            // 2026-12-20 特勤干员：结算前快照 mission，结算后推进 SPECIAL_OPERATOR 节点任务/特勤经验，差量补进 delta
+            String preSOMission = userData.getJSONObject("mission") == null ? null
+                    : userData.getJSONObject("mission").toJSONString();
 
             // 集成战略结算任务：soWeekTask_3（指定主题）与 soWeekTask_3_rogue6（任意主题）
             try {
@@ -11126,6 +14676,15 @@ public class rlv2 {
 
             // game.challenge（Torappu.UI.RoguelikeTopic.GameSettleChallenge：before/complete/isHighScore/score/tasks/items）
             java.util.Map<String, String> challengeRewardSnap = snapshotRewardNodes(userData);
+            // 特勤干员结算（官服 021-02）：spOperatorInfo + troop.chars[instId].exp/level + SPECIAL_OPERATOR 任务进度
+            JSONObject soSettle = SpecialOperatorHelper.settleRlv2(userData,
+                    settleTheme == null ? theme : settleTheme, score, record,
+                    themeOuter, success, toEnding, modeGrade, runMode, brief.getString("band"));
+            if (soSettle != null) {
+                outerSummary.put("spOperatorInfo", soSettle.getJSONArray("spOperatorInfo"));
+                ArknightsApplication.LOGGER.info("[rlv2] 特勤结算 theme={} score={} spOperatorInfo={}",
+                        settleTheme, score, soSettle.getJSONArray("spOperatorInfo").toJSONString());
+            }
             JSONObject challengeObj = settleChallengeGame(
                     userData, uid, themeOuter, settleTheme, runMode,
                     game.getString("predefined"), cur, record, brief, level, missedEnemies, rawScore);
@@ -11141,6 +14700,13 @@ public class rlv2 {
             JSONArray medalPush = null;
             if (modForMedal != null) {
                 mergeRewardSnapshotDiff(modForMedal, userData, challengeRewardSnap);
+                // 特勤经验/节点任务/周常进度改了 mission；mission 不在 REWARD_SNAPSHOT_NODES 内，整节点补进 delta
+                if (soSettle != null) {
+                    JSONObject missionNow = userData.getJSONObject("mission");
+                    if (missionNow != null && (preSOMission == null || !preSOMission.equals(missionNow.toJSONString()))) {
+                        modForMedal.put("mission", missionNow);
+                    }
+                }
                 // 官服 delta.modified.rlv2.outer.<theme> 带着局外结算（bp/buff/bank/mission/collect/record/challenge）
                 JSONObject rlv2Mod = modForMedal.getJSONObject("rlv2");
                 if (rlv2Mod != null && themeOuter != null && settleTheme != null && !settleTheme.isEmpty()) {
@@ -11890,46 +15456,55 @@ public class rlv2 {
         JSONObject eflags = endingFlags(cur);
         switch (theme) {
             case "rogue_1":
+                // 常规 5 层；初幕(n02) 或 恍悟(m21) 通过第5层后进入隐藏第6层 渴欲大厅
                 if (have.contains("rogue_1_relic_n02") || have.contains("rogue_1_relic_m21")) {
                     return 6;
                 }
                 return 5;
             case "rogue_2":
+                // 常规 5 层；深蓝之心(curse_8→ED3) 或 决心/观望/犹疑(grace_88/89/90→ED4) 通过第5层后进入第6层 幽海丛林(zone_6)
                 if (have.contains("rogue_2_relic_curse_8")
+                        || have.contains("rogue_2_relic_grace_88") || have.contains("rogue_2_relic_grace_89")
+                        || have.contains("rogue_2_relic_grace_90")
                         || eflags.getBooleanValue("ro2_end3") || eflags.getBooleanValue("ro2_end4")) {
                     return 6;
                 }
                 return 5;
             case "rogue_3":
-                if (have.contains("rogue_3_relic_boss_4a") || have.contains("rogue_3_relic_boss_4b")) {
+                // 无垠赠礼(boss_2)→第6层 远见之构；维度流质(boss_4b)→第7层 永恒之尘（第5层可直接进7；第6层拿到则6→7）
+                // 注意：路网(boss_2b)/视界邀约(boss_4a) 不是进入层门票，只是前置/结局2机制物
+                if (have.contains("rogue_3_relic_boss_4b")) {
                     return 7;
                 }
-                if (have.contains("rogue_3_relic_boss_2") || have.contains("rogue_3_relic_boss_2b")) {
+                if (have.contains("rogue_3_relic_boss_2")) {
                     return 6;
                 }
                 return 5;
             case "rogue_4":
-                if (have.contains("rogue_4_relic_final_11") || have.contains("rogue_4_relic_final_8")
-                        || have.contains("rogue_4_relic_final_9") || have.contains("rogue_4_relic_final_10")) {
+                // 时与光(final_4)→第6层 辉光天顶；阿纳萨羯磨(final_6)→第7层 逍遥兰若；
+                // 无终之钥(final_11)→通过当前最终层后进第8层 无终安息
+                // 先知长角(final_2)/片瓣(final_5)/终结的*(final_8/9/10) 不单独开层
+                if (have.contains("rogue_4_relic_final_11")) {
                     return 8;
                 }
-                if (have.contains("rogue_4_relic_final_6") || have.contains("rogue_4_relic_final_5")) {
+                if (have.contains("rogue_4_relic_final_6")) {
                     return 7;
                 }
-                if (have.contains("rogue_4_relic_final_4") || have.contains("rogue_4_relic_final_2")) {
+                if (have.contains("rogue_4_relic_final_4")) {
                     return 6;
                 }
                 return 5;
             case "rogue_5":
-                if (hasAnyPrefix(have, "rogue_5_feature_ending_5") || eflags.getBooleanValue("ro5_end5")) {
+                // 云与漆(final_1)→第6层 始末陵；无墨长卷(final_6)→第7层 明灭顶；
+                // 追忆仪(final_7 / feature_ending_5* / ro5_end5)→通过当前最终层后进第8层 来去处
+                if (hasAnyPrefix(have, "rogue_5_feature_ending_5") || eflags.getBooleanValue("ro5_end5")
+                        || have.contains("rogue_5_relic_final_7")) {
                     return 8;
                 }
-                if (have.contains("rogue_5_relic_final_7")) {
+                if (have.contains("rogue_5_relic_final_6")) {
                     return 7;
                 }
-                if (have.contains("rogue_5_relic_final_1") || have.contains("rogue_5_relic_final_2")
-                        || have.contains("rogue_5_relic_final_3") || have.contains("rogue_5_relic_final_6")
-                        || have.contains("rogue_5_feature_ending_3")) {
+                if (have.contains("rogue_5_relic_final_1")) {
                     return 6;
                 }
                 return 5;
@@ -11956,35 +15531,48 @@ public class rlv2 {
         JSONObject eflags = endingFlags(cur);
         switch (theme) {
             case "rogue_1":
+                // 初幕(n02)→ED4 沉默之章（再启新篇）；恍悟(m21)→ED3 盛大揭幕（诸事不顺）；
+                // 残破的玩偶(m16)→ED2 滑稽喜剧（第5层别无所求）
                 if (have.contains("rogue_1_relic_n02")) return "ro_ending_4";
                 if (have.contains("rogue_1_relic_m21")) return "ro_ending_3";
                 if (have.contains("rogue_1_relic_m16")) return "ro_ending_2";
                 return "ro_ending_1";
             case "rogue_2":
-                if (eflags.getBooleanValue("ro2_end4")) return "ro2_ending_4";
+                // “决心”/“观望”/“犹疑”(grace_88/89/90)→ED4 如星空般深蓝（第5层人之光辉→第6层幽海丛林）
+                // 深蓝之心(curse_8)→ED3 息潮的代价（第5层大群所向→第6层）
+                // 海潮的气息(grace_83)/骑士线→ED2 静谧时代（第5层命运的宠儿，仍在第5层结束）
+                if (eflags.getBooleanValue("ro2_end4") || have.contains("rogue_2_relic_grace_88")
+                        || have.contains("rogue_2_relic_grace_89") || have.contains("rogue_2_relic_grace_90")) return "ro2_ending_4";
                 if (have.contains("rogue_2_relic_curse_8") || eflags.getBooleanValue("ro2_end3")) return "ro2_ending_3";
-                if (have.contains("rogue_2_relic_grace_88") || have.contains("rogue_2_relic_grace_89")
-                        || have.contains("rogue_2_relic_grace_90")) return "ro2_ending_2";
+                if (have.contains("rogue_2_relic_grace_83") || eflags.getBooleanValue("ro2_end2")
+                        || have.contains("rogue_2_relic_grace_84")) return "ro2_ending_2";
                 return "ro2_ending_1";
             case "rogue_3":
-                if (have.contains("rogue_3_relic_boss_4a") || have.contains("rogue_3_relic_boss_4b")) return "ro3_ending_4";
-                if (have.contains("rogue_3_relic_boss_2") || have.contains("rogue_3_relic_boss_2b")) return "ro3_ending_3";
+                // 维度流质(boss_4b)→ED4 终始（永恒之尘）；无垠赠礼(boss_2)→ED3 自深处的一瞥（远见之构）；
+                // 树痕之盔(boss_1)→ED2 直至冬夜降临（第5层萨米之熵，仍在第5层结束）
+                if (have.contains("rogue_3_relic_boss_4b")) return "ro3_ending_4";
+                if (have.contains("rogue_3_relic_boss_2")) return "ro3_ending_3";
                 if (have.contains("rogue_3_relic_boss_1") || hasAnyPrefix(have, "rogue_3_feature_ending_2")) return "ro3_ending_2";
                 return "ro3_ending_1";
             case "rogue_4":
+                // 无终之钥(final_11)→ED5 无瑕之日（无终安息）；
+                // 阿纳萨羯磨(final_6)→ED4 遁入阇那（逍遥兰若）；时与光(final_4)→ED3 天使之城（辉光天顶）；
+                // 巴别塔誓言(final_1)/尾页报出魔王名讳(feature_ending_2)→ED2 双王记（第5层朝谒，仍在第5层结束）
                 if (have.contains("rogue_4_relic_final_11") || have.contains("rogue_4_relic_final_8")
                         || have.contains("rogue_4_relic_final_9") || have.contains("rogue_4_relic_final_10")) return "ro4_ending_5";
-                if (have.contains("rogue_4_relic_final_6") || have.contains("rogue_4_relic_final_5")) return "ro4_ending_4";
-                if (have.contains("rogue_4_relic_final_4") || have.contains("rogue_4_relic_final_2")) return "ro4_ending_3";
+                if (have.contains("rogue_4_relic_final_6")) return "ro4_ending_4";
+                if (have.contains("rogue_4_relic_final_4")) return "ro4_ending_3";
                 if (have.contains("rogue_4_relic_final_1") || hasAnyPrefix(have, "rogue_4_feature_ending_2")) return "ro4_ending_2";
                 return "ro4_ending_1";
             case "rogue_5":
-                if (hasAnyPrefix(have, "rogue_5_feature_ending_5") || eflags.getBooleanValue("ro5_end5")) return "ro5_ending_5";
-                if (have.contains("rogue_5_relic_final_7")) return "ro5_ending_4";
-                if (have.contains("rogue_5_relic_final_1") || have.contains("rogue_5_relic_final_2")
-                        || have.contains("rogue_5_relic_final_3") || have.contains("rogue_5_relic_final_6")
-                        || have.contains("rogue_5_feature_ending_3")) return "ro5_ending_3";
-                if (have.contains("rogue_5_relic_final_4") || hasAnyPrefix(have, "rogue_5_feature_ending_2")) return "ro5_ending_2";
+                // 追忆仪(final_7 / feature_ending_5*)→ED5 落子无悔（来去处）；
+                // 无墨长卷(final_6)→ED4 无中生有（明灭顶）；云与漆(final_1)→ED3 黑白入玄（始末陵）；
+                // 隐蝶墨(final_3)/奉碑行仪(feature_ending_2)→ED2 长卷留痕（第5层昔字如烟，仍在第5层结束）
+                if (have.contains("rogue_5_relic_final_7") || hasAnyPrefix(have, "rogue_5_feature_ending_5")
+                        || eflags.getBooleanValue("ro5_end5")) return "ro5_ending_5";
+                if (have.contains("rogue_5_relic_final_6")) return "ro5_ending_4";
+                if (have.contains("rogue_5_relic_final_1")) return "ro5_ending_3";
+                if (have.contains("rogue_5_relic_final_3") || hasAnyPrefix(have, "rogue_5_feature_ending_2")) return "ro5_ending_2";
                 return "ro5_ending_1";
             case "rogue_6":
                 if (have.contains("rogue_6_relic_final_7") || have.contains("rogue_6_relic_final_8")
@@ -12036,13 +15624,39 @@ public class rlv2 {
         if (stages == null || theme == null) {
             return null;
         }
+        // r6 结局2 高难分支（持祭日之契选「等等，这东西不太对劲」）：L5 首领改用【失恒常量】ro6_b_5_b
+        if ("rogue_6".equals(theme) && floor == 5 && cur.getJSONObject("record") != null
+                && cur.getJSONObject("record").getBooleanValue("_r6HardBoss")
+                && stages.containsKey("ro6_b_5_b")) {
+            return "ro6_b_5_b";
+        }
         String prefix = themePrefix(theme);
         java.util.Set<String> have = ownedRunRelics(cur);
         JSONObject eflags = endingFlags(cur);
         boolean end2 = isEnding2Active(cur, theme);
 
-        if (isSavage && "rogue_6".equals(theme) && floor <= 4 && stages.containsKey("ro6_s_1")) {
-            return "ro6_s_1";
+        if (isSavage && "rogue_6".equals(theme) && floor >= 6) {
+            // 第Ⅵ层出口（BATTLE_SAVAGE 位）是结局最终首领：疾/旧日重燃→熄日 ro6_b_7 / 熄日强化 b_7_b；
+            // 其余（怦然信标/结局3）→ 畸症 ro6_b_6
+            boolean ed4 = have.contains("rogue_6_relic_final_7") || have.contains("rogue_6_relic_final_8");
+            String[] bPool = ed4 ? new String[]{"ro6_b_7", "ro6_b_7_b"} : new String[]{"ro6_b_6", "ro6_b_5_b"};
+            for (String cand : bPool) {
+                if (stages.containsKey(cand)) {
+                    return cand;
+                }
+            }
+        }
+        if (isSavage && "rogue_6".equals(theme)) {
+            // “居民”据点关卡 = ro6_t_10 枯枝 / ro6_t_11 败叶（ro6_s_1 灰坑只属于大红按钮事件）
+            String[] tPool = {"ro6_t_10", "ro6_t_11"};
+            int tIdx = Math.abs((nodeKey == null ? "0" : nodeKey).hashCode()) % tPool.length;
+            for (int k = 0; k < tPool.length; k++) {
+                String cand = tPool[(tIdx + k) % tPool.length];
+                if (stages.containsKey(cand)) {
+                    return cand;
+                }
+            }
+            return stages.containsKey("ro6_s_1") ? "ro6_s_1" : null;
         }
         if (floor <= 3) {
             String picked = pickFirstExistingStage(stages, nodeKey,
@@ -12051,9 +15665,6 @@ public class rlv2 {
                 return picked;
             }
         } else if (floor == 4) {
-            if (isSavage && "rogue_6".equals(theme) && stages.containsKey("ro6_s_1")) {
-                return "ro6_s_1";
-            }
             String picked = pickFirstExistingStage(stages, nodeKey,
                     prefix + "_b_3", prefix + "_b_2", prefix + "_b_1");
             if (picked != null) {

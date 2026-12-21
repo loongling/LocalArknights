@@ -66,8 +66,8 @@ public final class AutoChessPool {
         Set<String> ban = banned == null ? new TreeSet<>() : new TreeSet<>(banned);
         pool.banned.addAll(ban);
         for (String id : gd.visibleChess()) {
-            if (ban.contains(id)) {
-                continue;
+            if (ban.contains(id) || !gd.isPlayableChess(id)) {
+                continue;                       // 无角色数据/模型（如 char_1037_amiya3）不进池，避免商店/道具召出卡死
             }
             int cap = gd.poolCopies(modeId, id);
             if (cap <= 0) {

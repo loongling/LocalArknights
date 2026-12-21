@@ -168,6 +168,8 @@ public final class OfficialFetch {
         out = out.replace("//web.hycdn.cn/", CDN_PREFIX);
         out = out.replace("//ak.hycdn.cn/", CDN_PREFIX);
         out = out.replace("//web-static.hg-cdn.com/", CDN_PREFIX);
+        // 公告中心 webview 资源已统一收进 announce/webview（缓存/上游旧文本里的 arknights/webview 一并改指向）
+        out = out.replace(CDN_PREFIX + "arknights/webview/", CDN_PREFIX + "announce/webview/");
         return out;
     }
 
@@ -344,7 +346,7 @@ public final class OfficialFetch {
         return "/config/prod/announce_meta/" + eff + "/" + k + ".meta.json";
     }
 
-    /** fallback 文件名：meta_{Android|IOS}_{announcement|preannouncement}.json（相对 data/announce_fallback/）。 */
+    /** fallback 文件名：meta_{Android|IOS}_{announcement|preannouncement}.json（相对 data/cdn/announce/fallback/，兼容旧 data/announce_fallback/）。 */
     public static String metaFallbackFile(String platform, String kind) {
         String eff = metaPlatform(platform);
         String k = "preannouncement".equalsIgnoreCase(kind == null ? "" : kind.trim()) ? "preannouncement" : "announcement";
@@ -715,8 +717,16 @@ if (p.startsWith("/web-static/")) {
         return new File(System.getProperty("user.dir"), defaultRel).getPath();
     }
 
-    /** fallback 快照目录（默认 {@code <user.dir>/data/announce_fallback}，可用 announce.fallbackDir 覆盖）。 */
+    /**
+     * fallback 快照目录（可用 announce.fallbackDir 覆盖）。
+     * 默认已随 CDN 资源统一收进 {@code <user.dir>/data/cdn/announce/fallback}
+     * （旧目录 {@code data/announce_fallback} 仍作兼容回退）。
+     */
     public static String fallbackRoot() {
+        String unified = "data/cdn/announce/fallback";
+        if (new File(System.getProperty("user.dir"), unified).isDirectory()) {
+            return configDir("fallbackDir", unified);
+        }
         return configDir("fallbackDir", "data/announce_fallback");
     }
 

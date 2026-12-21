@@ -1974,6 +1974,12 @@ public static boolean ensureGuideV3(JSONObject user) {
         }
         int fixed = 0;
         for (String type : new ArrayList<>(missions.keySet())) {
+            // 2026-12-20（fork Darkmet98 07fa768 的 GUIDE_V3 修复）：
+            // V3 见习任务由 ensureGuideV3/refreshGuideV3 管（state=1 锁定组 / state=2 进行中 / 进度由 refreshGuideV3 算）。
+            // 通用推进会把 state=1 的 GUIDE_V3 节点 setProgress 成 state=2/progress=0 → 每次 syncData 清零进度/改错状态。
+            if ("GUIDE_V3".equals(type)) {
+                continue;
+            }
             JSONObject bucket = missions.getJSONObject(type);
             if (bucket == null) {
                 continue;
@@ -2136,6 +2142,67 @@ public static boolean ensureGuideV3(JSONObject user) {
      *
      * @return 是否有任务相关变化
      */
+    /**
+     * 2026-12-20：只挑出「与快照相比发生变化的单个任务节点」的 mission delta（官服 battleStart 口径：
+     * 扣 AP 推进 CostAp 时只回 SPECIAL_OPERATOR_WEEKLY / WEEKLY 等变化任务，而不是整棵 mission）。
+     */
+    public static JSONObject diffMissionTaskNodes(String beforeJson, JSONObject user) {
+        JSONObject out = new JSONObject(true);
+        if (beforeJson == null || user == null || user.getJSONObject("mission") == null) {
+            return out;
+        }
+        JSONObject before;
+        try {
+            before = JSONObject.parseObject(beforeJson);
+        } catch (Exception e) {
+            return out;
+        }
+        JSONObject aMs = user.getJSONObject("mission").getJSONObject("missions");
+        if (aMs == null) {
+            return out;
+        }
+        JSONObject bMs = before == null ? null : before.getJSONObject("missions");
+        JSONObject outMs = new JSONObject(true);
+        for (String bucket : aMs.keySet()) {
+            JSONObject aB = aMs.getJSONObject(bucket);
+            if (aB == null) {
+                continue;
+            }
+            JSONObject bB = bMs == null ? null : bMs.getJSONObject(bucket);
+            JSONObject outB = new JSONObject(true);
+            for (String id : aB.keySet()) {
+                JSONObject n = aB.getJSONObject(id);
+                JSONObject bn = bB == null ? null : bB.getJSONObject(id);
+                if (n != null && (bn == null || !bn.equals(n))) {
+                    outB.put(id, JSONObject.parseObject(n.toJSONString()));
+                }
+            }
+            if (!outB.isEmpty()) {
+                outMs.put(bucket, outB);
+            }
+        }
+        if (!outMs.isEmpty()) {
+            out.put("missions", outMs);
+        }
+        // missionGroups 变化（如 soWeekTask_g_N 0→1）也带上
+        JSONObject aG = user.getJSONObject("mission").getJSONObject("missionGroups");
+        JSONObject bG = before == null ? null : before.getJSONObject("missionGroups");
+        if (aG != null) {
+            JSONObject outG = new JSONObject(true);
+            for (String k : aG.keySet()) {
+                int av = aG.getIntValue(k);
+                int bv = bG == null ? 0 : bG.getIntValue(k);
+                if (av != bv) {
+                    outG.put(k, av);
+                }
+            }
+            if (!outG.isEmpty()) {
+                out.put("missionGroups", outG);
+            }
+        }
+        return out;
+    }
+
     public static boolean syncAndPutDelta(JSONObject user, JSONObject modified, String beforeJson) {
         if (user == null || modified == null) {
             return false;

@@ -215,8 +215,9 @@ final class Op300 {
             Acct acct = accountOf(p);
             writeStr(out, p == null ? null : p.uidStr);
             out.writeByte(k + 1);                  // index = uidIndex
-            java.util.List<String> pool = chessPoolOf(p == null
-                    ? java.util.Set.of() : p.ownedCharIds);
+            java.util.List<String> pool = p != null && !p.allowedChess.isEmpty()
+                    ? chessPoolOfAllowed(p.allowedChess)
+                    : chessPoolOf(p == null ? java.util.Set.of() : p.ownedCharIds);
             out.writeShort(pool.size());           // squad 条数（= nChess）
             for (String chessId : pool) {
                 writeChessEntry(out, chessId, buildOf(acct, chessId));
@@ -844,6 +845,10 @@ final class Op300 {
      */
     static java.util.List<String> bannedBondsOf(AutoChessBattleContext.Ctx ctx, String mode) {
         // 2026-12-19：优先用本局计划（与 802 同源，V3_1_1 config.bans 生成）
+        if (ctx != null && !ctx.bannedBonds.isEmpty()) {
+            // 单人规程：选中的核心选项组 + addon（由 Context 按玩家选择落定）
+            return new java.util.ArrayList<>(ctx.bannedBonds);
+        }
         if (ctx != null && ctx.plan != null && !ctx.plan.bannedBonds.isEmpty()) {
             return new java.util.ArrayList<>(ctx.plan.bannedBonds);
         }
@@ -900,18 +905,40 @@ final class Op300 {
     static java.util.List<String> chessPoolOf(java.util.Collection<String> ownedCharIds) {
         java.util.List<String> out = new java.util.ArrayList<>();
         JSONObject shop = shopChessTable();
+        // 按玩家已拥有干员过滤（官方 squad = 玩家干员对应的棋子池，不是全表）；
+        // 注意：不能跳过 isHidden —— 官方 4 人 squad 都含 2 条 isHidden PRESET
+        // （chess_char_3_23_a / chess_char_5_22_a），跳过的话永远比官服少 2 枚（84→82）。
+        java.util.Set<String> owned = ownedCharIds == null
+                ? java.util.Collections.emptySet() : new java.util.HashSet<>(ownedCharIds);
+        if (owned.isEmpty()) {
+            return out;
+        }
         for (String chessId : shop.keySet()) {
             JSONObject e = shop.getJSONObject(chessId);
             if (e == null) {
                 continue;
             }
-            // 注意：不能跳过 isHidden —— 官方 4 人 squad 都含 2 条 isHidden PRESET
-            // （chess_char_3_23_a / chess_char_5_22_a），跳过的话永远比官服少 2 枚（84→82）。
             if ("DIY".equals(e.getString("chessType"))) {
                 continue;
             }
             String charId = e.getString("charId");
-            if (charId != null && !charId.isEmpty()) {
+            if (charId != null && !charId.isEmpty() && owned.contains(charId)) {
+                out.add(chessId);
+            }
+        }
+        return out;
+    }
+
+    /** 按账号官方 chessSquad ∩ 已拥有干员 的允许集合生成 300 squad（顺序与 charShopChessDatas 一致） */
+    static java.util.List<String> chessPoolOfAllowed(java.util.Collection<String> allowedChessIds) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        if (allowedChessIds == null || allowedChessIds.isEmpty()) {
+            return out;
+        }
+        java.util.Set<String> allow = new java.util.HashSet<>(allowedChessIds);
+        JSONObject shop = shopChessTable();
+        for (String chessId : shop.keySet()) {
+            if (allow.contains(chessId)) {
                 out.add(chessId);
             }
         }

@@ -47,6 +47,9 @@ public class CommandHandler implements ICommandManager{
 
     public int executeCommand(ICommandSender sender,String rawCommand) {
             rawCommand = rawCommand.trim();
+            if (rawCommand.startsWith("/")) {
+                rawCommand = rawCommand.substring(1).trim();   // 控制台里 /rouge 与 rouge 均可
+            }
             String[] astring = rawCommand.split(" ");
             String s = astring[0];
             ICommand icommand = this.commandMap.get(s);

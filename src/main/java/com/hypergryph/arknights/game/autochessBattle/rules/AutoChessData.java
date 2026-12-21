@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Set;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -75,6 +76,12 @@ public final class AutoChessData {
 
     // 缓存索引
     private List<String> visibleChess;
+    /** 客户端缺少 character_table/模型数据的干员（不参与池/商店/道具随机；仍留在 visibleChess 供 ban/RNG 对拍）。 */
+    private Set<String> unplayableChess = Collections.emptySet();
+
+    public boolean isPlayableChess(String id) {
+        return id != null && !unplayableChess.contains(id);
+    }
     private final Map<Integer, List<String>> shopItemsByTier = new HashMap<>();
     private List<String> bondIds;
     private final Map<Integer, String> bondIdByIdentifier = new HashMap<>();
@@ -152,7 +159,41 @@ public final class AutoChessData {
 
     // ── 索引 ─────────────────────────────────────────────────────────────────
 
+    /**
+     * 2026-12-20 真机（道具召出「不存在模型的干员」卡死）：V3_1_1 的 chess.json 里
+     * {@code chess_char_5_26_a}（阿米娅 char_1037_amiya3）在客户端 character_table 中**不存在** →
+     * 被道具/机变/商店随机抽到后客户端建手牌 dummy 时 NullReferenceException 卡死。
+     * 这里加载 character_table.json 的 id 集，visibleChess 过滤掉无角色数据的干员（池/商店/道具/SP 全部随之安全）。
+     */
+    private static java.util.Set<String> loadKnownCharIds(File dataDir) {
+        if (dataDir == null) {
+            return null;
+        }
+        File[] cands = new File[]{
+                dataDir.getParentFile() == null ? null : new File(dataDir.getParentFile(), "excel/character_table.json"),
+                new File(dataDir, "character_table.json"),
+                new File("data/excel/character_table.json"),
+                new File(new File("LocalArknights_rootlocation", "data"), "excel/character_table.json")
+        };
+        for (File f : cands) {
+            if (f == null || !f.isFile()) {
+                continue;
+            }
+            try {
+                String text = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+                JSONObject o = JSON.parseObject(text);
+                if (o != null && !o.isEmpty()) {
+                    return new java.util.HashSet<>(o.keySet());
+                }
+            } catch (Exception ignore) {
+            }
+        }
+        return null;
+    }
+
     private void buildIndexes() {
+        java.util.Set<String> knownCharIds = loadKnownCharIds(dataDir);
+        Set<String> unplay = new java.util.HashSet<>();
         List<String> vis = new ArrayList<>();
         for (String id : chess.keySet()) {
             JSONObject c = chess.getJSONObject(id);
@@ -163,8 +204,18 @@ public final class AutoChessData {
             boolean tierOk = tier instanceof Number && ((Number) tier).doubleValue() == Math.floor(((Number) tier).doubleValue());
             if (c.getBooleanValue("visible") && !c.getBooleanValue("isGolden") && !c.getBooleanValue("isDiy")
                     && !c.getBooleanValue("isHidden") && tierOk) {
+                // 客户端无该角色数据/模型（V3_1_1: chess_char_5_26_a → char_1037_amiya3 缺失）→ 不进池/商店/道具随机
+                // 但保留在 visibleChess 里，保证 ban 抽样 / 黄金对拍 RNG 流不变（池构建与 pickChar 时再剔除）。
+                String charId = c.getString("charId");
+                if (knownCharIds != null && charId != null && !charId.isEmpty() && !knownCharIds.contains(charId)) {
+                    unplay.add(id);
+                }
                 vis.add(id);
             }
+        }
+        this.unplayableChess = Collections.unmodifiableSet(unplay);
+        if (!unplay.isEmpty()) {
+            System.out.println("[autochess][data] 无角色数据干员（不进池/不上架/不被道具召出）: " + unplay);
         }
         Collections.sort(vis);
         this.visibleChess = Collections.unmodifiableList(vis);

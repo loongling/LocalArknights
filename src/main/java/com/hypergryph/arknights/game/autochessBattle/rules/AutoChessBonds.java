@@ -194,6 +194,16 @@ public final class AutoChessBonds {
         return v != null && v > 0 ? v : 0;
     }
 
+    /** 临时层数（stackTmpCnt；进入下个休整期由 startRound 清空）。 */
+    private static int tmpLayersIn(AutoChessData gd, AutoChessPlayerState ps, String id) {
+        JSONObject bond = gd.bond(id);
+        if (gd.regulationLayers() && bond != null && bond.getBooleanValue("noStack")) {
+            return 0;
+        }
+        Integer v = ps.tmpLayers == null ? null : ps.tmpLayers.get(id);
+        return v != null && v > 0 ? v : 0;
+    }
+
     /**
      * 计算全部盟约状态（按 {@link AutoChessData#bondIds()} 顺序，26 条）。
      * 同时写回 {@code ps.bonds}；返回同一列表。
@@ -250,9 +260,13 @@ public final class AutoChessBonds {
             v.charCnt = count;
             v.tier = tier;
             v.isActive = tier >= 1 && !off;
-            v.layers = layersIn(gd, ps, id);
-            v.stackPersistCnt = v.layers;
-            v.stackTmpCnt = 0;
+            // 2026-12-20：层数由客户端战斗计算并经 339 SelfBattleAddBondUp 上报（永久/临时），
+            // 服务端只保存并广播（stackPersistCnt / stackTmpCnt）；layers = 永久 + 临时（总数）。
+            int persist = layersIn(gd, ps, id);
+            int tmp = tmpLayersIn(gd, ps, id);
+            v.stackPersistCnt = persist;
+            v.stackTmpCnt = tmp;
+            v.layers = persist + tmp;
             v.harmony = harmonyBonus;
             v.off = off;
             out.add(v);

@@ -2150,6 +2150,15 @@ public class building {
                 ArknightsApplication.LOGGER.info("[building] 无人机恢复加成 buffSpeed = {}", labor.getDoubleValue("buffSpeed"));
             }
         }
+        // 2026-12-20 真机（HR 人才办公室 Lv2 升完公招第三位没开）：每次 sync/时间推进都按 HIRE 等级自愈公招位，
+        // slot0/1=通关0-2；slot2=HIRE Lv2；slot3=HIRE Lv3（顺序解锁，LOCK→IDLE，保留原 tags）。
+        try {
+            if (gacha.autoUnlockRecruitSlots(userData)) {
+                fixed++;
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[building] 同步公招位解锁失败: " + e);
+        }
         // 干员重?占位（?户?会崩）自?
         fixed += dedupeAssignedChars(building);
         return fixed;
@@ -3864,12 +3873,19 @@ public class building {
             slot.put("level", targetLevel);
             slot.put("state", 2);
             String roomId = slot.getString("roomId");
+            // 2026-12-20：HIRE 升级完成时立刻按新等级解锁公招位（Lv2→slot2、Lv3→slot3），并把 recruit 增量随响应下发
+            boolean recruitUnlocked = gacha.autoUnlockRecruitSlots(userData);
             repairRoomData(userData);
             com.hypergryph.arknights.core.function.MissionHelper.refreshGuideV3(userData);
             userDao.setUserData(account.getUid(), userData);
 
             JSONObject modified = new JSONObject(true);
             modified.put("building", buildingForDelta(building));
+            if (recruitUnlocked) {
+                modified.put("recruit", userData.getJSONObject("recruit"));
+                ArknightsApplication.LOGGER.info("[building] {} 升级完成同步解锁公招位 recruit（{}）", roomSlotId,
+                        userData.getJSONObject("recruit"));
+            }
             JSONObject eventDelta = new JSONObject(true);
             JSONObject ev = userData.getJSONObject("event");
             eventDelta.put("building", ev == null ? 0 : ev.getLongValue("building"));

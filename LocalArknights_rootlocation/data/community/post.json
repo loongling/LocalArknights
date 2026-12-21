@@ -1,227 +1,537 @@
 [
- {
-  "id": "localArknights",
-  "type": "text",
-  "title": "欢迎来到LocalArknights",
-  "content": "巨大好消息:LlGU:！LocalArknights的罗德岛动态频道已经完工！从今天起我会不定期从YJ的罗德岛动态频道搬运东西[c=#5e5e5e]@龙灵[/c] \n 对了？各位完成每日的325大学习了吗？ \n 希望各位玩的开心~",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/RI_klxe_listenRSMusic.png",
-  "coverAspectRatio": 1.455795677799607,
-  "coverParams": {
-   "type": "text",
-   "coordinateText": "Rhodes Island",
-   "backgroundUrl": "{server}:{port}/loongling/localark/bg/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375-h1440.png",
-   "gradientColor": "#23c7c9",
-   "textColor": "#ffffff",
-   "fontSize": 45,
-   "maskRange": 94,
-   "maskOpacity": 100,
-   "backgroundBlur": 0
+  {
+    "id": "localArknights",
+    "type": "text",
+    "title": "欢迎来到LocalArknights",
+    "content": "巨大好消息:LlGU:！LocalArknights的罗德岛动态频道已经完工！从今天起我会不定期从YJ的罗德岛动态频道搬运东西[c=#5e5e5e]@龙灵[/c] \n 对了？各位完成每日的325大学习了吗？ \n 希望各位玩的开心~",
+    "coverUrl": "{server}:{port}/loongling/localark/cover/RI_klxe_listenRSMusic.png",
+    "coverAspectRatio": 1.455795677799607,
+    "coverParams": {
+      "type": "text",
+      "coordinateText": "Rhodes Island",
+      "backgroundUrl": "{server}:{port}/loongling/localark/bg/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375-h1440.png",
+      "gradientColor": "#23c7c9",
+      "textColor": "#ffffff",
+      "fontSize": 45,
+      "maskRange": 94,
+      "maskOpacity": 100,
+      "backgroundBlur": 0
+    },
+    "assets": [],
+    "author": {
+      "name": "龙灵",
+      "avatar": "{server}:{port}/loongling/localark/avatar/loongling.png"
+    },
+    "displayParams": {
+      "authorNameColor": "#F0CF5E",
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": true,
+    "isNew": false
   },
-  "assets": [],
-  "author": {
-   "name": "龙灵",
-   "avatar": "{server}:{port}/loongling/localark/avatar/loongling.png"
+  {
+    "id": "rkdOZ5mVCpt4QBC5SjN6i",
+    "type": "pic",
+    "title": null,
+    "content": "心还在大峡谷，身已经在办公室了……:q9Oz::q9Oz::q9Oz:\n希望项目顺利，对自己比个耶吧！",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/0ace6bf840ba270230c42dc7713436aa4c0604d5b8d452c0974caf65f1c256a0.jpg",
+    "coverAspectRatio": 0.707,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/0ace6bf840ba270230c42dc7713436aa4c0604d5b8d452c0974caf65f1c256a0.jpg",
+        "width": 2480,
+        "height": 3508
+      }
+    ],
+    "author": {
+      "name": "时隙",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/db3c7d2d8e181f7e26a59b6b1261184bd7d0e9b4f7cd3bba6793c033b7cf447c.png"
+    },
+    "displayParams": {
+      "authorNameColor": "#4a4a4a",
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "displayParams": {
-   "authorNameColor": "#F0CF5E",
-   "detailAuthorNameColor": null
+  {
+    "id": "aM_ivN6idSTS7op3DVkF-",
+    "type": "pic",
+    "title": null,
+    "content": "[c=#0098dc]<仅自身可见>[/c]\n[c=#5e5e5e]#来自feed流助手[/c]",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/1ceaafeaef64faa4314b005c2755ed9a910fefaafa8caa350354dea7a52cced2.png",
+    "coverAspectRatio": 1,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/1ceaafeaef64faa4314b005c2755ed9a910fefaafa8caa350354dea7a52cced2.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/dbc5c27638d1d8259f2cad4313043152578594b158e7f506992de4f70ffc9344.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/38bebb9225f1baf70a2ada772424659b55a0da01573fbd13dc016ebfa0a85b81.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/5659a5caf4fa5c66de9a0ecb0e075d41c02a9230272af4117dc259547c23a8a5.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/b36d9899180efeee1cf40cca585837ca11618221a3300779a14898d2bbaf30a8.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/954829e7b3df4feefcb90296298a5aea6cf60074a2ef5b300af8df4c8fe93c7b.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/1e6cb46f418a0068c4ce27a8a8f1b61e0c4b9a62ec1efff055f7b1194879e2a6.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/067e233eaf1d8dc1f87b1fffdfb292fb2665a644a595036f6fde83f0ff6b745e.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/79289a53d14e46c47c610be24a5e937c4ef4086d35ebb2a3490b00996a3c37ca.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/fa1f8ae0fb93cf6935a8996f3febcc2442da962d01664b284affcad4758dc0f0.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/04dad1eb0630bdadea6e3ec1212bdf0a9eb83fe25111b1b024fba16e80508936.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/3dca77b21ac4b230a49ae79900b3b3435eb0bd59f61ef067d9ab52c3792d5893.png",
+        "width": 1000,
+        "height": 1000
+      },
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/dfba21ea6a13d3cf2a8e7c48dd114317a685b113eed9253c7b61e3e4fb7a667d.png",
+        "width": 1000,
+        "height": 1000
+      }
+    ],
+    "author": {
+      "name": "feed流助手_DoctorMail",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/195435c28c8a7fa1c2367fd40c11920fda8cb04f35f04ed5dbad669ddcf3e2d7.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": true,
-  "isNew": false
- },
- {
-  "id": "n3frFUgNBFxKxoMAoUeWI",
-  "type": "text",
-  "title": "Rhodes Island",
-  "content": "巨大好消息:LlGU:！动态频道和泰拉知名跨国公司达成史诗级合作！从今天起所有罗德岛干员可以在动态频道通过[c=#5e5e5e]@塞壬唱片bot[/c] 试听塞壬唱片新曲啦:GsO3:\n一位罗德岛的老朋友还慷慨地提供了五张签名专辑，一周内给[c=#5e5e5e]@塞壬唱片bot [/c]点赞即可抽取哦:GsO3:我们一起来感谢不愿透露姓名的大帝先生吧:LlGU:！",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/RI_klxe_listenRSMusic.png",
-  "coverAspectRatio": 1.455795677799607,
-  "coverParams": {
-   "type": "text",
-   "coordinateText": "Rhodes Island",
-   "backgroundUrl": "{server}:{port}/loongling/localark/bg/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375-h1440.png",
-   "gradientColor": "#23c7c9",
-   "textColor": "#ffffff",
-   "fontSize": 45,
-   "maskRange": 94,
-   "maskOpacity": 100,
-   "backgroundBlur": 0
+  {
+    "id": "6PFH8LzW9zkgK5rDcbivo",
+    "type": "text",
+    "title": "Rhodes Island",
+    "content": "[c=#0098dc]<仅自身可见>[/c]\n按照可露希尔的说法，设置好这个feed流助手就能在动态频道里刷工作邮件了……\n……到底是什么让她产生了这种想法，觉得人会想在社交软件里刷工作消息？\n测试完就告诉她这种插件不可能赚到订阅收入吧……\n总之，先测试一下转发规则是否正常运作。\n[c=#5e5e5e]#来自feed流助手[/c]",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/text-cover-render/dd0da7bc2cdfa9eb3e4139636e3a8ae0b4d0c0d06c1da2f46180fde673223487.png",
+    "coverAspectRatio": 1.455795677799607,
+    "coverParams": {
+      "type": "text",
+      "coordinateText": "Rhodes Island",
+      "backgroundUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/text-cover/v1/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375.png",
+      "gradientColor": "#23c7c9",
+      "textColor": "#ffffff",
+      "fontSize": 45,
+      "maskRange": 94,
+      "maskOpacity": 100,
+      "backgroundBlur": 0
+    },
+    "assets": [],
+    "author": {
+      "name": "feed流助手_DoctorMail",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/195435c28c8a7fa1c2367fd40c11920fda8cb04f35f04ed5dbad669ddcf3e2d7.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "assets": [],
-  "author": {
-   "name": "可露希尔",
-   "avatar": "{server}:{port}/loongling/localark/avatar/bfb33c0356ee68275593d71d0bdc493023b1323163b527ae57c46f7bc708304d.png"
+  {
+    "id": "yTJFHNxDPA-9qzwaRQ8vk",
+    "type": "pic",
+    "title": null,
+    "content": ":t75L:",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/11b545948d16505098b593ba789a7e13a24ce21049f166edaa29c21eaea37aaa.jpg",
+    "coverAspectRatio": 0.707,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/11b545948d16505098b593ba789a7e13a24ce21049f166edaa29c21eaea37aaa.jpg",
+        "width": 2100,
+        "height": 2970
+      }
+    ],
+    "author": {
+      "name": "缪尔赛思",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/40703cc9a1d891a8cfdf24f91cc0b646ec46ed73a12b3924070ff754fc6d5e9b.png"
+    },
+    "displayParams": {
+      "authorNameColor": "#4a4a4a",
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "displayParams": {
-   "authorNameColor": null,
-   "detailAuthorNameColor": null
+  {
+    "id": "FgknwtnEsg363Mnpo_TsQ",
+    "type": "pic",
+    "title": null,
+    "content": "哼哼，谁才是最厉害的大将军，一看就知道:TS2s::TS2s:",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/4972cf125b7bcde0cf46c67d17ee9f4afbe66363e897277ad24859b23e172e04.jpg",
+    "coverAspectRatio": 0.707,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/4972cf125b7bcde0cf46c67d17ee9f4afbe66363e897277ad24859b23e172e04.jpg",
+        "width": 2480,
+        "height": 3508
+      }
+    ],
+    "author": {
+      "name": "桃金娘",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/8a44a283c67cd4ff4e8e6d6161eaeb84989d890225267c6940b1619f1bbcae5a.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": false,
-  "isNew": false
- },
- {
-  "id": "IkXJI3LIGXQcJmZYTrg3C",
-  "type": "music",
-  "title": "午夜钟敲十三下",
-  "content": "塞壬唱片-MSR",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/af17749c8e975f82870930be44c9f5bce521e6f38a51f50cf9948359eb4913fe-h1440.jpg",
-  "coverAspectRatio": 1.455795677799607,
-  "coverParams": {
-   "type": "music",
-   "template": "fluid",
-   "fluid": {
-    "scale": 1,
-    "yStretch": 3.2,
-    "warp": 0.25,
-    "edgePos": 0.41,
-    "edgeWidth": 0.2,
-    "speed": 0.062,
-    "windSpeed": 0,
-    "colorOverrides": {
-     "shadowGray": "#d7d7d7",
-     "accentGlow": "#47d5d9"
-    }
-   }
+  {
+    "id": "8osELSnZgvFhDoUP9JHf8",
+    "type": "pic",
+    "title": null,
+    "content": "——医生包里有什么？\n除了常用药品，其实还会随身携带快速补充能量的糖果和果干哦~强烈推荐莓果干，大家出行的时候也可以带上，不仅对身体好，而且……特别好吃，嘿嘿……\n[c=#5e5e5e]#好物推荐[/c] ",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/7a1d56f3d0d3a494c949908cc85ba97c2e0a9d288dd3eb31444c88c5f97f0c1c.jpg",
+    "coverAspectRatio": 0.707,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/7a1d56f3d0d3a494c949908cc85ba97c2e0a9d288dd3eb31444c88c5f97f0c1c.jpg",
+        "width": 2894,
+        "height": 4093
+      }
+    ],
+    "author": {
+      "name": "蜜莓",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/b7d868ab3953d0178b85c2ffcfdecfe9536afbdb6619b51c877496a7d0dd5d8f.png"
+    },
+    "displayParams": {
+      "authorNameColor": "#4a4a4a",
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "assets": [
-   {
+  {
+    "id": "1H_m8lNQe0cu8AILJqRNi",
+    "type": "text",
+    "title": "Medical Department\n(Custom Location)",
+    "content": "医疗部小提示：\n请定期检查自己宿舍中的应急药物箱，确认药物有效期，及时申请补充更新。推荐每周至少检查一次哦！\n[c=#5e5e5e]#测试文本 #真的写什么都可以吗 #还是写点有用的事吧 #实在急用可以拿隔壁的 #要记得还 #最多可以打多少标签啊 #反正是测试让我试试看[/c]",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/text-cover-render/0b9b80bf4c79cd2d14e7b9debd1a3932f1c18663f2076495d4dfa703f1aea594.png",
+    "coverAspectRatio": 1.455795677799607,
+    "coverParams": {
+      "type": "text",
+      "coordinateText": "Medical Department\n(Custom Location)",
+      "backgroundUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/text-cover/v1/9d376145af2ed042348996e59f944eb4f6385d3c42592b132dfc3101b7db0e7d.png",
+      "gradientColor": "#23c7c9",
+      "textColor": "#ffffff",
+      "fontSize": 38,
+      "maskRange": 94,
+      "maskOpacity": 100,
+      "backgroundBlur": 0
+    },
+    "assets": [],
+    "author": {
+      "name": "Medic",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/be936a504eb452728e3fcef0e139bb2f0a62ae7d7b44bce092b060c87dd31a42.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
+  },
+  {
+    "id": "_8u94jCZD3WVaCtY7oB71",
+    "type": "pic",
+    "title": null,
+    "content": "好好吃药的小猫会得到奖励哦:Pwly:怎么样，和本人一模一样吧？",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/18a3213418f133940a92e8bdcef6f9f2e1a3896b13e0d818046bc40e105201cd.png",
+    "coverAspectRatio": 0.75,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/18a3213418f133940a92e8bdcef6f9f2e1a3896b13e0d818046bc40e105201cd.png",
+        "width": 2118,
+        "height": 2824
+      }
+    ],
+    "author": {
+      "name": "谬因",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/e609234788ad72ff6118ac9785778e9c7d02cd8cbb8a2b4ab9aaaac2f5d81e94.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
+  },
+  {
+    "id": "n3frFUgNBFxKxoMAoUeWI",
+    "type": "text",
+    "title": "Rhodes Island",
+    "content": "巨大好消息:LlGU:！动态频道和泰拉知名跨国公司达成史诗级合作！从今天起所有罗德岛干员可以在动态频道通过[c=#5e5e5e]@塞壬唱片bot[/c] 试听塞壬唱片新曲啦:GsO3:\n一位罗德岛的老朋友还慷慨地提供了五张签名专辑，一周内给[c=#5e5e5e]@塞壬唱片bot [/c]点赞即可抽取哦:GsO3:我们一起来感谢不愿透露姓名的大帝先生吧:LlGU:！",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/text-cover-render/dd0da7bc2cdfa9eb3e4139636e3a8ae0b4d0c0d06c1da2f46180fde673223487.png",
+    "coverAspectRatio": 1.455795677799607,
+    "coverParams": {
+      "type": "text",
+      "coordinateText": "Rhodes Island",
+      "backgroundUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/text-cover/v1/8b5c9e562923b8d221eed73eb67f6124ec94d70edbefc864ad24d481d5699375.png",
+      "gradientColor": "#23c7c9",
+      "textColor": "#ffffff",
+      "fontSize": 45,
+      "maskRange": 94,
+      "maskOpacity": 100,
+      "backgroundBlur": 0
+    },
+    "assets": [],
+    "author": {
+      "name": "可露希尔",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/bfb33c0356ee68275593d71d0bdc493023b1323163b527ae57c46f7bc708304d.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
+  },
+  {
+    "id": "IkXJI3LIGXQcJmZYTrg3C",
     "type": "music",
-    "url": "{server}:{port}/loongling/localark/music/e8bd835436d5c7ea058e9df973bc09567a79f5116b2b14c7b723beb30e7b15b8.mp3",
-    "name": "EP_Morfis_LoudnessMatched.mp3",
-    "coverUrl": "{server}:{port}/loongling/localark/cover/af17749c8e975f82870930be44c9f5bce521e6f38a51f50cf9948359eb4913fe-h1440.jpg"
-   }
-  ],
-  "author": {
-   "name": "塞壬唱片bot",
-   "avatar": "{server}:{port}/loongling/localark/avatar/658c62cd96699ccc2617152ee68f08f59e3ea8d7670fd03607a3533b7d8f0198.png"
+    "title": "午夜钟敲十三下",
+    "content": "塞壬唱片-MSR",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/af17749c8e975f82870930be44c9f5bce521e6f38a51f50cf9948359eb4913fe.jpg",
+    "coverAspectRatio": 1.455795677799607,
+    "coverParams": {
+      "type": "music",
+      "template": "fluid",
+      "fluid": {
+        "scale": 1,
+        "yStretch": 3.2,
+        "warp": 0.25,
+        "edgePos": 0.41,
+        "edgeWidth": 0.2,
+        "speed": 0.062,
+        "windSpeed": 0,
+        "colorOverrides": {
+          "shadowGray": "#d7d7d7",
+          "accentGlow": "#47d5d9"
+        }
+      }
+    },
+    "assets": [
+      {
+        "type": "music",
+        "url": "{server}:{port}/loongling/localark/music/e8bd835436d5c7ea058e9df973bc09567a79f5116b2b14c7b723beb30e7b15b8.mp3",
+        "name": "EP_Morfis_LoudnessMatched.mp3",
+        "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/af17749c8e975f82870930be44c9f5bce521e6f38a51f50cf9948359eb4913fe.jpg"
+      }
+    ],
+    "author": {
+      "name": "塞壬唱片bot",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/658c62cd96699ccc2617152ee68f08f59e3ea8d7670fd03607a3533b7d8f0198.png"
+    },
+    "displayParams": {
+      "authorNameColor": "#4a4a4a",
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "displayParams": {
-   "authorNameColor": "#4a4a4a",
-   "detailAuthorNameColor": null
+  {
+    "id": "hjy9vs2vG9Ep9VcHIP375",
+    "type": "pic",
+    "title": null,
+    "content": "哈哈:CdTc:如奶油般化开",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/8fff85c285e74d00e35dd30974dc4fe5d89288fca3632817fbda08c5317e88ad.png",
+    "coverAspectRatio": 0.75,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/8fff85c285e74d00e35dd30974dc4fe5d89288fca3632817fbda08c5317e88ad.png",
+        "width": 2118,
+        "height": 2824
+      }
+    ],
+    "author": {
+      "name": "暗索",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/avatars/v1/muqnW-WAJ1eZX-lEAHzz8.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": false,
-  "isNew": false
- },
- {
-  "id": "hjy9vs2vG9Ep9VcHIP375",
-  "type": "pic",
-  "title": null,
-  "content": "哈哈:CdTc:如奶油般化开",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/8fff85c285e74d00e35dd30974dc4fe5d89288fca3632817fbda08c5317e88ad-h1440.png",
-  "coverAspectRatio": 0.75,
-  "coverParams": null,
-  "assets": [
-   {
-    "type": "image",
-    "url": "{server}:{port}/loongling/localark/cover/8fff85c285e74d00e35dd30974dc4fe5d89288fca3632817fbda08c5317e88ad-h1440.png",
-    "width": 2118,
-    "height": 2824
-   }
-  ],
-  "author": {
-   "name": "暗索",
-   "avatar": "{server}:{port}/loongling/localark/avatar/muqnW-WAJ1eZX-lEAHzz8.png"
+  {
+    "id": "bbkRXEAiApK2tV8eBB8u8",
+    "type": "pic",
+    "title": null,
+    "content": ":LlGU::LlGU::LlGU:",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/3a9cfadfcfae9581bcf7d7ee1f048974eaebdbbd89b8e7963fdd0ee550111eea.png",
+    "coverAspectRatio": 0.707,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/3a9cfadfcfae9581bcf7d7ee1f048974eaebdbbd89b8e7963fdd0ee550111eea.png",
+        "width": 2480,
+        "height": 3508
+      }
+    ],
+    "author": {
+      "name": "烈夏",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/14acc4311c78558b629646fd77368351f848017a70766a3a3d0b23fc4c93eab5.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "displayParams": {
-   "authorNameColor": null,
-   "detailAuthorNameColor": null
+  {
+    "id": "qDwALwUgwnftx6YqjUDeE",
+    "type": "pic",
+    "title": null,
+    "content": "出现了，大头贴机器……:1xNn::1xNn::1xNn:",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/a93fadefda5a1bc2eda8b857511547cc5fa27e9694cba7a7dc93c130ecb56a8d.png",
+    "coverAspectRatio": 0.75,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/a93fadefda5a1bc2eda8b857511547cc5fa27e9694cba7a7dc93c130ecb56a8d.png",
+        "width": 2118,
+        "height": 2824
+      }
+    ],
+    "author": {
+      "name": "绮良",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/533697e706e3e7ad55d3d9bd01485cfceefdc76adf7a0a5c939d53a37b5a5991.png"
+    },
+    "displayParams": {
+      "authorNameColor": "#4a4a4a",
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": false,
+    "isNew": false
   },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": true,
-  "isNew": false
- },
- {
-  "id": "bbkRXEAiApK2tV8eBB8u8",
-  "type": "pic",
-  "title": null,
-  "content": ":LlGU::LlGU::LlGU:",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/3a9cfadfcfae9581bcf7d7ee1f048974eaebdbbd89b8e7963fdd0ee550111eea-h1440.png",
-  "coverAspectRatio": 0.707,
-  "coverParams": null,
-  "assets": [
-   {
-    "type": "image",
-    "url": "{server}:{port}/loongling/localark/cover/3a9cfadfcfae9581bcf7d7ee1f048974eaebdbbd89b8e7963fdd0ee550111eea-h1440.png",
-    "width": 2480,
-    "height": 3508
-   }
-  ],
-  "author": {
-   "name": "烈夏",
-   "avatar": "{server}:{port}/loongling/localark/avatar/14acc4311c78558b629646fd77368351f848017a70766a3a3d0b23fc4c93eab5.png"
-  },
-  "displayParams": {
-   "authorNameColor": null,
-   "detailAuthorNameColor": null
-  },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": false,
-  "isNew": false
- },
- {
-  "id": "qDwALwUgwnftx6YqjUDeE",
-  "type": "pic",
-  "title": null,
-  "content": "出现了，大头贴机器……:1xNn::1xNn::1xNn:",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/a93fadefda5a1bc2eda8b857511547cc5fa27e9694cba7a7dc93c130ecb56a8d-h1440.png",
-  "coverAspectRatio": 0.75,
-  "coverParams": null,
-  "assets": [
-   {
-    "type": "image",
-    "url": "{server}:{port}/loongling/localark/cover/a93fadefda5a1bc2eda8b857511547cc5fa27e9694cba7a7dc93c130ecb56a8d-h1440.png",
-    "width": 2118,
-    "height": 2824
-   }
-  ],
-  "author": {
-   "name": "绮良",
-   "avatar": "{server}:{port}/loongling/localark/avatar/533697e706e3e7ad55d3d9bd01485cfceefdc76adf7a0a5c939d53a37b5a5991.png"
-  },
-  "displayParams": {
-   "authorNameColor": "#4a4a4a",
-   "detailAuthorNameColor": null
-  },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": false,
-  "isNew": false
- },
- {
-  "id": "_QlnV72rlGdwseAFE_bcb",
-  "type": "pic",
-  "title": null,
-  "content": "罗德岛动态频道正式开放！以后大家可以在这里分享生活动态和日常趣事:GsO3: 注意动态频道属于罗德岛内网，也是实代号制哦:iPQd:\n对了大家今天见过阿米娅了吗没有的话现在你见到了那我们下次aw!:s#欢迎大家以后也'y@r;……… k,,",
-  "coverUrl": "{server}:{port}/loongling/localark/cover/b762c0b30d82b349154def1bb9ef5ffa3f871028105a3a27f2e3d8cab1b6a098-h1440.png",
-  "coverAspectRatio": 0.75,
-  "coverParams": null,
-  "assets": [
-   {
-    "type": "image",
-    "url": "{server}:{port}/loongling/localark/cover/b762c0b30d82b349154def1bb9ef5ffa3f871028105a3a27f2e3d8cab1b6a098-h1440.png",
-    "width": 2118,
-    "height": 2824
-   }
-  ],
-  "author": {
-   "name": "可露希尔",
-   "avatar": "{server}:{port}/loongling/localark/avatar/bfb33c0356ee68275593d71d0bdc493023b1323163b527ae57c46f7bc708304d.png"
-  },
-  "displayParams": {
-   "authorNameColor": null,
-   "detailAuthorNameColor": null
-  },
-  "likedBy": [],
-  "categories": [],
-  "isFavorited": true,
-  "isNew": false
- }
+  {
+    "id": "_QlnV72rlGdwseAFE_bcb",
+    "type": "pic",
+    "title": null,
+    "content": "罗德岛动态频道正式开放！以后大家可以在这里分享生活动态和日常趣事:GsO3: 注意动态频道属于罗德岛内网，也是实代号制哦:iPQd:\n对了大家今天见过阿米娅了吗没有的话现在你见到了那我们下次aw!:s#欢迎大家以后也'y@r;……… k,,",
+    "coverUrl": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/b762c0b30d82b349154def1bb9ef5ffa3f871028105a3a27f2e3d8cab1b6a098.png",
+    "coverAspectRatio": 0.75,
+    "coverParams": null,
+    "assets": [
+      {
+        "type": "image",
+        "url": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/post-image/v1/b762c0b30d82b349154def1bb9ef5ffa3f871028105a3a27f2e3d8cab1b6a098.png",
+        "width": 2118,
+        "height": 2824
+      }
+    ],
+    "author": {
+      "name": "可露希尔",
+      "avatar": "{server}:{port}/loongling/localark/arknights/webview/communication_channel/imports/character-avatar/v1/bfb33c0356ee68275593d71d0bdc493023b1323163b527ae57c46f7bc708304d.png"
+    },
+    "displayParams": {
+      "authorNameColor": null,
+      "detailAuthorNameColor": null
+    },
+    "likedBy": [],
+    "categories": [],
+    "isFavorited": true,
+    "isNew": false
+  }
 ]

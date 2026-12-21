@@ -147,6 +147,19 @@ public class autochessRoomDao {
         return ArknightsApplication.jdbcTemplate.update(sql, state, teamId);
     }
 
+    /** 2026-12-21：房主在对局中退出时移交房主（不再解散整间房/踢掉队友）。 */
+    public static int setOwner(String teamId, long newOwnerUid) {
+        try {
+            ArknightsApplication.jdbcTemplate.update(
+                    "UPDATE `autochessRoomPlayer` SET `isOwner` = 0 WHERE `teamId` = ?", teamId);
+            ArknightsApplication.jdbcTemplate.update(
+                    "UPDATE `autochessRoomPlayer` SET `isOwner` = 1 WHERE `teamId` = ? AND `uid` = ?", teamId, newOwnerUid);
+        } catch (Exception ignore) {
+        }
+        return ArknightsApplication.jdbcTemplate.update(
+                "UPDATE `autochessRoom` SET `ownerUid` = ? WHERE `teamId` = ?", newOwnerUid, teamId);
+    }
+
     public static int leaveRoom(String teamId, long uid) {
         String sql = "DELETE FROM `autochessRoomPlayer` WHERE `teamId` = ? AND `uid` = ?";
         return ArknightsApplication.jdbcTemplate.update(sql, teamId, uid);

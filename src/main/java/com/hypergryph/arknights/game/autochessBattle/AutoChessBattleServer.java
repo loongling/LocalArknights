@@ -1,6 +1,7 @@
 package com.hypergryph.arknights.game.autochessBattle;
 
 import com.hypergryph.arknights.ArknightsApplication;
+import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 
 import com.hypergryph.arknights.game.autochessRoom.AutoChessProtocol;
@@ -38,6 +39,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
 
 /** 卫戍协议对局服（config: server.autochess.multiServer，默认 6101） */
 @Component
@@ -50,24 +52,41 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     @Override
     public void afterPropertiesSet() throws Exception {
         port = AutoChessProtocol.port("multiServer", 6101);
+        int singlePort = AutoChessProtocol.port("singleBattle", 6100);
         boss = new NioEventLoopGroup(1);
         worker = new NioEventLoopGroup();
-        ServerBootstrap b = new ServerBootstrap();
-        b.group(boss, worker)
-                .channel(NioServerSocketChannel.class)
-                .option(ChannelOption.SO_BACKLOG, 128)
-                .childOption(ChannelOption.TCP_NODELAY, true)
-                .childHandler(new ChannelInitializer<SocketChannel>() {
-                    @Override
-                    protected void initChannel(SocketChannel ch) {
-                        ch.pipeline()
-                                .addLast(new LengthFieldBasedFrameDecoder(1 << 20, 0, 4, 4, 4))
-                                .addLast(new Encoder())
-                                .addLast(new Handler());
-                    }
-                });
-        b.bind(port).sync();
-        ArknightsApplication.LOGGER.info("[autochess] battle server listening on " + port);
+        // 多人对局 6101 + 单人（独立模拟）对局 6100 共用同一套 Handler/对局上下文
+        java.util.LinkedHashSet<Integer> ports = new java.util.LinkedHashSet<>();
+        ports.add(port);
+        ports.add(singlePort);
+        for (int p : ports) {
+            ServerBootstrap b = new ServerBootstrap();
+            b.group(boss, worker)
+                    .channel(NioServerSocketChannel.class)
+                    .option(ChannelOption.SO_BACKLOG, 128)
+                    .childOption(ChannelOption.TCP_NODELAY, true)
+                    .childHandler(new ChannelInitializer<SocketChannel>() {
+                        @Override
+                        protected void initChannel(SocketChannel ch) {
+                            ch.pipeline()
+                                    .addLast(new LengthFieldBasedFrameDecoder(1 << 20, 0, 4, 4, 4))
+                                    .addLast(new Encoder())
+                                    .addLast(new Handler());
+                        }
+                    });
+            try {
+                b.bind(p).sync();
+                ArknightsApplication.LOGGER.info("[autochess] battle server listening on " + p);
+            } catch (Exception be) {
+                // 6100 是单人备用端口：若被官服抓包桥/capture-kit 占用则跳过；
+                // 802 实际对外通告的是 6101（主端口），不影响客户端连入。
+                if (p == port) {
+                    throw be;
+                }
+                ArknightsApplication.LOGGER.warn("[autochess] battle 备用端口 " + p
+                        + " 绑定失败（可能被抓包桥占用），继续使用主端口 " + port + ": " + be.getMessage());
+            }
+        }
     }
 
     @Override
@@ -165,6 +184,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     static final Map<String, java.util.concurrent.ScheduledFuture<?>> TICK_TASKS = new ConcurrentHashMap<>();
     /** channel → 该连接对应的 uid（306 这类「只发本人」的帧要按 uid 定位连接） */
     static final Map<io.netty.channel.Channel, String> CHANNEL_UID = new ConcurrentHashMap<>();
+    /** channel → 该连接对应的对局 sceneId（断线时更新 autochessBattlePlayer.connect / 落快照用） */
+    static final Map<io.netty.channel.Channel, String> CHANNEL_TEAM = new ConcurrentHashMap<>();
 
     // ═══════════════════════════════════════════════════════════════════════
     // A. 302 kind 状态机（kind 2 = SP_PREPARE / 商店升级；kind 5 = 战斗结算事件）
@@ -185,6 +206,23 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      *       SP 回合与最终 Boss 回合不发（回放 normal r6/r9/r14 都没有 kind 5）。</li>
      * </ul>
      */
+    /** Boss 战 step 同步的每队状态（startTick 时创建，kind7 后随 stopTick 失效）。 */
+    public static final class BossStepState {
+        /** 待发 348 动作：emitSeq → 动作行（{operate, params...}） */
+        public final java.util.Map<Integer, java.util.List<int[]>> pending = new java.util.TreeMap<>();
+        public final java.util.Set<Integer> killedEnemyIds = new java.util.HashSet<>();
+        public int kills;                       // 累计击杀（op9 p1）
+        public int op9KillsSent;                // 上次 op9 里的击杀数
+        public final java.util.Map<String, Integer> dmgByActor = new java.util.LinkedHashMap<>();
+        public int hp = -1;                     // 当前共享 Boss HP
+        public int totalHp = -1;                // 初始血池（= f11.bossHp / rules.roundBossHp）
+        public boolean defeated;
+        public int defeatAtSeq = -1;            // 在哪个 348 seq 收尾（源 tick+5）
+        public int defeatSrcTick = -1;
+        public boolean finishTriggered;
+        public final java.util.Map<Integer, Integer> charStatus = new java.util.HashMap<>();
+    }
+
     public static final class KindState {
         /** 下标 = uidIndex(1..4)，0 表示尚未观测 */
         public final int[] shopLv = new int[5];
@@ -237,6 +275,12 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         public List<Object[]> pendingEscapedList;
     /** 2026-12-19：本回合联防的「完美队友」uidIndex（1-based；= 未漏怪玩家；所有玩家都漏怪时为空 → 不进联防） */
     public int[] pendingHelperIdx = null;
+    /**
+     * 2026-12-21：本回合战斗中重连（311 fromRejoin=1）的 uid。
+     * 官方抓包 2612211305：重连玩家自战算「全漏」，由完美队友协战；其客户端会跑协战并直接发 313，
+     * 服务端收到该 313 即可定案（不等 helper 的 313，helper 可能也在另一连接发）。
+     */
+    public String rejoinUid = null;
         /** 311 清单条数（= pendingEscapedList.size()；日志/兼容） */
         public int pendingEscapedCount;
         /** SETTLED 阶段是哪一种：5=HELP_BATTLE（等 313 → 下一回合，带 hpCost）/ 7=SETTLE（Boss，等兜底推进）；-1=无 */
@@ -267,6 +311,77 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         public int spRound = -1;
         /** 已选人的玩家 uidIndex（1-based；按选人先后顺序去重） */
         public final Set<Integer> spPicked = new java.util.LinkedHashSet<>();
+    /** 2026-12-20 观战视角：uid → 当前查看的玩家 uidIndex（355 ObserveUp 设置；357 移除）。阵亡者未设置时默认看第一个存活玩家。 */
+    public final Map<String, Integer> obView = new java.util.HashMap<>();
+    // ── 2026-12-20 战斗实时上报（335/337/367/369/371/341）：只做记录/统计，不再刷「未处理 op」 ──
+    /** 自战击杀（335）累计，按 uidIndex 1..4 */
+    public final int[] selfKills = new int[5];
+    /** 自战漏怪（337）累计 */
+    public final int[] selfEscapes = new int[5];
+    /** 协战击杀（367）累计 */
+    public final int[] helpKills = new int[5];
+    /** 协战漏怪（369）累计 */
+    public final int[] helpEscapes = new int[5];
+    /** 自战信息上报（371）次数 */
+    public final int[] infoUps = new int[5];
+    /** Boss 战动作流（341）动作条数 */
+    public final int[] actionUps = new int[5];
+    // ── 2026-12-20 战斗事件流 → 超时客户端没发 311/313 时反推「没打的怪 + 漏的怪」 ──
+    /**
+     * 自战击杀 335（按玩家 uidIndex 归属；归属优先用 f9 的 enemyInstId→owner 反查，未知才按上报者）：
+     * 「敌人被击杀」→ 从 f9 总怪表里剔除；剩下的 = 超时没打完/没打的怪 + 漏的怪。
+     */
+    public final java.util.Set<Integer>[] selfKillIds = new java.util.Set[5];
+    /** 自战漏怪 337（enemyInstId；isToken 另存） */
+    public final java.util.Set<Integer>[] selfLeakIds = new java.util.Set[5];
+    public final java.util.Set<Integer>[] selfLeakTokenIds = new java.util.Set[5];
+    /** 协战击杀 367（enemyInstId 集合；f10 里被击杀的怪不再计入未击杀） */
+    public final java.util.Set<Integer> helpKillIds = new java.util.LinkedHashSet<>();
+    /** 协战再漏 369（enemyInstId 集合；仍属未击杀，用于日志/核对） */
+    public final java.util.Set<Integer> helpLeakIds = new java.util.LinkedHashSet<>();
+    /** 313 killInfos 里的 enemyInstId 集合（完整 313 通常覆盖 367 漏报的击杀） */
+    public final java.util.Set<Integer> helpKill313Ids = new java.util.LinkedHashSet<>();
+    /**
+     * 超时未上报 311 的存活玩家：由 335/337/f9 反推的漏怪数（下标 1..4；-1 = 已上报 311 或无推断）。
+     * 结算时会作为 counted 扣血（但 perfect 仍为 FALSE，未上报绝不判完美/不发 366）。
+     */
+    public final int[] inferredSelfEscaped = new int[]{-1, -1, -1, -1, -1};
+    /** 本回合 f9 的 instId→{owner,enemyIdx} 缓存（335/337 归属 + 311 反查 + 超时反推共用） */
+    public int instMapRound = -1;
+    public java.util.Map<Integer, int[]> instMap;
+    public java.util.List<Object[]> instMapEnemies;
+    /**
+     * 2026-12-20：Boss 战（kind6/隐秘核心）是**超时兜底结算**（不是全员 311 正常打完）的回合号；-1=否。
+     * onBattleReported 遇到它 → 直接 GAME_OVER（Boss 未击败），不再先推一帧 NORM_BOSS_WIN 的 kind7 干等 20s。
+     */
+    public int battleTimedOutRound = -1;
+    /**
+     * 2026-12-20 Boss 战 step 同步状态（341 c2s ActionUp → 348 s2c StepDn）：
+     * 服务器不是原样回灌 341，而是按官方语义翻译成 348 的 7/8/9/20 动作（见 _S_opsA.md §3.1）：
+     * <ul>
+     *   <li>341 op1 ENEMY_KILLED → 348 op7 ENEMY_FINISHED（延迟 ~5 tick，延迟 5 与官服 065 完全一致）；</li>
+     *   <li>341 op3 COST_BOSS_HP → 扣共享 Boss 血池 → 348 op8 BOSS_STATE_CHANGED [hp,玩家组,源tick]（延迟 5 tick；hp=0 → 击败）；</li>
+     *   <li>击杀累计 → 348 op9 BATTLE_STATE_CHANGED [团队LP, 累计击杀数]；</li>
+     *   <li>每 10 tick（seq≥80 起）→ 348 op20 BOSS_DAMAGE_STATS（Top3 玩家+棋子累计伤害）；</li>
+     *   <li>341 op12 ADD_BOND_LAYER → 写入规则盟约层；op11 CHAR_BATTLE_STATUS 仅记录。</li>
+     * </ul>
+     */
+    public BossStepState bossStep;
+
+    public KindState() {
+        for (int i = 0; i < 5; i++) {
+            selfKillIds[i] = new java.util.LinkedHashSet<>();
+            selfLeakIds[i] = new java.util.LinkedHashSet<>();
+            selfLeakTokenIds[i] = new java.util.LinkedHashSet<>();
+        }
+    }
+    /** 最近一次 371（round / char 状态 / atk 校验元数据；观战/校验备用） */
+    public volatile JSONObject lastSelfBattleInfo;
+    /**
+     * 2026-12-20 Boss 战场配对（f8 groupInfos / f11 playerGroup）：每局抽一次并保留到隐秘核心 R15；
+     * 每组 2 人（奇数人数时最后 1 人单组），组内第 1 人=左半场、第 2 人=右半场。
+     */
+    public java.util.List<int[]> bossGroups;
         /** kind2→kind3 的延迟定时器（全员选完时取消以提前进 kind3） */
         public ScheduledFuture<?> spNextTimer;
     }
@@ -388,6 +503,45 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         return KIND_STATES.computeIfAbsent(teamId == null ? "__none__" : teamId, k -> new KindState());
     }
 
+    // ── 2026-12-21：快照落库/重连回放辅助 ──────────────────────────────────
+
+    /** 当前服务器视角的阶段名（不创建 KindState；IDLE 视为 PREP）；供快照包装。 */
+    public static String phaseNameSafe(String teamId) {
+        KindState st = teamId == null ? null : KIND_STATES.get(teamId);
+        if (st == null) {
+            return "PREP";
+        }
+        if (st.phase == PHASE_BATTLE) {
+            return "BATTLE";
+        }
+        return "PREP";
+    }
+
+    public static int roundOf(String teamId) {
+        Integer r = teamId == null ? null : ROUNDS.get(teamId);
+        return r == null ? 0 : r;
+    }
+
+    /** 从 DB 快照恢复后回填运行时 round/phase（AUTH 回放用）。 */
+    public static void restoreRuntimeFromSnapshot(String teamId, String phase, int round) {
+        if (teamId == null) {
+            return;
+        }
+        int r = Math.max(1, round);
+        ROUNDS.put(teamId, r);
+        KindState st = kindState(teamId);
+        synchronized (st) {
+            st.lastRound = r;
+            st.phaseRound = r;
+            st.phase = "BATTLE".equalsIgnoreCase(phase) ? PHASE_BATTLE : PHASE_PREP;
+            st.kind4SentRound = -1;
+            st.kind5SentRound = -1;
+            cancelFuture(st.startTimer);
+            st.startTimer = null;
+        }
+        ArknightsApplication.LOGGER.info("[autochess][battle] 运行时恢复 round={} phase={} team={}", r, phase, teamId);
+    }
+
     /** 队伍解散/对局结束时清掉状态（ROUNDS、定时器与 tick 一并清） */
     public static void clearKindState(String teamId) {
         KindState st = KIND_STATES.remove(teamId == null ? "__none__" : teamId);
@@ -437,7 +591,10 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     public static List<Integer> kindsFor(int round, boolean spRound, boolean shopChanged,
                                          boolean settleEvent, boolean bossRound) {
         List<Integer> out = new ArrayList<>();
-        if (spRound || shopChanged) {
+        // 2026-12-20 真机修正：kind=2 **只在 SP_PREPARE 回合**（funny r3/r9、normal r6/r9）发！
+        // 旧实现把「商店升级/刷新」也插成 kind 2 → 客户端每遇到升级后的下一回合就再弹一次「选择道具(机变)」界面，
+        // 但非 SP 回合 f6 为空/无效果 → 一直弹且选了没用。商店升级已有 366(idCode 2..6)+306 表达，不需要 kind2。
+        if (spRound) {
             out.add(2);
         }
         out.add(3);
@@ -466,7 +623,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 || (st.pendingKind5 && helpBattle() && !spRound && !bossRound);
         st.pendingKind2 = false;   // 本次消费（触发都已在 kinds 里体现）
         st.pendingKind5 = false;
-        return kindsFor(round, spRound, shopChanged, settle, bossRound);
+        return kindsFor(round, spRound, false, settle, bossRound);
     }
 
     /** 比较并更新各玩家 shopLv；任一上升 → 返回 true（商店升级/刷新事件） */
@@ -483,7 +640,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             if (st.shopLv[idx] > 0 && lv > st.shopLv[idx]) {
                 changed = true;
                 ArknightsApplication.LOGGER.info("[autochess][battle] 商店升级事件 uidIndex=" + idx
-                        + " shopLv " + st.shopLv[idx] + "→" + lv + "（下次 302 前插 kind 2）");
+                        + " shopLv " + st.shopLv[idx] + "→" + lv + "（已有 366/306 广播；不再插 kind 2）");
             }
             st.shopLv[idx] = lv;
         }
@@ -501,12 +658,11 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 }
             }
         }
-        kindState(teamId).pendingKind2 = true;
+        // 2026-12-20：不再为商店升级插 kind 2（那是 SP_PREPARE 专用；商店升级由 366/306 表达）
     }
 
-    /** 外部事件入口：商店刷新（等级不变也视为入池事件）→ 下一次 302 前插 kind 2 */
+    /** 外部事件入口：商店刷新 → 不再插 kind 2（同 noteShopUpgrade） */
     public static void noteShopRefresh(String teamId) {
-        kindState(teamId).pendingKind2 = true;
     }
 
     /** 战斗结算事件：378 结算请求 / 战斗阶段结束定时器 都会调；下一次/当前回合末尾补 kind 5 */
@@ -572,7 +728,9 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         int hp = pl == null ? 0 : Math.max(0, Math.min(0xFFFF, pl.hp));
         p.writeByte(index);                                          // r0 uidIndex
         p.writeByte(finished ? 1 : 0);                               // r1 gameFinish
-        p.writeByte(1);                                              // r2 connectState=1 ONLINE（退出用 3=QUIT）
+        // r2 connectState：1=ONLINE 2=MISS_CONN(掉线可重连) 3=QUIT(主动退出)
+        int connState = pl == null ? 1 : ((finished && pl.quit) ? 3 : pl.connectState);
+        p.writeByte(connState);
         p.writeByte(pl == null ? 1 : Math.max(1, pl.shopLv));        // r3 shopLv 1..6
         p.writeByte((hp >> 8) & 0xFF);                               // r4 hp 高字节
         p.writeByte(hp & 0xFF);                                      // r5 hp 低字节（u16）
@@ -698,7 +856,9 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 break;
             case 4:
             case 5:
-                dur = Math.min(120L, 45L + 6L * Math.max(1, round));
+                // 2026-12-20 官方时间：config.modes[mode].rounds[r].combatTimeLimit = 45,45,55,55,55,70,85,85,95,95,115,115,115
+                //（官方抓包实测 R7=85s、R8=85s、R11=115s、R12=115s；旧公式 45+6r 会给出 87/93/111/117 不符）
+                dur = officialCombatSeconds(mode, round);
                 break;
             case 6:
                 dur = 270L;
@@ -823,16 +983,27 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             }
         }
         int bossHp = AutoChessPlan.bossHp(mode, boss, Math.max(1, alive));
+        // 2026-12-20：Boss 血池以规则 state.roundBossHp 为准（= bloodByMode × 存活人数，与 341 扣血/击败同源）；
+        // 旧实现用 AutoChessPlan.bossHp（×(alive+0.01)）→ f11 初始血量比规则池多 0.5%，伤害扣不到 0 会判失败。
+        try {
+            com.hypergryph.arknights.game.autochessBattle.rules.AutoChessRules rBoss = AutoChessServerRules.get(teamId);
+            if (rBoss != null && rBoss.state() != null && rBoss.state().roundIsBoss && rBoss.state().roundBossHp > 0) {
+                // 重连场景：Boss 战进行中要发剩余血量（旧实现只发初始血池 → 重连后 Boss 血条回满）
+                int rem = rBoss.state().roundBossHpRemaining;
+                bossHp = (rem > 0 || rBoss.state().bossDefeated) ? rem : rBoss.state().roundBossHp;
+            }
+        } catch (Exception ignore) {
+        }
         writeRoundEnemies(p, round, kind, mode, teamId);          // 字段 5（优先 303 整局刷怪表）
-        writeSpecialPreparation(p, kind, round, n, mode);         // 字段 6
+        writeSpecialPreparation(p, kind, round, players, mode);   // 字段 6（playersQueue 只列存活玩家）
         writePreparationStatus(p, kind, round, players, n, mode, teamId); // 字段 7（真实 Prep）
-        writeBossRoundDetail(p, kind, round, boss, n, sumHp);     // 字段 8（hp=Σ存活玩家hp，ac-proto 3/3）
+        writeBossRoundDetail(p, kind, round, mode, boss, n, sumHp, teamId, players); // 字段 8（hp=Σ存活玩家hp + f8 配对分组）
         writeSelfBattleInfos(p, kind, round, players, mode, teamId); // 字段 9（仅 kind=4；只列存活玩家，淘汰观战者不列）
         writeHelpBattleInfo(p, kind, round, players, n, selfIndex, mode, escapedCount, escapedList, teamId); // 字段 10（仅 kind=5；311 真实清单 / 313 count 合成）
-        writeBossBattleInfo(p, kind, round, players, n, mode, teamId, bossHp); // 字段 11（仅 r14 的 kind=6；真实 bossHp）
+        writeBossBattleInfo(p, kind, round, players, n, mode, teamId, bossHp, selfIndex); // 字段 11（仅 r14 的 kind=6；按 f8 配对逐组拼接战场）
         writeLastBattleResult(p, kind, round, n, hpCosts);        // 字段 12（hpCost 来自 313；kind2/3/7）
         writeSettleBattleResult(p, kind, boss, teamId);           // 字段 13
-        writeGlobalBattleEffects(p, round);                       // 字段 14
+        writeGlobalBattleEffects(p, mode, round);                  // 字段 14（按难度/回合的敌人全局效果）
         return p;
     }
 
@@ -855,12 +1026,126 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * 生成规则：isHiddenBoss=0、bossId、hp=98（回放样本值；UNKNOWN：是否随模式/人数变化未验证）、
      * 2 组（group1=偶数 uidIndex、group2=奇数 uidIndex，与回放 4 人样本 [{1:[2,4]},{2:[1,3]}] 一致）。
      */
+    /**
+     * 2026-12-20 官方 Boss 战场拼接（f8 groupInfos + f11 enemyGroup）：
+     * <ul>
+     *   <li>官方「最终攻势」把玩家**配对**：每一对共用一块 Boss 战场，一个左半场、一个右半场
+     *       （“两名参与者会处于同一个战场，但无法查看另一组队友的战场情况”）；</li>
+     *   <li>2 人 → **1 组**（同场左右半场，回放 065: {1:[2,1]}），不是旧实现的两组各打各的；</li>
+     *   <li>4 人 → 2 组各 2 人（回放 046: {1:[2,4],2:[1,3]}；007: {1:[1,4],2:[2,3]}——配对每局随机，组内第 1 人左、第 2 人右）；</li>
+     *   <li>3 人 → 1 对 + 1 单人；配对抽一次并保留到隐秘核心 R15。</li>
+     * </ul>
+     */
+    static List<int[]> bossGroupsFor(String teamId, List<AutoChessBattleContext.Player> players, int n) {
+        List<Integer> alive = new ArrayList<>();
+        for (int i = 1; i <= Math.min(4, n); i++) {
+            AutoChessBattleContext.Player pl = players == null || i > players.size() ? null : players.get(i - 1);
+            if (isAlivePlayer(pl)) {
+                alive.add(i);
+            }
+        }
+        if (alive.isEmpty()) {
+            return new ArrayList<>();
+        }
+        KindState st = kindState(teamId);
+        java.util.List<int[]> cachedGroups = null;
+        synchronized (st) {
+            if (st.bossGroups != null && !st.bossGroups.isEmpty()) {
+                cachedGroups = st.bossGroups;
+            }
+        }
+        if (cachedGroups != null) {
+            // 同一局 R14→R15 复用原配对：完整保留的 pair 不动；因淘汰/离场拆开的单人与新单人再配对
+            java.util.Set<Integer> aliveSet = new java.util.HashSet<>(alive);
+            java.util.List<int[]> out = new ArrayList<>();
+            java.util.List<Integer> singles = new ArrayList<>();
+            java.util.Set<Integer> covered = new java.util.HashSet<>();
+            for (int[] g : cachedGroups) {
+                java.util.List<Integer> keep = new ArrayList<>();
+                for (int u : g) {
+                    if (aliveSet.contains(u)) {
+                        keep.add(u);
+                        covered.add(u);
+                    }
+                }
+                if (keep.size() == 2) {
+                    out.add(new int[]{keep.get(0), keep.get(1)});
+                } else if (keep.size() == 1) {
+                    singles.add(keep.get(0));
+                }
+            }
+            for (int u : alive) {
+                if (!covered.contains(u)) {
+                    singles.add(u);
+                }
+            }
+            java.util.Collections.sort(singles);
+            for (int i = 0; i < singles.size(); i += 2) {
+                if (i + 1 < singles.size()) {
+                    out.add(new int[]{singles.get(i), singles.get(i + 1)});
+                } else {
+                    out.add(new int[]{singles.get(i)});
+                }
+            }
+            return out;
+        }
+        List<Integer> shuffled = new ArrayList<>(alive);
+        // 配对每局随机抽取；用 teamId 做确定性种子（同一局 f8 准备/战斗帧一致，重连不变）
+        long seed = 0x9E3779B97F4A7C15L;
+        if (teamId != null) {
+            for (int i = 0; i < teamId.length(); i++) {
+                seed = seed * 1315423911L + teamId.charAt(i);
+            }
+        }
+        java.util.Collections.shuffle(shuffled, new java.util.Random(seed));
+        List<int[]> groups = new ArrayList<>();
+        for (int i = 0; i < shuffled.size(); i += 2) {
+            if (i + 1 < shuffled.size()) {
+                groups.add(new int[]{shuffled.get(i), shuffled.get(i + 1)});
+            } else {
+                groups.add(new int[]{shuffled.get(i)});
+            }
+        }
+        synchronized (st) {
+            st.bossGroups = groups;
+        }
+        return groups;
+    }
+
+    static int bossGroupIdOf(List<int[]> groups, int uidIndex) {
+        for (int i = 0; i < groups.size(); i++) {
+            for (int u : groups.get(i)) {
+                if (u == uidIndex) {
+                    return i + 1;
+                }
+            }
+        }
+        return 1;
+    }
+
     static void writeBossRoundDetail(ByteBuf p, int kind, int round, String bossId, int n) {
         writeBossRoundDetail(p, kind, round, bossId, n, 98);
     }
 
     static void writeBossRoundDetail(ByteBuf p, int kind, int round, String bossId, int n, int sumHp) {
-        if (!(round >= 14 && (kind == 3 || kind == 6))) {
+        writeBossRoundDetail(p, kind, round, bossId, n, sumHp, null, null);
+    }
+
+    static void writeBossRoundDetail(ByteBuf p, int kind, int round, String bossId, int n, int sumHp,
+                                     String teamId, List<AutoChessBattleContext.Player> players) {
+        // 旧签名（无 modeId）：沿用 round>=14（仅测试/旧回放）；运行时走下面带 modeId 的重载
+        writeBossRoundDetail(p, kind, round, null, bossId, n, sumHp, teamId, players);
+    }
+
+    static void writeBossRoundDetail(ByteBuf p, int kind, int round, String modeId, String bossId, int n, int sumHp,
+                                     String teamId, List<AutoChessBattleContext.Player> players) {
+        boolean bossRound = modeId == null ? round >= 14 : isBossRound(modeId, round);
+        if (!(bossRound && (kind == 3 || kind == 6))) {
+            p.writeShort(0);
+            return;
+        }
+        List<int[]> groups = bossGroupsFor(teamId, players, n);
+        if (groups.isEmpty()) {
             p.writeShort(0);
             return;
         }
@@ -868,29 +1153,13 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         p.writeByte(0);                      // isHiddenBoss
         AutoChessProtocol.writeStr(p, bossId);
         p.writeShort(sumHp > 0 ? Math.min(Short.MAX_VALUE, sumHp) : 98); // hp = Σ存活玩家hp（ac-proto 3/3：88/98/33）
-        List<Integer> g1 = new ArrayList<>();
-        List<Integer> g2 = new ArrayList<>();
-        for (int i = 1; i <= n; i++) {
-            if (i % 2 == 0) {
-                g1.add(i);
-            } else {
-                g2.add(i);
-            }
-        }
-        int groups = (g1.isEmpty() ? 0 : 1) + (g2.isEmpty() ? 0 : 1);
-        p.writeShort(groups);
-        if (!g1.isEmpty()) {
-            p.writeByte(1);                  // group 1 = 偶数 uidIndex（回放 [2,4]）
-            p.writeShort(g1.size());
-            for (int u : g1) {
-                p.writeByte(u);
-            }
-        }
-        if (!g2.isEmpty()) {
-            p.writeByte(2);                  // group 2 = 奇数 uidIndex（回放 [1,3]）
-            p.writeShort(g2.size());
-            for (int u : g2) {
-                p.writeByte(u);
+        p.writeShort(groups.size());         // groupInfos：每对玩家一个 Boss 战场
+        for (int gi = 0; gi < groups.size(); gi++) {
+            int[] g = groups.get(gi);
+            p.writeByte(gi + 1);             // group id（1..G）
+            p.writeShort(g.length);          // 组内玩家数（2；奇数人数最后 1 人单组）
+            for (int u : g) {
+                p.writeByte(u);              // 第 1 人=左半场，第 2 人=右半场
             }
         }
     }
@@ -932,12 +1201,12 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             p.writeShort(0);
             return;
         }
-        // 存活玩家 uidIndex（1-based）：淘汰观战者不列；无 players 信息的旧测试/回退按 1..n 全员
+        // 2026-12-20 真机修正（观战/阵亡）：f9 **仍列全部 n 名玩家**（官方 `_S_opsC`：state4 帧 n9=nPl，每玩家都有 enemyInfos）。
+        // 之前按「只列存活玩家」裁掉阵亡者 → 阵亡玩家的客户端拿不到自己的 selfBattleInfo，准备/观战切场异常（死亡后无法观战/客户端异常）。
+        // 观战者需要按 f9 的 enemyInstId/instId 复现任何玩家的战斗；只列存活会让 instId 编号也错位。
         List<Integer> aliveIdx = new ArrayList<>();
         for (int i = 1; i <= n; i++) {
-            if (players == null || i > players.size() || isAlivePlayer(players.get(i - 1))) {
-                aliveIdx.add(i);
-            }
+            aliveIdx.add(i);
         }
         if (aliveIdx.isEmpty()) {
             p.writeShort(0);
@@ -1223,19 +1492,51 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      */
     static void writeBossBattleInfo(ByteBuf p, int kind, int round,
                                     List<AutoChessBattleContext.Player> players, int n, String modeId) {
-        writeBossBattleInfo(p, kind, round, players, n, modeId, null, 0);
+        writeBossBattleInfo(p, kind, round, players, n, modeId, null, 0, 1);
     }
 
     static void writeBossBattleInfo(ByteBuf p, int kind, int round,
                                     List<AutoChessBattleContext.Player> players, int n, String modeId,
                                     String teamId, int bossHp) {
-        if (!(kind == 6 && round >= 14) || n <= 0) {
+        writeBossBattleInfo(p, kind, round, players, n, modeId, teamId, bossHp, 1);
+    }
+
+    /**
+     * 字段 11 bossBattleInfo（2026-12-20 按官方 065/046/007 重解 Boss 战场「拼接」）：
+     * <pre>
+     * u16 1 + { group u8, bossHp u32, enemyCount u16 | enemyGroup: u16 cnt +
+     *   cnt × { playerGroup u8, enemyId str16, actionIndex u8, effectInstId u32,
+     *           instIdList: u16 cnt + cnt×u32 } | players: u16 cnt + cnt × PlayerDeploymentInfo }
+     * </pre>
+     * 官服实测：
+     * <ul>
+     *   <li>f8 groupInfos 把玩家配对；f11 里**每组各复制一份该 Boss 模板的敌人组**，
+     *       每条记录标 {@code playerGroup}=组号（065 2p 全是 1；046/007 4p 有 1 有 2）；</li>
+     *   <li>每组每条 enemyGroup 的 instIdList 数量 = **该模板行的单人数量 × 组内玩家数**
+     *       （065 2p：per-player 5 → 10；046：5→10、3→6、3→6；007：5→10、3→6、2→4、3→6）；</li>
+     *   <li>{@code enemyCount} = ΣinstIdList **+ 1**（065:76+1=77；046:168+1=169；007:200+1=201；+1 为领袖本体）；</li>
+     *   <li>{@code group} = **接收者（viewer）所在组号**（046/007 抓包 viewer 在 group2 → 2；065 2p → 1）；</li>
+     *   <li>{@code players} = 全部 n 名玩家的 PlayerDeploymentInfo（065=2 / 046=4 / 007=4）。</li>
+     * </ul>
+     * 旧实现：group 恒 2、只有一份敌人（没按组复制/没×组内人数）、playerGroup 按行奇偶交替、enemyCount 少 1 →
+     * 2 人局拼成两块单人战场、4 人局敌方半场数量/归属全错。现按 f8 配对逐组拼接。
+     */
+    static void writeBossBattleInfo(ByteBuf p, int kind, int round,
+                                    List<AutoChessBattleContext.Player> players, int n, String modeId,
+                                    String teamId, int bossHp, int selfIndex) {
+        if (!(kind == 6 && isBossRound(modeId, round)) || n <= 0) {
             p.writeShort(0);
             return;
         }
-        // 2026-12-19：优先 303 整局刷怪表（enemyKey/actionIndex/count 真实）
+        List<int[]> groups = bossGroupsFor(teamId, players, n);
+        if (groups.isEmpty()) {
+            p.writeShort(0);
+            return;
+        }
+        int viewerGroup = bossGroupIdOf(groups, selfIndex);
+        // 2026-12-19：优先 303 整局刷怪表（enemyKey/actionIndex/count 真实；count=单人数量）
         List<Object[]> rows = enemyRowsOfRound(teamId, round);
-        List<String[]> enemies = new ArrayList<>(); // {enemyKey, actionIndex, count}
+        List<String[]> enemies = new ArrayList<>(); // {enemyKey, actionIndex, perPlayerCount}
         if (rows != null && !rows.isEmpty()) {
             for (Object[] r : rows) {
                 enemies.add(new String[]{String.valueOf(r[1]), String.valueOf(r[2]), String.valueOf(r[3])});
@@ -1250,32 +1551,50 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 }
             }
         }
-        int total = 0;
-        for (String[] e : enemies) {
-            total += Math.min(255, Math.max(0, Integer.parseInt(e[2])));
-        }
-        p.writeShort(1);                                     // 1 × BossBattleInfo
-        p.writeByte(2);                                      // group（与 f8 的两组 / 回放样本一致）
-        // 2026-12-19：真实 bossHp = floor(bosses[boss].bloodByMode[mode] × (alive + 0.01))（ac-proto 3/3 拟合）
-        p.writeInt(bossHp > 0 ? bossHp : 3199980);
-        p.writeShort(total);                                 // enemyCount u16 = Σ instIdList
-        p.writeShort(enemies.size());                        // enemyGroup
-        int nextInst = 1000;                                 // 回放从 1110 起；这里从 1000 起顺序分配
-        for (int i = 0; i < enemies.size(); i++) {
-            String[] e = enemies.get(i);
-            int cnt = Math.min(255, Math.max(0, Integer.parseInt(e[2])));
-            p.writeByte((i % 2) + 1);                        // playerGroup（1/2 交替；UNKNOWN）
-            AutoChessProtocol.writeStr(p, e[0]);             // enemyId
-            p.writeByte(Integer.parseInt(e[1]));             // actionIndex
-            p.writeInt(0);                                   // effectInstId
-            p.writeShort(cnt);                               // instIdList
-            for (int k = 0; k < cnt; k++) {
-                p.writeInt(nextInst++);
+        // 每组复制一份敌人组：instId 数量 = 单人数量 × 组内玩家数
+        List<Object[]> records = new ArrayList<>(); // {playerGroup, enemyId, actionIndex, startInst, cnt}
+        int totalInst = 0;
+        int nextInst = round * 1000 + 500;              // 全局唯一（Boss 回合 f9 为空；同帧跨组不重复）
+        for (int gi = 0; gi < groups.size(); gi++) {
+            int gid = gi + 1;
+            int gsize = Math.max(1, groups.get(gi).length);
+            for (String[] e : enemies) {
+                int per = Math.min(255, Math.max(0, Integer.parseInt(e[2])));
+                int cnt = Math.min(65535, per * gsize);
+                records.add(new Object[]{gid, e[0], Integer.parseInt(e[1]), nextInst, cnt});
+                nextInst += cnt;
+                totalInst += cnt;
             }
         }
-        p.writeShort(n);                                     // players：n × 纯 deployment
+        p.writeShort(1);                                     // 1 × BossBattleInfo
+        p.writeByte(viewerGroup);                            // group = 接收者所在组号
+        p.writeInt(bossHp > 0 ? bossHp : 3199980);           // bossHp（共享血池；与规则 state 同源）
+        p.writeShort(Math.min(65535, totalInst + 1));        // enemyCount = Σ instIdList + 1（领袖本体）
+        p.writeShort(records.size());                        // enemyGroup：每组各一份
+        for (Object[] rec : records) {
+            p.writeByte(((Number) rec[0]).intValue());       // playerGroup（f8 的组号 1..G）
+            AutoChessProtocol.writeStr(p, String.valueOf(rec[1])); // enemyId
+            p.writeByte(((Number) rec[2]).intValue());       // actionIndex
+            p.writeInt(0);                                   // effectInstId
+            int cnt = ((Number) rec[4]).intValue();
+            int startInst = ((Number) rec[3]).intValue();
+            p.writeShort(cnt);                               // instIdList
+            for (int k = 0; k < cnt; k++) {
+                p.writeInt(startInst + k);
+            }
+        }
+        p.writeShort(n);                                     // players：全部 n 名玩家的 deployment
         for (int i = 0; i < n; i++) {
             writeDeployment(p, players == null ? null : players.get(i), i + 1, modeId, teamId);
+        }
+        if (teamId != null) {
+            StringBuilder gs = new StringBuilder();
+            for (int gi = 0; gi < groups.size(); gi++) {
+                gs.append(gi + 1).append(java.util.Arrays.toString(groups.get(gi)));
+            }
+            ArknightsApplication.LOGGER.info("[autochess][battle] f11 Boss 战场拼接 round={} viewer={} group={} f8groups={} 模板行={} enemyGroup={} totalInst={} enemyCount={} bossHp={} team={}",
+                    round, selfIndex, viewerGroup, gs, enemies.size(), records.size(), totalInst,
+                    Math.min(65535, totalInst + 1), bossHp > 0 ? bossHp : 3199980, teamId);
         }
     }
 
@@ -1463,7 +1782,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * EQUIP_FREE 取 trapShopChessDatas 的 {@code chess_item_*}，BUFF_SELECT 取 effectInfoDataDict
      * 的 {@code allybuff_select_*}；spId 取 effectChoiceInfoDict 的 choiceEventId。
      */
-    static void writeSpecialPreparation(ByteBuf p, int kind, int round, int nPlayers, String modeId) {
+    static void writeSpecialPreparation(ByteBuf p, int kind, int round,
+                                        java.util.List<AutoChessBattleContext.Player> players, String modeId) {
         // 仅 SP 回合的 kind2 写 SP 块；普通「商店升级」kind2 的 f6 必须是 0（否则客户端误开 SP 选人）
         if (kind != 2 || !isSpPhaseRound(AutoChessBattleContext.normMode(modeId), round)) {
             p.writeShort(0);
@@ -1475,6 +1795,20 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             p.writeShort(0);
             return;
         }
+        // 2026-12-20 真机（SP 机遇界面死亡的人也要选）：playersQueue 只列**存活玩家**；
+        // 阵亡/观战者不在队列里，服务器也不再等他们 331（存活全选完/超时即进 kind3）。
+        List<Integer> aliveIdx = new ArrayList<>();
+        if (players != null) {
+            for (int i = 0; i < Math.min(4, players.size()); i++) {
+                if (isAlivePlayer(players.get(i))) {
+                    aliveIdx.add(i + 1);
+                }
+            }
+        }
+        if (aliveIdx.isEmpty()) {
+            p.writeShort(0);
+            return;
+        }
         p.writeShort(1);                    // 1 × SpPreparationInfo
         p.writeShort(opts.length);          // options
         for (int i = 0; i < opts.length; i++) {
@@ -1482,10 +1816,10 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             p.writeByte(i);                 // slotId
             p.writeByte(0);                 // price（机变选项免费；实测恒 0）
         }
-        p.writeShort(nPlayers);             // playersQueue
-        for (int k = 0; k < nPlayers; k++) {
+        p.writeShort(aliveIdx.size());      // playersQueue（仅存活）
+        for (int k = 0; k < aliveIdx.size(); k++) {
             // 轮流选：按回合旋转的确定顺序（官方为随机排列；这里确定顺序保证可复现）
-            p.writeByte(((round + k) % Math.max(1, nPlayers)) + 1);
+            p.writeByte(aliveIdx.get((round + k) % aliveIdx.size()));
             // 2026-12-19 真机修正：初始 choice 必须是 **255 (-1 未选)**（官方 046 4p / 2p funny 样本全是 255）；
             // 旧实现写 0 → 客户端认为两个人都已选第 0 项 →「两个人选了一个」且无法再选（SP 机遇选不了）。
             p.writeByte(255);
@@ -1600,7 +1934,56 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * f6 specialPreparation.finTs / 332 finTs。
      */
     static int spStageSeconds(String modeId) {
-        return Math.max(spPhaseSeconds(modeId), 25);
+        // 2026-12-20 官方时间：多人在线 SP 选人超时 ≈30s（config.timers.spFirst=30；046 r6 实测 33s≈30+3s 推送延迟；
+        // 007 2p r3/r9 实测 18/21s 是全员提前选完提前结束）。旧值 25s 偏短。
+        return Math.max(spPhaseSeconds(modeId), 30);
+    }
+
+    /** data/autochess/config.json 缓存（官方 per-round combatTimeLimit / enemyScale 用） */
+    private static volatile JSONObject AC_CFG;
+
+    static JSONObject autochessDataConfig() {
+        JSONObject c = AC_CFG;
+        if (c != null) {
+            return c;
+        }
+        synchronized (AutoChessBattleServer.class) {
+            if (AC_CFG != null) {
+                return AC_CFG;
+            }
+            JSONObject out = new JSONObject(true);
+            try {
+                Path p = Paths.get(System.getProperty("user.dir"), "data", "autochess", "config.json");
+                JSONObject root = com.alibaba.fastjson.JSON.parseObject(new String(Files.readAllBytes(p), StandardCharsets.UTF_8));
+                if (root != null) {
+                    out = root;
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autochess][battle] 读取 data/autochess/config.json 失败: " + e);
+            }
+            AC_CFG = out;
+            return out;
+        }
+    }
+
+    static JSONObject modeCfg(String modeId) {
+        JSONObject modes = autochessDataConfig().getJSONObject("modes");
+        String mode = AutoChessBattleContext.normMode(modeId);
+        return modes == null ? null : modes.getJSONObject(mode);
+    }
+
+    /** 官方战斗/协战阶段时长（秒）：rounds[r].combatTimeLimit；缺失回退旧公式。 */
+    static int officialCombatSeconds(String modeId, int round) {
+        try {
+            JSONObject m = modeCfg(modeId);
+            JSONObject rounds = m == null ? null : m.getJSONObject("rounds");
+            JSONObject rc = rounds == null ? null : rounds.getJSONObject(String.valueOf(round));
+            if (rc != null && rc.get("combatTimeLimit") instanceof Number && rc.getIntValue("combatTimeLimit") > 0) {
+                return rc.getIntValue("combatTimeLimit");
+            }
+        } catch (Exception ignore) {
+        }
+        return (int) Math.min(120L, 45L + 6L * Math.max(1, round));
     }
 
     /** 是否 SP_PREPARE 回合（autochessWave.isSpPrepare 或 kind2Rounds 配置；与 kindsOfTeam 口径一致） */
@@ -1906,39 +2289,85 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     }
 
     /**
-     * 全局敌人效果表（§_S_effect 41 帧统计）：效果随回合累积、同回合各阶段集合一致；
-     * effectParam 是实例 id（跨帧恒定、随首次出现回合单调递增）。
-     * 每项 = {首次生效回合, effectId, effectParam}；按 addRound ≤ round 输出。
+     * 2026-12-20 官方按难度区分的敌人全局效果（302 f14 globalBattleEffects）：
+     * 旧实现硬编码的是 **normal 模式 R7+** 的 e12/e14/e13/e2/e20（4p 046 抓包），所有模式共用 →
+     * 标准模拟(funny) 在第 7 回合就吃到 normal 后期 +攻+血效果，怪明显过强；而 R1-R6 的 e4/e7/e2 等又没下发。
+     *
+     * <p>官方抓包实测（每项 = {首次生效回合, effectId, effectParam}；effectParam 为实例 id，可任意唯一递增）：
+     * <ul>
+     *   <li>标准模拟 FUNNY（007/062）：R1 e4(0.8/0.8)；R2 +e2(HP+8%)；R6 +e2；R12 +e3(ATK+11%/HP+20%)；</li>
+     *   <li>险境模拟 NORMAL（046）：R1 e4；R2 e7；R4 e7；R5 e2；R6 e2；R7 e12；R8 e14；R9 e13；R10 e2；R11 e13；R12 e13；R13 e20；</li>
+     *   <li>绝境模拟 HARD（049 前 8 回合 + enemyScale 推导 R9+）：R1 e7；R2 e7；R4 e7；R5 e2_2；R6 e7；R7 e7；R9 e2_2；R10 e2_2；R11 e7；R12 e11；R13 e21；R14 e21；</li>
+     *   <li>终极模拟 ABYSS：按 enemyScale 目标倍率推导（e9 基础 + e2/e11/e16/e18/e19）。</li>
+     * </ul>
+     * 与 config.modes[mode].enemyScale 的累计 atk/hp 一一对应（funny R12: 0.8*1.11=0.888, 0.8*1.08*1.08*1.2=1.1197 ✓）。
      */
-    static final Object[][] GLOBAL_EFFECTS = {
-            {1, "aceffect_enemy_4", 113},
-            {2, "aceffect_enemy_7", 138},
-            {4, "aceffect_enemy_7", 198},
-            {5, "aceffect_enemy_2", 234},
-            {6, "aceffect_enemy_2", 329},
-            {7, "aceffect_enemy_12", 403},
-            {8, "aceffect_enemy_14", 509},
-            {9, "aceffect_enemy_13", 615},
-            {10, "aceffect_enemy_2", 680},
-            {11, "aceffect_enemy_13", 735},
-            {12, "aceffect_enemy_13", 799},
-            {13, "aceffect_enemy_20", 972},
+    static final Object[][] FX_FUNNY = {
+            {1, "aceffect_enemy_4", 81}, {2, "aceffect_enemy_2", 106},
+            {6, "aceffect_enemy_2", 331}, {12, "aceffect_enemy_3", 968},
+    };
+    static final Object[][] FX_NORMAL = {
+            {1, "aceffect_enemy_4", 113}, {2, "aceffect_enemy_7", 138}, {4, "aceffect_enemy_7", 198},
+            {5, "aceffect_enemy_2", 234}, {6, "aceffect_enemy_2", 329}, {7, "aceffect_enemy_12", 403},
+            {8, "aceffect_enemy_14", 509}, {9, "aceffect_enemy_13", 615}, {10, "aceffect_enemy_2", 680},
+            {11, "aceffect_enemy_13", 735}, {12, "aceffect_enemy_13", 799}, {13, "aceffect_enemy_20", 972},
+            {15, "aceffect_enemy_2", 1050},
+    };
+    static final Object[][] FX_HARD = {
+            {1, "aceffect_enemy_7", 113}, {2, "aceffect_enemy_7", 138}, {4, "aceffect_enemy_7", 205},
+            {5, "aceffect_enemy_2_2", 263}, {6, "aceffect_enemy_7", 342}, {7, "aceffect_enemy_7", 405},
+            {9, "aceffect_enemy_2_2", 470}, {10, "aceffect_enemy_2_2", 530}, {11, "aceffect_enemy_7", 600},
+            {12, "aceffect_enemy_11", 670}, {13, "aceffect_enemy_21", 740}, {14, "aceffect_enemy_21", 810},
+            {15, "aceffect_enemy_2", 880},
+    };
+    static final Object[][] FX_ABYSS = {
+            {1, "aceffect_enemy_9", 113}, {2, "aceffect_enemy_9", 138}, {3, "aceffect_enemy_2", 190},
+            {4, "aceffect_enemy_9", 260}, {5, "aceffect_enemy_11", 320}, {6, "aceffect_enemy_9", 380},
+            {7, "aceffect_enemy_11", 440}, {8, "aceffect_enemy_2", 500}, {9, "aceffect_enemy_16", 560},
+            {10, "aceffect_enemy_18", 620}, {10, "aceffect_enemy_16", 640}, {11, "aceffect_enemy_9", 700},
+            {12, "aceffect_enemy_11", 760}, {13, "aceffect_enemy_19", 820}, {14, "aceffect_enemy_19", 880},
+            {15, "aceffect_enemy_2", 940},
     };
 
-    /** 写字段 14 globalBattleEffects：u16 count + count × (str16 effectId | u32 effectParam) */
-    static void writeGlobalBattleEffects(ByteBuf p, int round) {
-        int cnt = 0;
-        for (Object[] e : GLOBAL_EFFECTS) {
+    /** 按难度取敌人全局效果表（FUNNY/FAST→标准；NORMAL→险境；HARD→绝境；ABYSS→终极；TRAINING 不叠）。 */
+    static Object[][] enemyFxTable(String modeId) {
+        String diff = "";
+        try {
+            JSONObject m = modeCfg(modeId);
+            diff = m == null ? "" : String.valueOf(m.getString("difficulty"));
+        } catch (Exception ignore) {
+        }
+        diff = diff == null ? "" : diff.toUpperCase();
+        switch (diff) {
+            case "NORMAL":
+                return FX_NORMAL;
+            case "HARD":
+                return FX_HARD;
+            case "ABYSS":
+                return FX_ABYSS;
+            case "TRAINING":
+                return new Object[0][];
+            case "FUNNY":
+            case "FAST":
+            default:
+                return FX_FUNNY;
+        }
+    }
+
+    /** 写字段 14 globalBattleEffects：u16 count + count × (str16 effectId | u32 effectParam)（按模式/难度/回合） */
+    static void writeGlobalBattleEffects(ByteBuf p, String modeId, int round) {
+        Object[][] tab = enemyFxTable(modeId);
+        // 过滤出 addRound <= round（同回合多效果按表序；官方顺序不敏感）
+        List<Object[]> active = new ArrayList<>();
+        for (Object[] e : tab) {
             if (((Number) e[0]).intValue() <= round) {
-                cnt++;
+                active.add(e);
             }
         }
-        p.writeShort(cnt);
-        for (Object[] e : GLOBAL_EFFECTS) {
-            if (((Number) e[0]).intValue() <= round) {
-                AutoChessProtocol.writeStr(p, String.valueOf(e[1]));
-                p.writeInt(((Number) e[2]).intValue());
-            }
+        p.writeShort(active.size());
+        for (Object[] e : active) {
+            AutoChessProtocol.writeStr(p, String.valueOf(e[1]));
+            p.writeInt(((Number) e[2]).intValue());
         }
     }
 
@@ -2985,14 +3414,20 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         return r;
     }
 
-    /** 313（HelpBattleFinishUp）解析结果：只需第一表 escapedEnemies 的 owner（hpCost 按 owner 计数）与 nKill */
+    /** 313（HelpBattleFinishUp）解析结果：escapedEnemies（owner/instId/isToken/enemyId）+ killInfos 的 enemyInstId */
     static final class Res313 {
         public int round = -1;
         public int fromRejoin;
         public int nEsc;
         /** 第一表每条 escaped 的 ownerPlayerIndex（1..4） */
         public int[] escOwners = new int[0];
+        /** 第一表 escapedEnemies 的 enemyInstId（2026-12-20：与 367 击杀一起做「剩余怪」反推） */
+        public int[] escInstIds = new int[0];
+        public int[] escIsToken = new int[0];
+        public String[] escEnemyIds = new String[0];
         public int nKill;
+        /** 第二表 killInfos 里被击杀的 enemyInstId（313 完整时覆盖 367 漏报的击杀） */
+        public int[] killInstIds = new int[0];
     }
 
     /**
@@ -3017,8 +3452,10 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         int nEsc = body.getUnsignedShort(base + off);
         off += 2;
         r.nEsc = nEsc;
-        int[] owners = new int[nEsc];
-        int n = 0;
+        List<Integer> owners = new ArrayList<>();
+        List<Integer> insts = new ArrayList<>();
+        List<Integer> toks = new ArrayList<>();
+        List<String> eids = new ArrayList<>();
         for (int i = 0; i < nEsc; i++) {
             if (off + 1 > len) {
                 break;
@@ -3033,12 +3470,53 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             if (off + slen + 4 + 2 > len) {
                 break;
             }
+            byte[] eb = new byte[slen];
+            body.getBytes(base + off, eb);
+            String eid = new String(eb, StandardCharsets.UTF_8);
+            int inst = body.getInt(base + off + slen);
+            int tok = body.getUnsignedByte(base + off + slen + 4);
             off += slen + 4 + 1 + 1;
-            owners[n++] = owner;
+            owners.add(owner);
+            insts.add(inst);
+            toks.add(tok);
+            eids.add(eid);
         }
-        r.escOwners = java.util.Arrays.copyOf(owners, n);
+        int n = owners.size();
+        r.escOwners = new int[n];
+        r.escInstIds = new int[n];
+        r.escIsToken = new int[n];
+        r.escEnemyIds = new String[n];
+        for (int i = 0; i < n; i++) {
+            r.escOwners[i] = owners.get(i);
+            r.escInstIds[i] = insts.get(i);
+            r.escIsToken[i] = toks.get(i);
+            r.escEnemyIds[i] = eids.get(i);
+        }
+        // 第二表 killInfos：{killedByPlayer u8, EscapedEnemyInfo{owner, enemyId, instId, isToken, isSpecial}, attacker u32, dmg u8}
         if (off + 2 <= len) {
-            r.nKill = body.getUnsignedShort(base + off);
+            int nKill = body.getUnsignedShort(base + off);
+            off += 2;
+            r.nKill = nKill;
+            List<Integer> kid = new ArrayList<>();
+            for (int i = 0; i < nKill; i++) {
+                if (off + 1 + 1 + 2 > len) {
+                    break;
+                }
+                off += 1;                      // killedByPlayer
+                off += 1;                      // owner
+                int slen = body.getUnsignedShort(base + off);
+                off += 2;
+                if (off + slen + 4 + 2 + 4 + 1 > len) {
+                    break;
+                }
+                int inst = body.getInt(base + off + slen);
+                kid.add(inst);
+                off += slen + 4 + 1 + 1 + 4 + 1;
+            }
+            r.killInstIds = new int[kid.size()];
+            for (int i = 0; i < kid.size(); i++) {
+                r.killInstIds[i] = kid.get(i);
+            }
         }
         return r;
     }
@@ -3047,6 +3525,349 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * 2026-12-19：联防 313 是否到齐——按 f10 的完美队友集合（pendingHelperIdx，1-based）判断；
      * 未记录 helper（旧路径/无漏怪）退回全员判断。全员漏怪不进联防（不会走 313）。
      */
+    /**
+     * 2026-12-21：联防 313 是否已可定案——完美队友（helper）全报 **或** 战斗重连者（fromRejoin=1 算全漏）
+     * 的客户端已报 313（官方 2612211305：重连者连接上直接 367+313，服务端收到即推进下一回合）。
+     */
+    static boolean helpReportsDone(KindState st, AutoChessBattleContext.Ctx bc, String uid) {
+        if (st == null) {
+            return false;
+        }
+        boolean helpersDone = allHelpersReported(st.reports313, bc, st.pendingHelperIdx);
+        boolean rejoinDone = st.rejoinUid != null && uid != null && st.rejoinUid.equals(uid)
+                && st.reports313 != null && st.reports313.containsKey(uid);
+        return helpersDone || rejoinDone;
+    }
+
+    /** 311 上报者是否可判「完美」：必须非 fromRejoin（重连算全漏）且 0 漏怪。 */
+    static boolean isPerfectReport(Res311 rp, int leaks311) {
+        return rp != null && rp.fromRejoin == 0 && leaks311 == 0;
+    }
+
+    // ── 2026-12-21：多人玩家退出/掉线同步 + 退出的战斗不再计入 ──────────────────
+
+    /** 取本队任意一个在线连接（HTTP 侧触发退出/同步时用来调度定时器与兜底发送）。 */
+    static ChannelHandlerContext anyBattleCtx(String teamId) {
+        io.netty.channel.group.ChannelGroup g = teamId == null ? null : BATTLES.get(teamId);
+        if (g == null) {
+            return null;
+        }
+        for (io.netty.channel.Channel ch : g) {
+            if (ch != null && ch.isActive()) {
+                return ch.pipeline().firstContext();
+            }
+        }
+        return null;
+    }
+
+    /** 当前仍存活且未退出的其他玩家数（不含 uid 自己）。 */
+    static int otherAliveCount(String teamId, long uid) {
+        AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+        if (bc == null || bc.players == null) {
+            return 0;
+        }
+        int n = 0;
+        for (AutoChessBattleContext.Player pl : bc.players) {
+            if (pl == null || pl.uidStr == null || pl.quit) {
+                continue;
+            }
+            if (pl.uid == uid) {
+                continue;
+            }
+            if (isAlivePlayer(pl)) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    /** 多人对局是否仍应继续（有除 uid 外存活未退出玩家；单人或已结束返回 false）。 */
+    public static boolean hasOtherActivePlayers(String teamId, long uid) {
+        if (teamId == null) {
+            return false;
+        }
+        try {
+            if (AutoChessServerRules.ended(teamId)) {
+                return false;
+            }
+            KindState st = KIND_STATES.get(teamId);
+            if (st != null && (st.phase == PHASE_END)) {
+                return false;
+            }
+            AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+            if (bc == null || bc.modeId == null || !bc.modeId.startsWith("mode_multi")) {
+                return false;
+            }
+            return otherAliveCount(teamId, uid) > 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public static boolean isPlayerQuit(String teamId, long uid) {
+        AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+        AutoChessBattleContext.Player p = AutoChessBattleContext.playerOf(bc, String.valueOf(uid));
+        return p != null && p.quit;
+    }
+
+    /** 该玩家是否在某个仍有人继续的多人对局中已 QUIT（HTTP settle 判定用）。 */
+    public static boolean isQuitWithTeamActive(String teamId, long uid) {
+        if (teamId == null) {
+            return false;
+        }
+        AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+        AutoChessBattleContext.Player p = AutoChessBattleContext.playerOf(bc, String.valueOf(uid));
+        return p != null && p.quit && hasOtherActivePlayers(teamId, uid);
+    }
+
+    /** 掉线/上线：改玩家 connectState(2 MISS_CONN / 1 ONLINE)，并给剩余玩家推 310 全房间快照同步状态。 */
+    static void markConnectState(String teamId, String uidStr, int state) {
+        if (teamId == null || uidStr == null) {
+            return;
+        }
+        try {
+            AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+            AutoChessBattleContext.Player p = AutoChessBattleContext.playerOf(bc, uidStr);
+            if (p == null || p.quit || p.connectState == state) {
+                return;
+            }
+            int old = p.connectState;
+            p.connectState = state;
+            ArknightsApplication.LOGGER.info("[autochess][battle] 状态同步 uid={} team={} connectState {}→{}",
+                    uidStr, teamId, old == 2 ? "MISS_CONN" : (old == 3 ? "QUIT" : "ONLINE"),
+                    state == 2 ? "MISS_CONN" : "ONLINE");
+            ChannelHandlerContext c = anyBattleCtx(teamId);
+            if (c != null) {
+                pushBoardStatus(c, teamId, bc, currentStateKind(teamId));
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] markConnectState 失败 uid={} team={}: {}",
+                    uidStr, teamId, e.toString());
+        }
+    }
+
+    /**
+     * 多人玩家主动退出（105 放弃 / 603 房间退出 / quitGame / 多人放弃战报）：
+     * <ul>
+     *   <li>标记 QUIT：ctx.quit=true/dead=true/hp=0/connectState=3；规则 alive=false/lp=0；</li>
+     *   <li>从 ready/311/313/SP 选人/协战 helpers/漏怪清单里移除该玩家的贡献等；</li>
+     *   <li>给剩余玩家同步：准备阶段重推 302 kind3+310；战斗/协战阶段推 310 全房间快照（该玩家 gameFinish=1/connectState=3/state=5）；</li>
+     *   <li>按当前阶段立即重算：其他在线存活玩家已 READY → 开战；其余存活 311 已齐 → 汇总；协战无人/无漏怪 → 定案推进；</li>
+     *   <li>若没有其他存活玩家则结束整局；否则不结束团队对局/不清其余玩家 battleInfo。</li>
+     * </ul>
+     * @param handleRoom true=同时把退出者移出房间（105 路径）；false=由 RoomServer 603 自己处理房间
+     */
+    public static void handlePlayerExit(ChannelHandlerContext ctx, String teamId, String uidStr,
+                                        String reason, boolean handleRoom) {
+        if (teamId == null || uidStr == null) {
+            return;
+        }
+        try {
+            long uid = Long.parseLong(uidStr);
+            AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+            AutoChessBattleContext.Player self = AutoChessBattleContext.playerOf(bc, uidStr);
+            if (bc == null || self == null) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出清理 uid={} team={} 原因={}：无 ctx（可能已清理）",
+                        uidStr, teamId, reason);
+                return;
+            }
+            AutoChessRules r = AutoChessServerRules.get(teamId);
+            KindState st = kindState(teamId);
+            int leaverIdx = uidIndexOf(bc, uidStr);
+            int others = otherAliveCount(teamId, uid);
+            // 1) 标记退出（保留槽位/uidIndex，避免 302/310 玩家块错位）
+            self.quit = true;
+            self.dead = true;
+            self.hp = 0;
+            self.connectState = 3;
+            if (r != null && r.state() != null) {
+                AutoChessPlayerState ps = r.state().player(uidStr);
+                if (ps != null) {
+                    ps.alive = false;
+                    ps.lp = 0;
+                }
+                try {
+                    AutoChessServerRules.syncCtx(bc, r);
+                } catch (Exception ignore) {
+                }
+            }
+            boolean leaverWasHelper = false;
+            synchronized (st) {
+                st.readyUids.remove(uidStr);
+                st.battleDoneUids.remove(uidStr);
+                st.reports311.remove(uidStr);
+                st.reports313.remove(uidStr);
+                st.spPicked.remove(leaverIdx);
+                st.perfectNotified.remove(uidStr);
+                if (uidStr.equals(st.rejoinUid)) {
+                    st.rejoinUid = null;
+                }
+                // 漏怪清单里移除退出者的怪（它的战斗不再计入/不再需要协战）
+                if (st.pendingEscapedList != null && !st.pendingEscapedList.isEmpty()) {
+                    List<Object[]> keep = new ArrayList<>();
+                    for (Object[] e : st.pendingEscapedList) {
+                        int ow = e[0] == null ? 0 : ((Number) e[0]).intValue();
+                        if (ow != leaverIdx) {
+                            keep.add(e);
+                        }
+                    }
+                    st.pendingEscapedList = keep;
+                    st.pendingEscapedCount = keep.size();
+                }
+                // 协战 helpers 里移除退出者；若退出者本来是 helper，则它打出的协战击杀也不计入
+                if (st.pendingHelperIdx != null && st.pendingHelperIdx.length > 0) {
+                    List<Integer> keepH = new ArrayList<>();
+                    for (int hi : st.pendingHelperIdx) {
+                        if (hi == leaverIdx) {
+                            leaverWasHelper = true;
+                        } else {
+                            keepH.add(hi);
+                        }
+                    }
+                    int[] arr = new int[keepH.size()];
+                    for (int i = 0; i < arr.length; i++) {
+                        arr[i] = keepH.get(i);
+                    }
+                    st.pendingHelperIdx = arr;
+                }
+                if (leaverWasHelper) {
+                    st.helpKillIds.clear();
+                    st.helpKill313Ids.clear();
+                    st.helpLeakIds.clear();
+                    st.reports313.clear();
+                }
+            }
+            AutoChessBattleContext.unbindUid(uid);
+            // 2) 房间/账号：退出者移出房间（房主移交）；battlePlayer 行删该玩家；标记最近多人退出（settle 用）
+            try {
+                com.hypergryph.arknights.game.autoChessPerm.markMultiQuit(uid, teamId);
+            } catch (Exception ignore) {
+            }
+            if (handleRoom) {
+                try {
+                    com.hypergryph.arknights.game.autochessRoom.RoomServer.leaveRoomOnBattleExit(teamId, uidStr);
+                } catch (Exception eR) {
+                    ArknightsApplication.LOGGER.warn("[autochess][battle] 退出者离房失败 uid={} team={}: {}", uidStr, teamId, eR.toString());
+                }
+            }
+            try {
+                com.hypergryph.arknights.core.dao.autochessBattleDao.deleteBattlePlayer(teamId, uid);
+            } catch (Exception ignore) {
+            }
+            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出 uid={} idx={} team={} 原因={} → 标记 QUIT(gameFinish=1/connectState=3/hp=0/alive=false)；其他存活={}；{}",
+                    uidStr, leaverIdx, teamId, reason, others, others > 0 ? "同步剩余玩家并继续对局" : "无其他存活玩家→结束整局");
+            if (others <= 0) {
+                // 没有其他存活玩家：结束对局并清理（观战者等由 resolve/syncInfo 自愈清）
+                try {
+                    AutoChessServerRules.saveSnapshotNow(teamId);
+                } catch (Exception ignore) {
+                }
+                try {
+                    AutoChessServerRules.finishBattleRow(teamId, bc);
+                } catch (Exception ignore) {
+                }
+                try {
+                    AutoChessBattleContext.clear(teamId);
+                    AutoChessServerRules.remove(teamId);
+                    clearKindState(teamId);
+                    com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.remove(teamId);
+                    com.hypergryph.arknights.core.dao.autochessRoomDao.deleteRoom(teamId);
+                } catch (Exception ignore) {
+                }
+                return;
+            }
+            // 3) 同步剩余玩家 + 落快照
+            int phase;
+            int phaseRound;
+            int settledKind;
+            synchronized (st) {
+                phase = st.phase;
+                phaseRound = st.phaseRound > 0 ? st.phaseRound : ROUNDS.getOrDefault(teamId, 1);
+                settledKind = st.settledKind;
+            }
+            int round = Math.max(1, phaseRound);
+            try {
+                AutoChessServerRules.saveSnapshotNow(teamId);
+            } catch (Exception ignore) {
+            }
+            if (phase == PHASE_PREP || phase == PHASE_IDLE) {
+                // 302 kind3 + 310（不跟 306）：剩余玩家看到对方 QUIT/gameFinish 并刷新准备界面
+                pushStep(ctx, teamId, uidStr, bc, round, 3, false);
+            } else {
+                ChannelHandlerContext cSync = ctx != null ? ctx : anyBattleCtx(teamId);
+                if (cSync != null || anyBattleCtx(teamId) != null) {
+                    pushBoardStatus(cSync != null ? cSync : anyBattleCtx(teamId), teamId, bc, currentStateKind(teamId));
+                }
+            }
+            // 4) 按当前阶段立即重算（不再等待退出者）
+            if (phase == PHASE_PREP) {
+                int onlineAlive = 0;
+                boolean allReady = true;
+                synchronized (st) {
+                    for (AutoChessBattleContext.Player pl : bc.players) {
+                        if (pl == null || pl.quit || !isAlivePlayer(pl) || pl.connectState != 1) {
+                            continue;
+                        }
+                        onlineAlive++;
+                        if (!st.readyUids.contains(pl.uidStr)) {
+                            allReady = false;
+                        }
+                    }
+                }
+                if (onlineAlive > 0 && allReady) {
+                    startBattle(ctx, teamId, uidStr, bc, round, "玩家退出后其余在线玩家已 READY(" + onlineAlive + ")");
+                } else {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出后准备阶段：在线存活={} ready={}/{}，继续等 307/超时 team={}",
+                            onlineAlive, readyCount(st, bc), onlineAlive, teamId);
+                }
+            } else if (phase == PHASE_BATTLE) {
+                boolean allRep;
+                synchronized (st) {
+                    allRep = allPlayersReported(st.reports311, bc);
+                }
+                if (allRep) {
+                    finalizeEscaped311(ctx != null ? ctx : anyBattleCtx(teamId), teamId, uidStr, bc, round,
+                            "玩家退出后其余存活玩家 311 已齐");
+                } else {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出后战斗阶段：其余存活玩家 311 未齐，继续等（不再需要退出者 311）team={}",
+                            teamId);
+                }
+            } else if (phase == PHASE_SETTLED && settledKind == 5) {
+                boolean done;
+                synchronized (st) {
+                    boolean noEsc = st.pendingEscapedList == null || st.pendingEscapedList.isEmpty();
+                    boolean noHelpers = st.pendingHelperIdx == null || st.pendingHelperIdx.length == 0;
+                    boolean helpersDone = allHelpersReported(st.reports313, bc, st.pendingHelperIdx);
+                    done = noEsc || noHelpers || helpersDone;
+                    if (!done) {
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出后协战阶段：仍等剩余 helper 313（helpers={}，escaped={}）team={}",
+                                java.util.Arrays.toString(st.pendingHelperIdx), st.pendingEscapedCount, teamId);
+                    }
+                }
+                if (done) {
+                    finalize313(ctx != null ? ctx : anyBattleCtx(teamId), teamId, uidStr, bc, round,
+                            "玩家退出后协战定案（剩余漏怪/helpers 调整）");
+                }
+            } else if (phase == PHASE_SETTLED && settledKind == 7) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出后 Boss 结算等待中：保持原定时器推进 team={}", teamId);
+            } else if (phase == PHASE_ADVANCING || phase == PHASE_END) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 玩家退出时阶段={}，仅同步状态 team={}", phaseName(phase), teamId);
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] handlePlayerExit 异常 uid={} team={} reason={}: {}",
+                    uidStr, teamId, reason, e.toString());
+        }
+    }
+
+    /** HTTP 侧（multiBattleFinish/quitGame/603）触发多人退出：用任意在线 battle 连接调度并同步。 */
+    public static void handleExitFromHttp(String teamId, long uid, String reason) {
+        if (teamId == null || uid <= 0L) {
+            return;
+        }
+        ChannelHandlerContext c = anyBattleCtx(teamId);
+        handlePlayerExit(c, teamId, String.valueOf(uid), reason, true);
+    }
+
     static boolean allHelpersReported(Map<String, ?> reports, AutoChessBattleContext.Ctx bc, int[] helperIdx) {
         if (helperIdx == null || helperIdx.length == 0) {
             return allPlayersReported(reports, bc);
@@ -3119,6 +3940,51 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         return out;
     }
 
+    /**
+     * 2026-12-20：本回合 f9 的 instId→{owner, enemyIdx} 映射（带缓存）。与 {@link #writeSelfBattleInfos} 完全同源：
+     * 玩家 1..n（含观战/阵亡）→ 敌人组 0..m-1 → 组内 count 个，从 round*1000+100 递增。
+     * 335/337 的 enemyInstId 用它反查真正归属玩家；311 超时反推也用它拿「该玩家本回合全部怪」的 instId 集合。
+     */
+    static Map<Integer, int[]> getSelfInstMap(String teamId, AutoChessBattleContext.Ctx bc, KindState st, int round) {
+        synchronized (st) {
+            if (st.instMapRound == round && st.instMap != null) {
+                return st.instMap;
+            }
+        }
+        List<Object[]> enemies = enemyRowsOfRound(teamId, round);
+        if (enemies == null || enemies.isEmpty()) {
+            String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
+            enemies = Op300.roundEnemiesOf(round, mode);
+        }
+        if (enemies == null) {
+            enemies = List.of();
+        }
+        List<Object[]> mapEnemies = new ArrayList<>();
+        for (Object[] er : enemies) {
+            if (er == null) {
+                continue;
+            }
+            Object key = er.length >= 5 ? er[1] : er[0];
+            Object cnt = er.length >= 5 ? er[3] : er[1];
+            mapEnemies.add(new Object[]{key, cnt});
+        }
+        List<Integer> all = new ArrayList<>();
+        int n = teamSize(bc);
+        for (int i = 1; i <= n; i++) {
+            all.add(i);
+        }
+        // TreeMap：instId 升序，保证超时反推加入 f10 的顺序稳定（同一玩家按敌人实例顺序）
+        Map<Integer, int[]> idMap = new java.util.TreeMap<>(selfBattleInstIdMap(round, mapEnemies, all));
+        synchronized (st) {
+            if (st.instMapRound != round) {
+                st.instMapRound = round;
+                st.instMap = idMap;
+                st.instMapEnemies = mapEnemies;
+            }
+            return st.instMap;
+        }
+    }
+
     /** 玩家 uid 的 uidIndex（1..n；找不到默认 1）——311 未知 instId 时 owner 兜底 */
     static int uidIndexOf(AutoChessBattleContext.Ctx bc, String uid) {
         if (bc != null && bc.players != null && uid != null) {
@@ -3150,6 +4016,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 }
             }
         }
+        boolean rejoin311 = r311.fromRejoin != 0;
         boolean allReported;
         synchronized (st) {
             if (st.phase != PHASE_BATTLE || st.phaseRound != round) {
@@ -3172,30 +4039,49 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             if (uid != null) {
                 st.battleDoneUids.add(uid);
             }
+            if (rejoin311) {
+                // 2026-12-21 官方 2612211305：战斗重连客户端发 311(round, fromRejoin=1, 全空) =
+                // 自战没打 → 该玩家本回合算「全漏」（finalize 时按 f9 全量怪补成 escaped），不判完美；
+                // 漏出的怪由「完美队友」走 kind5 协战（f10 helpers），其客户端/完美队友发 367+313。
+                st.rejoinUid = uid;
+            }
             allReported = allPlayersReported(st.reports311, bc);
-            ArknightsApplication.LOGGER.info("[autochess][battle] 311 记录 uid={} round={} layout={} escaped={} token={} kills={}（已上报 {}/{} 玩家）",
-                    uid, round, r311.layout == 1 ? "A(本客户端)" : "B(官方)", r311.escapedIds.length,
-                    r311.tokenIds.length, r311.killCount, st.reports311.size(), teamSize(bc));
+            ArknightsApplication.LOGGER.info("[autochess][battle] 311 记录 uid={} round={} layout={} fromRejoin={} escaped={} token={} kills={}（已上报 {}/{} 玩家）{}",
+                    uid, round, r311.layout == 1 ? "A(本客户端)" : "B(官方)", r311.fromRejoin, r311.escapedIds.length,
+                    r311.tokenIds.length, r311.killCount, st.reports311.size(), teamSize(bc),
+                    rejoin311 ? " [fromRejoin=1 → 本回合算全漏、不判完美]" : "");
             if (!allReported && st.escapedTimer == null) {
-                long ms = escapedAggregateMs();
+                // 2026-12-20 真机（超时未上报被误判完美/慢队友被提前切协战）：不再「首个 311 后固定 30s」汇总，
+                // 而是等客户端战斗阶段结束(forceEndTs) + 3s，让未报 311 的玩家先完成自战/上报。
+                String modeW = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
+                int bk = (isBossRound(modeW, round)) ? 6 : 4;
+                long phaseLeft = Math.max(0L, phaseDeadlineFor(st, bk, modeW, round) * 1000L - System.currentTimeMillis());
+                long ms = Math.max(escapedAggregateMs(), phaseLeft + 3000L);
                 st.escapedTimer = ctx.executor().schedule(() -> {
                     if (!anyActive(teamId)) {
                         return;
                     }
-                    finalizeEscaped311(ctx, teamId, uid, bc, round, "首个 311 后 " + ms + "ms 汇总（未全员上报）");
+                    finalizeEscaped311(ctx, teamId, uid, bc, round,
+                            "等候全员 311 至客户端战斗结束+3s（" + ms + "ms；仍未全员上报）", true);
                 }, ms, TimeUnit.MILLISECONDS);
+                ArknightsApplication.LOGGER.info("[autochess][battle] 311 未全员上报：等候至战斗阶段结束+3s（{}ms）再汇总 round={} team={}",
+                        ms, round, teamId);
             }
         }
         // 310：该玩家自战结束（state=5），其余仍 4（战斗期 310 增量/快照）
         if (bc != null) {
             pushBoardStatus(ctx, teamId, bc, 4);
-            // 完美作战广播：仅当该玩家本回合 0 漏怪（普通+token 都 0）；漏怪者不发 366 0x0012。
-            if (r311.escapedIds.length == 0 && r311.tokenIds.length == 0) {
+            // 完美作战广播：仅当该玩家本回合 0 漏怪（普通+token 都 0）且不是 fromRejoin（重连算全漏）；
+            // 漏怪者/重连者不发 366 0x0012。
+            if (!rejoin311 && r311.escapedIds.length == 0 && r311.tokenIds.length == 0) {
                 pushPerfectBroadcast(ctx, teamId, bc, uid, st);
+            } else if (rejoin311) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 311 fromRejoin=1 uid={} round={} → 算全漏，不推 366 完美作战（等完美队友协战）team={}",
+                        uid, round, teamId);
             }
         }
         if (allReported) {
-            finalizeEscaped311(ctx, teamId, uid, bc, round, "全员 311 已上报");
+            finalizeEscaped311(ctx, teamId, uid, bc, round, "全员 311 已上报", false);
         }
     }
 
@@ -3210,47 +4096,96 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * 同一 (instId, isToken) 只收一次 → {@link #onBattleReported}：Boss → kind7；清单非空 → kind5；
      * 清单空 → 不推 kind5、直接下一回合（hpCost=0）。
      */
-    static void finalizeEscaped311(ChannelHandlerContext ctx, String teamId, String uid,
-                                   AutoChessBattleContext.Ctx bc, int round, String reason) {
-        KindState st = kindState(teamId);
-        String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
-        // 2026-12-19：与 f5/f9/f11 同源——优先规则引擎真实刷怪表（bossId→h07_xx 模板），否则退回近似池
-        List<Object[]> enemies = enemyRowsOfRound(teamId, round);
-        if (enemies == null || enemies.isEmpty()) {
-            enemies = Op300.roundEnemiesOf(round, mode);
+    /**
+     * 2026-12-20：单个玩家（311 超时未上报）的自战漏怪反推 = **没打的怪 + 漏的怪**：
+     *   · f9 该玩家本回合全部敌人 instId − 335 已击杀 = 仍未击杀（337 已报漏怪 + 没打完/没打的怪）；
+     *   · 337 漏怪里不在 f9 或带 isToken=1 的（token 漏怪）未击杀才补入；
+     *   · 335 已击杀的 enemyInstId 一律剔除（打死的怪不算漏）。
+     * 返回行格式 {ownerPlayerIndex, enemyId, enemyInstId, isToken}。
+     */
+    static List<Object[]> inferSelfEscaped(KindState st, Map<Integer, int[]> idMap,
+                                           List<Object[]> mapEnemies, int owner) {
+        List<Object[]> out = new ArrayList<>();
+        if (st == null || owner < 1 || owner > 4) {
+            return out;
         }
-        if (enemies == null) {
-            enemies = List.of();
+        java.util.Set<Integer> kills = st.selfKillIds[owner];
+        java.util.Set<Integer> tokenLeaks = st.selfLeakTokenIds[owner];
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        if (idMap != null) {
+            for (Map.Entry<Integer, int[]> en : idMap.entrySet()) {
+                int[] m = en.getValue();
+                if (m == null || m[0] != owner) {
+                    continue;
+                }
+                int id = en.getKey();
+                if (kills.contains(id) || !seen.add((long) id << 1)) {
+                    continue;
+                }
+                String eid = "";
+                if (mapEnemies != null && m[1] >= 0 && m[1] < mapEnemies.size()) {
+                    eid = String.valueOf(mapEnemies.get(m[1])[0]);
+                }
+                boolean tok = tokenLeaks.contains(id);
+                out.add(new Object[]{owner, eid, id, tok ? 1 : 0});
+            }
         }
-        // selfBattleInstIdMap 需要的是 f9 同源的紧凑行 {enemyKey, count}；enemyRowsOfRound 返回的是
-        // 5 元组 {enemyType, enemyKey, actionIndex, count, round}（303 布局）——不能直接传，否则
-        // 把 enemyKey(String) 当 count(Number) 强转 → ClassCastException，全员 311 后不推进回合（22:27 真机）。
-        List<Object[]> mapEnemies = new ArrayList<>(enemies.size());
-        for (Object[] er : enemies) {
-            if (er == null) {
+        for (int id : st.selfLeakIds[owner]) {
+            if (kills.contains(id) || !seen.add((long) id << 1)) {
                 continue;
             }
-            Object key = er.length >= 5 ? er[1] : er[0];
-            Object cnt = er.length >= 5 ? er[3] : er[1];
-            mapEnemies.add(new Object[]{key, cnt});
+            boolean tok = tokenLeaks.contains(id);
+            int ow = owner;
+            String eid = "";
+            int[] m = idMap == null ? null : idMap.get(id);
+            if (m != null && mapEnemies != null && !mapEnemies.isEmpty()) {
+                ow = m[0];
+                eid = String.valueOf(mapEnemies.get(Math.min(m[1], mapEnemies.size() - 1))[0]);
+            }
+            out.add(new Object[]{ow, eid, id, tok ? 1 : 0});
         }
-        // f9 只列存活玩家 → instId 映射也按存活 uidIndex 列表（与 writeSelfBattleInfos 完全一致）
-        List<Integer> aliveIdx = alivePlayerIndexes(bc);
-        Map<Integer, int[]> idMap = selfBattleInstIdMap(round, mapEnemies, aliveIdx);
+        return out;
+    }
+
+    static void finalizeEscaped311(ChannelHandlerContext ctx, String teamId, String uid,
+                                   AutoChessBattleContext.Ctx bc, int round, String reason) {
+        finalizeEscaped311(ctx, teamId, uid, bc, round, reason, false);
+    }
+
+    /**
+     * @param timedOut true = 战斗阶段兜底超时（客户端没发 311/没打完）→ Boss 回合要直接 GAME_OVER；
+     *                 false = 全员 311 正常上报完（或普通回合）。
+     */
+    static void finalizeEscaped311(ChannelHandlerContext ctx, String teamId, String uid,
+                                   AutoChessBattleContext.Ctx bc, int round, String reason, boolean timedOut) {
+        KindState st = kindState(teamId);
+        String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
+        boolean bossRound = isBossRound(mode, round);
+        // 2026-12-20：f9 的 instId→{owner,enemyIdx}（与 writeSelfBattleInfos 同源、带缓存）；
+        // 311 超时未上报的客户端不会发战报，用 335 击杀 / 337 漏怪 + f9 全量怪表反推「没打的怪 + 漏的怪」。
+        Map<Integer, int[]> idMap = getSelfInstMap(teamId, bc, st, round);
+        List<Object[]> mapEnemies;
+        synchronized (st) {
+            mapEnemies = st.instMapEnemies == null ? List.of() : st.instMapEnemies;
+        }
         List<Object[]> escaped = new ArrayList<>();
         int reportedPlayers;
         int unknownIds = 0;
         int tokenCnt = 0;
+        int inferredPlayers = 0;
+        int inferredCount = 0;
+        List<Integer> inferredIdxList = new ArrayList<>();
         synchronized (st) {
             if (st.phase != PHASE_BATTLE || st.phaseRound != round || st.escapedSettledRound == round) {
                 return;
             }
             st.escapedSettledRound = round;
+            st.battleTimedOutRound = timedOut ? round : -1;
             cancelFuture(st.escapedTimer);
             st.escapedTimer = null;
             reportedPlayers = st.reports311.size();
             java.util.Set<Long> seen = new java.util.HashSet<>();
-            // 先按 bc.players 的 uidIndex 顺序；不在 players 里的上报 uid 追加在后
+            // 先按 bc.players 的 uidIndex 顺序（存活玩家，含未上报者）；不在 players 里的上报 uid 追加在后
             List<String> order = new ArrayList<>();
             if (bc != null && bc.players != null) {
                 for (AutoChessBattleContext.Player pl : bc.players) {
@@ -3266,10 +4201,71 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             }
             for (String k : order) {
                 Res311 r = st.reports311.get(k);
+                int reporter = uidIndexOf(bc, k);
                 if (r == null) {
+                    // ── 311 超时/未上报：用 335 击杀 / 337 漏怪 + f9 全量怪表反推 ──
+                    //   f9 里该玩家本回合全部敌人 instId − 335 已击杀 = 仍未击杀（337 报的漏怪 + 没打完/没打的怪）
+                    //   337 里带 isToken=1 的/不在 f9 的漏怪再补进来（token 漏怪）。
+                    if (bossRound) {
+                        continue;                  // Boss 回合走 341/348，不套用自战反推
+                    }
+                    AutoChessBattleContext.Player plK = (bc != null && bc.players != null
+                            && reporter >= 1 && reporter <= bc.players.size()) ? bc.players.get(reporter - 1) : null;
+                    if (plK == null || !isAlivePlayer(plK)) {
+                        continue;
+                    }
+                    java.util.Set<Integer> kills = st.selfKillIds[reporter];
+                    List<Object[]> infRows = inferSelfEscaped(st, idMap, mapEnemies, reporter);
+                    int added = 0;
+                    for (Object[] row : infRows) {
+                        int id = row[2] == null ? 0 : ((Number) row[2]).intValue();
+                        if (!seen.add((long) id << 1)) {
+                            continue;
+                        }
+                        escaped.add(row);
+                        added++;
+                        if (row.length > 3 && row[3] != null && ((Number) row[3]).intValue() != 0) {
+                            tokenCnt++;
+                        }
+                    }
+                    st.inferredSelfEscaped[reporter] = added;
+                    inferredPlayers++;
+                    inferredCount += added;
+                    inferredIdxList.add(reporter);
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 311 超时反推：uid={} idx={} 未上报 311 → f9总={}条 / 335击杀={} / 337漏={}（token {}）→ 反推漏怪 {} 条（没打的怪+漏的怪）",
+                            k, reporter, countIdsForOwner(idMap, reporter), kills.size(), st.selfLeakIds[reporter].size(),
+                            st.selfLeakTokenIds[reporter].size(), added);
                     continue;
                 }
-                int reporter = uidIndexOf(bc, k);
+                if (r.fromRejoin != 0 && !bossRound) {
+                    // 2026-12-21 官方 2612211305：战斗重连的 311(fromRejoin=1) 自战为空 → 算全漏：
+                    // 该玩家 f9 全部敌人（减去已上报 335 击杀）都计入 escapedEnemies；等完美队友协战（kind5）再按 313 击杀减免。
+                    AutoChessBattleContext.Player plR = (bc != null && bc.players != null
+                            && reporter >= 1 && reporter <= bc.players.size()) ? bc.players.get(reporter - 1) : null;
+                    if (plR == null || !isAlivePlayer(plR)) {
+                        continue;
+                    }
+                    List<Object[]> infRows = inferSelfEscaped(st, idMap, mapEnemies, reporter);
+                    int addedR = 0;
+                    for (Object[] row : infRows) {
+                        int id = row[2] == null ? 0 : ((Number) row[2]).intValue();
+                        if (!seen.add((long) id << 1)) {
+                            continue;
+                        }
+                        escaped.add(row);
+                        addedR++;
+                        if (row.length > 3 && row[3] != null && ((Number) row[3]).intValue() != 0) {
+                            tokenCnt++;
+                        }
+                    }
+                    st.inferredSelfEscaped[reporter] = addedR;
+                    inferredPlayers++;
+                    inferredCount += addedR;
+                    inferredIdxList.add(reporter);
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 311 fromRejoin=1 算全漏：uid={} idx={} f9总={}条 / 335击杀={} → 全漏 {} 条（等完美队友协战；不判完美）",
+                            k, reporter, countIdsForOwner(idMap, reporter), st.selfKillIds[reporter].size(), addedR);
+                    continue;
+                }
                 for (int id : r.escapedIds) {
                     if (!seen.add((long) id << 1)) {
                         continue;
@@ -3279,11 +4275,6 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                     String eid;
                     if (m != null && !mapEnemies.isEmpty()) {
                         owner = m[0];
-                        // 2026-12-19 真机修复（联防「战斗资源损坏」/ Failed to spawn enemy: 1）：
-                        // 必须从紧凑表 mapEnemies={enemyKey,count} 取 [0]=enemyKey；旧代码从 5 元组 enemies
-                        // （{enemyType, enemyKey, actionIndex, count, round}）取 [0] = enemyType（整数 1）
-                        // → f10 escapedEnemies.enemyId = "1" → 客户端联防 spawn `enemyId="1"` 失败 ×N →
-                        // 弹「战斗资源损坏」；且 3 条漏怪正好 3 次 Failed to spawn enemy: 1。
                         eid = String.valueOf(mapEnemies.get(Math.min(m[1], mapEnemies.size() - 1))[0]);
                     } else {
                         owner = reporter;
@@ -3308,10 +4299,24 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         .append(",tok=").append(e[3]).append(")");
             }
         }
-        ArknightsApplication.LOGGER.info("[autochess][battle] 311 汇总（{}）round={}：上报玩家 {}/存活{}（总{}），escapedEnemies={} 条"
-                + "（普通 {} / token {}，未知 instId {}）list={}", reason, round, reportedPlayers, aliveCount(bc), teamSize(bc),
-                escaped.size(), escaped.size() - tokenCnt, tokenCnt, unknownIds, escDesc);
+        ArknightsApplication.LOGGER.info("[autochess][battle] 311 汇总（{}）round={}：上报玩家 {}/存活{}（总{}），超时反推 {} 人/{} 条，escapedEnemies={} 条"
+                + "（普通 {} / token {}，未知 instId {}）list={} 推断={}",
+                reason, round, reportedPlayers, aliveCount(bc), teamSize(bc), inferredPlayers, inferredCount, escaped.size(),
+                escaped.size() - tokenCnt, tokenCnt, unknownIds, escDesc, inferredIdxList);
         onBattleReported(ctx, teamId, uid, bc, round, escaped, "c2s 311 SelfBattleFinishUp（" + reason + "）");
+    }
+
+    /** 统计某玩家在 f9 instId 表里占用的 instId 数（仅日志用）。 */
+    private static int countIdsForOwner(Map<Integer, int[]> idMap, int owner) {
+        int c = 0;
+        if (idMap != null) {
+            for (int[] m : idMap.values()) {
+                if (m != null && m[0] == owner) {
+                    c++;
+                }
+            }
+        }
+        return c;
     }
 
     /**
@@ -3348,8 +4353,20 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 return;
             }
             st.reports313.put(key, r);
+            // 2026-12-20：313 的 killInfos 是协战击杀的完整集合（通常覆盖 367 漏报），并进 helpKill313Ids 供剩余怪反推
+            for (int kid : r.killInstIds) {
+                st.helpKill313Ids.add(kid);
+            }
             // 2026-12-19：只需等「完美队友」（f10 里参战的 helper）报 313；漏怪玩家可能不参战/不发 313。
-            all = allHelpersReported(st.reports313, bc, st.pendingHelperIdx);
+            // 2026-12-21 官方 2612211305：战斗重连（fromRejoin=1 算全漏）的客户端会直接用完美队友棋盘跑协战并报 313
+            // （367+313 都在重连者连接上）；收到其 313 即可定案，不再干等 helper 自己再报一份。
+            boolean helpersDone = allHelpersReported(st.reports313, bc, st.pendingHelperIdx);
+            boolean rejoinDone = st.rejoinUid != null && uid != null && st.rejoinUid.equals(uid);
+            all = helpReportsDone(st, bc, uid);
+            if (rejoinDone && !helpersDone) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 313 由战斗重连者 uid={} 上报 → 视为协战完成（rejoinUid={}）round={} team={}",
+                        uid, st.rejoinUid, round, teamId);
+            }
         }
         ArknightsApplication.LOGGER.info("[autochess][battle] 313 记录 uid={} round={} escapedEnemies={} killInfos={}（已上报 {}/{} 玩家）",
                 uid, round, r.nEsc, r.nKill, st.reports313.size(), teamSize(bc));
@@ -3388,43 +4405,99 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * 联防定案（task-37）：{@code hpCost[owner] = 313.escapedEnemies 按 owner 计数}（任取一份 313；
      * 没有 313 → 全 0）→ 下一回合 kind2/3 的 f12 lastBattleResult 带 hpCost；然后推进下一回合。
      */
-    static void finalize313(ChannelHandlerContext ctx, String teamId, String uid,
-                            AutoChessBattleContext.Ctx bc, int round, String reason) {
-        KindState st = kindState(teamId);
-        int[] hp = new int[5];
-        int nEsc = 0;
-        int nKill = 0;
-        int reported;
+    /**
+     * 2026-12-20：联防剩余怪（未击杀）按 owner 计数——**f10 漏怪清单 − 所有已上报击杀**。
+     * 击杀来源：367 协战击杀（事件流）∪ 313 killInfos（完整 313 通常覆盖 367 漏报）。
+     * 超时客户端不发 313 时，f10 里还没被 367 击杀的怪 = 369 再漏的怪 + 没打完/没打的怪 → 仍算该 owner 漏怪扣血。
+     * 有完整 313 时：f10 − 313.killInfos = 313.escapedEnemies（与官方 21/21 恒等），结果与原逻辑一致。
+     * pendingEscapedList 为空（旧路径/无 f10）时退回 313.escOwners。
+     */
+    static int[] helpRemainingOwners(KindState st, int round) {
+        int[] owners = new int[5];
+        if (st == null) {
+            return owners;
+        }
         synchronized (st) {
-            if (st.phase != PHASE_SETTLED || st.settledKind != 5 || st.phaseRound != round) {
-                return;
+            List<Object[]> list = st.pendingEscapedList;
+            if (list != null && !list.isEmpty()) {
+                java.util.Set<Integer> kills = new java.util.HashSet<>(st.helpKillIds);
+                kills.addAll(st.helpKill313Ids);
+                for (Object[] e : list) {
+                    int inst = e[2] == null ? 0 : ((Number) e[2]).intValue();
+                    if (kills.contains(inst)) {
+                        continue;
+                    }
+                    int ow = e[0] == null ? 0 : ((Number) e[0]).intValue();
+                    if (ow >= 1 && ow <= 4) {
+                        owners[ow]++;
+                    }
+                }
+                return owners;
             }
-            reported = st.reports313.size();
             Res313 chosen = null;
             for (Res313 r : st.reports313.values()) {
-                // 2026-12-19：官方各端 313 内容相同；若不一致（掉线/测试），取 escapedEnemies 最完整的一份（不重复计数）
                 if (chosen == null || (r.escOwners != null && r.escOwners.length > chosen.escOwners.length)) {
                     chosen = r;
                 }
             }
             if (chosen != null) {
-                nEsc = chosen.nEsc;
-                nKill = chosen.nKill;
                 for (int owner : chosen.escOwners) {
                     if (owner >= 1 && owner <= 4) {
-                        hp[owner]++;
+                        owners[owner]++;
                     }
                 }
             }
+        }
+        return owners;
+    }
+
+    private static int sumOwners(int[] owners) {
+        int s = 0;
+        for (int i = 1; i < owners.length; i++) {
+            s += Math.max(0, owners[i]);
+        }
+        return s;
+    }
+
+    /**
+     * 联防定案：剩余怪 = f10 − 击杀（367 ∪ 313.killInfos）；没有 313 时也按事件流反推（不再全 0）→
+     * hpCost[owner] = 剩余怪按 owner 计数 → 下一回合 kind2/3 的 f12 lastBattleResult 带 hpCost；然后推进下一回合。
+     */
+    static void finalize313(ChannelHandlerContext ctx, String teamId, String uid,
+                            AutoChessBattleContext.Ctx bc, int round, String reason) {
+        KindState st = kindState(teamId);
+        int[] hp;
+        int nEsc;
+        int nKill;
+        int reported;
+        int f10Size;
+        int kill367;
+        int kill313;
+        int leak369;
+        synchronized (st) {
+            if (st.phase != PHASE_SETTLED || st.settledKind != 5 || st.phaseRound != round) {
+                return;
+            }
+            reported = st.reports313.size();
+            hp = helpRemainingOwners(st, round);
+            nEsc = sumOwners(hp);
+            f10Size = st.pendingEscapedList == null ? 0 : st.pendingEscapedList.size();
+            kill367 = st.helpKillIds.size();
+            kill313 = st.helpKill313Ids.size();
+            leak369 = st.helpLeakIds.size();
+            nKill = Math.max(kill313, kill367);
             st.phase = PHASE_ADVANCING;
             st.settledKind = -1;
             st.lastHpCost = hp;
             cancelFuture(st.advanceTimer);
             st.advanceTimer = null;
         }
-        ArknightsApplication.LOGGER.info("[autochess][battle] 313 汇总（{}）round={}：上报玩家 {}/{}，未击杀 escaped={} 条"
-                + "（hpCost 1..4 = {},{},{},{}），killInfos={} → 下一回合 f12 带 hpCost",
-                reason, round, reported, teamSize(bc), nEsc, hp[1], hp[2], hp[3], hp[4], nKill);
+        String src = reported > 0
+                ? ("313×" + reported + "（killInfos " + kill313 + " 条）")
+                : "无 313 → 按事件流反推（f10 " + f10Size + " − 367击杀 " + kill367 + "；369再漏 " + leak369 + "）";
+        ArknightsApplication.LOGGER.info("[autochess][battle] 313 汇总（{}）round={}：上报玩家 {}/{}，剩余未击杀 escaped={} 条"
+                + "（hpCost 1..4 = {},{},{},{}），来源={} → 下一回合 f12 带 hpCost",
+                reason, round, reported, teamSize(bc), nEsc, hp[1], hp[2], hp[3], hp[4], src);
         finishAdvance(ctx, teamId, uid, bc, round, "c2s 313 HelpBattleFinishUp（" + reason + "）");
     }
 
@@ -3436,6 +4509,20 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     static void armSettleWait(ChannelHandlerContext ctx, String teamId, String uid,
                               AutoChessBattleContext.Ctx bc, int round, int settledKind, long ms) {
         KindState st = kindState(teamId);
+        // 2026-12-20 真机（协战扣血=总漏怪）：kind5 的 help 战斗本身持续约 63~69s（f6/302 forceEndTs），
+        // 旧兜底 45s 会在协战还没打完时提前结算 → 313 未到 → 回退 311 总漏怪数扣血。
+        // 现改为：等 313 的兜底至少 = kind5 阶段剩余时间 + 15s（仍可用 helpFinishFallbackMs 配置加大）。
+        long waitMs = ms;
+        if (settledKind == 5) {
+            try {
+                String mode5 = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
+                long phaseEnd = phaseDeadlineFor(st, 5, mode5, round);         // epoch 秒
+                long leftMs = Math.max(0L, phaseEnd * 1000L - System.currentTimeMillis());
+                waitMs = Math.max(ms, leftMs + 3000L);   // 客户端协战结束(forceEndTs) + 3s
+            } catch (Exception ignore) {
+            }
+        }
+        final long waitLog = waitMs;
         synchronized (st) {
             cancelFuture(st.advanceTimer);
             st.advanceTimer = ctx.executor().schedule(() -> {
@@ -3448,19 +4535,19 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                     }
                 }
                 if (settledKind == 5) {
-                    ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 等 c2s 313 超时（{}ms）→ 用已收到的 313（无则 hpCost=0）推进下一回合",
-                            round, ms);
-                    finalize313(ctx, teamId, uid, bc, round, "等 313 超时 " + ms + "ms");
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 等 c2s 313 超时（{}ms）→ 用已收到的 313（无则 hpCost=0，不回退 311 总漏怪）推进下一回合",
+                            round, waitLog);
+                    finalize313(ctx, teamId, uid, bc, round, "等 313 超时 " + waitLog + "ms");
                 } else {
-                    ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} kind7 后 {}ms 兜底推进下一回合", round, ms);
-                    advanceFromSettled(ctx, teamId, uid, bc, round, "kind7 后 " + ms + "ms 兜底推进");
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} kind7 后 {}ms 兜底推进下一回合", round, waitLog);
+                    advanceFromSettled(ctx, teamId, uid, bc, round, "kind7 后 " + waitLog + "ms 兜底推进");
                 }
-            }, ms, TimeUnit.MILLISECONDS);
+            }, waitMs, TimeUnit.MILLISECONDS);
         }
         ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 已推 kind{}：{}，{}ms 兜底（team={}）",
                 round, settledKind == 7 ? 7 : 5,
-                settledKind == 5 ? "等 c2s 313 HelpBattleFinishUp（全员或超时）" : "Boss 结算，等兜底推进下一回合",
-                ms, teamId);
+                settledKind == 5 ? "等 c2s 313 HelpBattleFinishUp（全员或超时；覆盖完整协战阶段）" : "Boss 结算，等兜底推进下一回合",
+                waitLog, teamId);
     }
 
     /** SETTLED（Boss kind7）→ 下一回合（hpCost 归零）；先原子占位 PHASE_ADVANCING 防重复推进 */
@@ -3517,10 +4604,18 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 }, grace, TimeUnit.MILLISECONDS);
             }
         }
+        // 2026-12-21：重连回放——同进程重连或 DB 快照恢复后（规则 round>0），把当前 302/306/310 重发给该玩家，
+        // 否则客户端 AUTH→300 后停住（之前直接 return，棋盘/商店/盟约层数都不会发）。
+        AutoChessRules rrRe = AutoChessServerRules.get(teamId);
+        if (rrRe != null && rrRe.state() != null && rrRe.state().round > 0 && !rrRe.state().ended) {
+            replayOnReconnect(ctx, teamId, uid, bc);
+            return;
+        }
         if (ROUNDS.get(teamId) != null) {
             ArknightsApplication.LOGGER.info("[autochess][battle] AUTH 晚到/重连 uid={}：回合 {} 已在运行（phase={}），"
-                    + "不重推首回合 kind3/kind4（team={}）", uid, ROUNDS.getOrDefault(teamId, 1),
+                    + "重放当前状态（team={}）", uid, ROUNDS.getOrDefault(teamId, 1),
                     st.phase, teamId);
+            replayOnReconnect(ctx, teamId, uid, bc);
             return;
         }
         // 300 之后：310 载入态（16B 单玩家增量 + 全房间快照 30B/58B；state 0=未 AUTH / 1=已 AUTH）
@@ -3551,6 +4646,66 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         } else {
             ArknightsApplication.LOGGER.info("[autochess][battle] AUTH 记录 uid={}（已 AUTH {}/{}），"
                     + "等其余玩家 AUTH 后只推一次首回合（team={}）", uid, st.authedUids.size(), n, teamId);
+        }
+    }
+
+    /**
+     * 2026-12-21 重连回放：规则状态已在（同进程 ctx/rules 还在，或已从 DB 快照恢复）。
+     * 准备阶段 → 重发 302 kind2/3 + 306（pushRound）；战斗/Boss 阶段 → 重发 302 kind4/6 + 306 + 348 tick。
+     * 玩家重连后据此恢复棋盘、商店、资金、目标生命、盟约层数（stackPersistCnt/tmp）、Boss 剩余血量等。
+     */
+    static void replayOnReconnect(ChannelHandlerContext ctx, String teamId, String uid,
+                                  AutoChessBattleContext.Ctx bc) {
+        AutoChessRules r = AutoChessServerRules.get(teamId);
+        AutoChessMatchState state = r == null ? null : r.state();
+        if (state == null || state.round <= 0) {
+            return;
+        }
+        KindState st = kindState(teamId);
+        int round = Math.max(1, state.round);
+        ROUNDS.put(teamId, round);
+        synchronized (st) {
+            st.lastRound = round;
+            st.phaseRound = round;
+            cancelFuture(st.startTimer);
+            st.startTimer = null;
+        }
+        boolean battle = st.phase == PHASE_BATTLE || AutoChessMatchState.PHASE_BATTLE.equals(state.phase);
+        boolean ended = state.ended || AutoChessMatchState.PHASE_SETTLE.equals(state.phase)
+                || AutoChessMatchState.PHASE_RESULT.equals(state.phase);
+        if (ended) {
+            ArknightsApplication.LOGGER.info("[autochess][battle] 重连 uid={}：对局已结束/结算中（round={} phase={}），不重放战斗帧 team={}",
+                    uid, round, state.phase, teamId);
+            return;
+        }
+        String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
+        if (battle) {
+            boolean boss = isBossRound(mode, round);
+            int kind = boss ? 6 : 4;
+            synchronized (st) {
+                st.phase = PHASE_BATTLE;
+                st.phaseRound = round;
+                // 重连玩家可能已 ready/旧状态；战斗重连后等其发 311(fromRejoin=1)
+            }
+            // 官方 2612211305：战斗中重连 → 300 + 310 + 302(state=4 当前回合)；无 306。
+            // 客户端收到 302 kind4 后回 311(fromRejoin=1 全空) 算全漏 → 完美队友协战(kind5) → 下一回合。
+            ArknightsApplication.LOGGER.info("[autochess][battle] 重连回放 uid={}：战斗阶段 round={} kind={}（官方 302 state=4 + 310，无 306；等 311 fromRejoin=1{}）team={}",
+                    uid, round, kind, boss ? "；Boss 续 348tick" : "", teamId);
+            pushStep(ctx, teamId, uid, bc, round, kind, false, uid);
+            armBattleWait(ctx, teamId, uid, bc, round, kind);
+        } else {
+            // 官方 2612211307：准备阶段重连 → 300 + 310 + 306（当前 Prep 快照，含 round/hp/商店/棋盘/盟约层数）；
+            // 不重发 302 kind3（避免重置倒计时/重复进回合），不重置已 ready 的其他人。
+            synchronized (st) {
+                st.readyUids.remove(uid == null ? "" : uid);
+                st.phase = PHASE_IDLE;
+                st.phaseRound = round;
+            }
+            ArknightsApplication.LOGGER.info("[autochess][battle] 重连回放 uid={}：准备阶段 round={}（官方 300+310+306，不重发 302 kind3）team={}",
+                    uid, round, teamId);
+            armPrepWait(ctx, teamId, uid, bc, round);
+            pushBoardStatus(ctx, teamId, bc, 3);
+            sendSelfPrep306(teamId, uid, bc, round);
         }
     }
 
@@ -3608,6 +4763,9 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             st.spNextTimer = null;
         }
         long gap = has2 && has3 ? prepGapMs(round, bc) : 0L;
+        // 2026-12-20：SP 选人倒计时(302 forceEndTs/f6 finTs/332 finTs) = gap；服务器等 331 的兜底 = gap + 3s，
+        // 让客户端在倒计时结束时先做自己的收尾/最后一次 331，再推 kind3。
+        long spWaitMs = gap > 0L ? gap + 3000L : 0L;
         // 2026-12-19：确保规则回合与服务器回合一致（正常 finishRound 已自增；兜底 + 同步 ctx）。
         // 放在 gap 之后：既保证 pushStep 前已同步，也让 T64 的源码断言（pushRound 前 1200 字内含 ctx.executor().schedule）继续成立。
         AutoChessServerRules.ensureRound(teamId, bc, round);
@@ -3625,9 +4783,11 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         return;
                     }
                 }
+                ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} SP 选人窗口结束（{}ms+3s，已选 {}/存活{}）→ 推 kind3",
+                        round, gap, st.spPicked.size(), aliveCount(bc));
                 pushStep(ctx, teamId, uid, bc, round, 3);
                 armPrepWait(ctx, teamId, uid, bc, round);
-            }, gap, TimeUnit.MILLISECONDS);
+            }, spWaitMs, TimeUnit.MILLISECONDS);
             synchronized (st) {
                 // SP 回合：全员 331 选完时可提前取消该定时器直接进 kind3
                 if (st.phase == PHASE_IDLE && st.phaseRound == round && st.spRound == round) {
@@ -3638,6 +4798,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             pushStep(ctx, teamId, uid, bc, round, 3);
             armPrepWait(ctx, teamId, uid, bc, round);
         }
+        // 新回合准备开始 = 安全落库点（含新回合商店/收入/棋盘/层数）
+        AutoChessServerRules.saveSnapshotNow(teamId);
     }
 
     /**
@@ -3649,6 +4811,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         KindState st = kindState(teamId);
         String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
         int secs = normalPhaseSeconds(mode, round);
+        // 2026-12-20 真机：服务器兜底 = 客户端倒计时(302 forceEndTs/f12 同源 secs) + 3s，避免服务器先于客户端超时
+        long prepWaitMs = secs * 1000L + 3000L;
         synchronized (st) {
             cancelFuture(st.prepTimer);
             st.phase = PHASE_PREP;
@@ -3660,6 +4824,22 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             st.reports313.clear();
             st.battleDoneUids.clear();
             st.perfectNotified.clear();
+            // 2026-12-20：清空上一回合战斗事件流（335/337/367/369）与超时推断缓存
+            for (int ei = 1; ei <= 4; ei++) {
+                st.selfKillIds[ei].clear();
+                st.selfLeakIds[ei].clear();
+                st.selfLeakTokenIds[ei].clear();
+                st.inferredSelfEscaped[ei] = -1;
+            }
+            st.helpKillIds.clear();
+            st.helpLeakIds.clear();
+            st.helpKill313Ids.clear();
+            st.instMapRound = -1;
+            st.instMap = null;
+            st.instMapEnemies = null;
+            st.battleTimedOutRound = -1;
+            st.rejoinUid = null;
+            st.bossStep = null;
             st.escapedSettledRound = -1;
             st.settledKind = -1;
             st.forcedKind5 = false;
@@ -3676,13 +4856,13 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         return;
                     }
                 }
-                ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 准备超时（{}s，307 ready {}/{}）→ 推 kind4",
+                ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 准备超时（{}s+3s，307 ready {}/{}）→ 推 kind4",
                         round, secs, readyCount(st, bc), teamSize(bc));
-                startBattle(ctx, teamId, uid, bc, round, "准备超时 " + secs + "s");
-            }, secs * 1000L, TimeUnit.MILLISECONDS);
+                startBattle(ctx, teamId, uid, bc, round, "准备超时 " + secs + "s+3s");
+            }, prepWaitMs, TimeUnit.MILLISECONDS);
         }
         ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 进入准备阶段：等 c2s 307 READY 全队 ready（当前 {}/{}）"
-                + " 或 {}s 超时（team={}）", round, readyCount(st, bc), teamSize(bc), secs, teamId);
+                + " 或 {}s+3s 超时（team={}）", round, readyCount(st, bc), teamSize(bc), secs, teamId);
     }
 
     /**
@@ -3693,7 +4873,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                             AutoChessBattleContext.Ctx bc, int round, String reason) {
         KindState st = kindState(teamId);
         String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
-        boolean boss = isBossRound(mode, round) || round >= 14;
+        boolean boss = isBossRound(mode, round);
         synchronized (st) {
             if (st.phase != PHASE_PREP || st.phaseRound != round) {
                 ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 准备完成信号（{}）到达但当前 phase={}，忽略",
@@ -3708,8 +4888,25 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             st.escapedSettledRound = -1;
             st.battleDoneUids.clear();
             st.perfectNotified.clear();
+            st.rejoinUid = null;
         }
         int battleKind = boss ? 6 : 4;
+        // 2026-12-21 休整期结束道具结算（卫戍推荐信等 prep_end_act_bond → 已激活盟约 +层永久层数）。
+        // 必须放在推 kind4/6 之前，客户端拿到的 302 f7/306 bonds 才是叠完层的。
+        try {
+            AutoChessRules rPrep = AutoChessServerRules.get(teamId);
+            if (rPrep != null) {
+                JSONArray peLayers = rPrep.applyPrepEndItemEffects();
+                if (peLayers != null && !peLayers.isEmpty()) {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] prep_end 道具叠层 round={} n={} rows={} team={}",
+                            round, peLayers.size(), peLayers.toJSONString(), teamId);
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] prep_end 道具叠层异常 round={}: {}", round, e.toString());
+        }
+        // 2026-12-21：进战斗前同步落库（含 prep_end 叠层后的最终棋盘/层数/商店，phase=BATTLE）
+        AutoChessServerRules.saveSnapshotNow(teamId);
         ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 准备完成（{}，307 ready {}/{}）→ 推 kind{}（{}，team={}）",
                 round, reason, readyCount(st, bc), teamSize(bc), battleKind,
                 boss ? "BOSS_BATTLE" : "BATTLE", teamId);
@@ -3724,7 +4921,11 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     static void armBattleWait(ChannelHandlerContext ctx, String teamId, String uid,
                               AutoChessBattleContext.Ctx bc, int round, int battleKind) {
         KindState st = kindState(teamId);
-        long ms = battleKind == 6 ? bossBattleFallbackMs() : battleFallbackMs();
+        // 2026-12-20 真机：战斗兜底 = 客户端 kind4/kind6 forceEndTs 剩余 + 3s（不再固定 120s/150s，避免比客户端早或晚太多）
+        String modeB = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
+        long phaseEndB = phaseDeadlineFor(st, battleKind, modeB, round);
+        long leftB = Math.max(0L, phaseEndB * 1000L - System.currentTimeMillis());
+        long ms = Math.max(5000L, leftB + 3000L);
         synchronized (st) {
             cancelFuture(st.battleTimer);
             st.battleTimer = ctx.executor().schedule(() -> {
@@ -3736,8 +4937,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         return;
                     }
                 }
-                // 超时兜底（没收到全部 311）→ 用已上报的 311 汇总；一条都没有 → 空清单（不推 5 / Boss 仍推 kind7）
-                finalizeEscaped311(ctx, teamId, uid, bc, round, "战斗兜底超时 " + ms + "ms（未收到全部 311）");
+                // 超时兜底（没收到全部 311）→ 普通回合用已上报的 311/事件反推汇总；Boss 回合 → 直接 GAME_OVER
+                finalizeEscaped311(ctx, teamId, uid, bc, round, "战斗兜底超时 " + ms + "ms（未收到全部 311）", true);
             }, ms, TimeUnit.MILLISECONDS);
         }
         ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 进入战斗阶段（kind{}）：等 c2s 311 SelfBattleFinishUp"
@@ -3758,6 +4959,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         int ready;
         int n = teamSize(bc);
         int aliveN = aliveCount(bc);          // 已淘汰观战者不参与 ready 计数（一人阵亡后其余存活者 ready 即开战）
+        int onlineAlive = 0;
+        int onlineReady = 0;
         synchronized (st) {
             inPrep = st.phase == PHASE_PREP && st.phaseRound == round;
             if (inPrep && uid != null && (readyType == 1 || readyType == 0)) {
@@ -3768,10 +4971,23 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 }
             }
             ready = readyCount(st, bc);
-            allReady = inPrep && aliveN > 0 && ready >= aliveN;
+            // 2026-12-21：只等「在线存活」玩家 ready；掉线(MISS_CONN)的玩家不阻塞开战（官方 1305：
+            // 队友掉线期间其余在线玩家 ready 即开战，掉线者重连时按 fromRejoin=1 算全漏；不再干等 68s）
+            if (bc != null && bc.players != null) {
+                for (AutoChessBattleContext.Player pl : bc.players) {
+                    if (pl == null || pl.quit || !isAlivePlayer(pl) || pl.connectState != 1 || pl.uidStr == null) {
+                        continue;
+                    }
+                    onlineAlive++;
+                    if (st.readyUids.contains(pl.uidStr)) {
+                        onlineReady++;
+                    }
+                }
+            }
+            allReady = inPrep && onlineAlive > 0 && onlineReady >= onlineAlive;
         }
-        ArknightsApplication.LOGGER.info("[autochess][battle] 收到 307 PreparationReadyUp uid={} readyType={} len={}：回合 {} ready {}/{}（存活 {}/{}）"
-                + "（phase={}，team={}）", uid, readyType, bodyLen, round, ready, aliveN, aliveN, n, phaseName(st.phase), teamId);
+        ArknightsApplication.LOGGER.info("[autochess][battle] 收到 307 PreparationReadyUp uid={} readyType={} len={}：回合 {} ready {}/{}（在线存活 {}/{}，存活 {}/{}）"
+                + "（phase={}，team={}）", uid, readyType, bodyLen, round, ready, aliveN, onlineReady, onlineAlive, aliveN, n, phaseName(st.phase), teamId);
         if (!inPrep) {
             ArknightsApplication.LOGGER.info("[autochess][battle] 307 到达时不在准备阶段（phase={} phaseRound={}），忽略",
                     phaseName(st.phase), st.phaseRound);
@@ -3810,12 +5026,97 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * @param escapedList 311 汇总出的漏怪清单（每条 {owner, enemyId, instId, isToken}；空/可空 = 没漏怪）
      * @param source      触发来源（日志）
      */
+    /**
+     * 2026-12-20 真机（Boss 战超时直接 GameOver）：
+     * Boss 战（R14 最终攻势 / R15 隐秘核心）在 kind6 阶段到点仍没正常打完（客户端没发 311/没击杀 Boss）时，
+     * **不再**先推一帧 result=null 的 kind7（会被客户端判成 NORM_BOSS_WIN），而是：
+     * <ol>
+     *   <li>先让规则引擎结算本回合：Boss 未击败 → R14 `boss_not_defeated` → GAME_OVER；
+     *       R15 隐秘核心 → `hidden_failed`（HIDE_BOSS_FAIL，不影响通关）；</li>
+     *   <li>置 PHASE_END、停 348 tick、取消所有兜底定时器；</li>
+     *   <li>推 302 kind7（f13 settleBattleResult 读 rules.result → settleState=0 GAME_OVER / 隐秘失败记录）；</li>
+     *   <li>落 autochessBattle.result / 玩家 HP，不再进下一回合/不再等 20s advanceFallback。</li>
+     * </ol>
+     */
+    static void finishBossTimeout(ChannelHandlerContext ctx, String teamId, String uid,
+                                  AutoChessBattleContext.Ctx bc, int round, String source) {
+        KindState st = kindState(teamId);
+        // 1) 规则结算（Boss 未击败；普通 Boss → GAME_OVER；隐秘核心 → hidden_failed）
+        try {
+            settleRulesRound(teamId, uid, bc, round);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.error("[autochess][battle] Boss 超时规则结算异常 team=" + teamId + " round=" + round, e);
+        }
+        boolean ended = AutoChessServerRules.ended(teamId);
+        if (!ended) {
+            // 兜底：规则没自行结束（例如已被标成其他 phase）→ 强制按 Boss 超时失败收尾
+            try {
+                com.hypergryph.arknights.game.autochessBattle.rules.AutoChessRules r = AutoChessServerRules.get(teamId);
+                if (r != null && r.state() != null && !r.state().ended) {
+                    com.hypergryph.arknights.game.autochessBattle.rules.AutoChessResult fr = r.forceBossTimeoutFail();
+                    ArknightsApplication.LOGGER.info("[autochess][battle] Boss 超时强制失败：code={} msg={} reason={} team={}",
+                            fr.code, fr.message, r.state().result == null ? "" : r.state().result.getString("reason"), teamId);
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autochess][battle] Boss 超时强制失败异常: {}", e.toString());
+            }
+            ended = AutoChessServerRules.ended(teamId);
+        }
+        // 2) 收尾：结束态 + 停 tick + 清定时器
+        synchronized (st) {
+            st.phase = PHASE_END;
+            st.phaseRound = round;
+            st.settledKind = -1;
+            st.battleTimedOutRound = -1;
+            st.pendingEscapedCount = 0;
+            st.pendingEscapedList = null;
+            st.pendingHelperIdx = null;
+            st.lastHpCost = new int[5];
+            cancelFuture(st.advanceTimer);
+            st.advanceTimer = null;
+            cancelFuture(st.battleTimer);
+            st.battleTimer = null;
+            cancelFuture(st.escapedTimer);
+            st.escapedTimer = null;
+        }
+        stopTick(teamId);
+        // 3) 推 302 kind7（f13 读 rules.result：boss_not_defeated → settleState=0 GAME_OVER）
+        try {
+            pushStep(ctx, teamId, uid, bc, round, 7);
+            ArknightsApplication.LOGGER.info("[autochess][battle] Boss 超时 → 已推 302 kind=7 SETTLE（GAME_OVER；round={}，ended={}）team={}",
+                    round, ended, teamId);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] Boss 超时推 kind7 失败: {}", e.toString());
+        }
+        // 4) 落库（与 finishAdvance 的 ended 路径一致）
+        AutoChessServerRules.finishBattleRow(teamId, bc);
+        try {
+            if (bc != null) {
+                for (AutoChessBattleContext.Player pl : bc.players) {
+                    if (pl != null && pl.uidStr != null) {
+                        com.hypergryph.arknights.core.dao.autochessBattleDao.setHp(teamId, pl.uid, pl.hp);
+                    }
+                }
+            }
+        } catch (Exception ignore) {
+        }
+        try {
+            com.hypergryph.arknights.game.autochessBattle.rules.AutoChessRules r2 = AutoChessServerRules.get(teamId);
+            if (r2 != null && r2.state() != null && r2.state().result != null) {
+                String js = r2.state().result.toJSONString();
+                ArknightsApplication.LOGGER.info("[autochess][rules] Boss 超时对局结果 team={} result={}", teamId,
+                        js.length() > 500 ? js.substring(0, 500) : js);
+            }
+        } catch (Exception ignore) {
+        }
+    }
+
     static void onBattleReported(ChannelHandlerContext ctx, String teamId, String uid,
                                  AutoChessBattleContext.Ctx bc, int round,
                                  List<Object[]> escapedList, String source) {
         KindState st = kindState(teamId);
         String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
-        boolean bossRound = isBossRound(mode, round) || round >= 14;
+        boolean bossRound = isBossRound(mode, round);
         boolean real = escapedList != null && !escapedList.isEmpty();
         int esc = real ? escapedList.size() : 0;
         boolean advanced = false;
@@ -3830,6 +5131,23 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             cancelFuture(st.escapedTimer);
             st.escapedTimer = null;
             if (bossRound) {
+                if (st.battleTimedOutRound == round) {
+                    // 2026-12-20 真机：Boss 战超时（客户端没发 311/打不完）→ **直接 GAME_OVER**。
+                    // 旧流程先推一帧 kind7（此时 rules.result 还是 null → f13 settleState=1 空 bossRecords
+                    // = NORM_BOSS_WIN，客户端先弹「胜利」），20s 后才 settle 成 boss_not_defeated 再推 GAME_OVER。
+                    st.battleTimedOutRound = -1;
+                    st.phase = PHASE_ADVANCING;
+                    st.phaseRound = round;
+                    st.settledKind = -1;
+                    st.pendingEscapedCount = 0;
+                    st.pendingEscapedList = null;
+                    st.pendingHelperIdx = null;
+                    st.reports313.clear();
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} Boss 战超时（{}，escaped={}）→ 直接 GAME_OVER（不先推 NORM_BOSS_WIN）team={}",
+                            round, source, esc, teamId);
+                    finishBossTimeout(ctx, teamId, uid, bc, round, source);
+                    return;
+                }
                 st.phase = PHASE_SETTLED;
                 st.phaseRound = round;
                 st.settledKind = 7;
@@ -3858,6 +5176,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             }
             int nPl = teamSize(bc);
             List<Integer> helperList = new ArrayList<>();
+            List<Integer> unreportedList = new ArrayList<>();
             for (int i = 1; i <= nPl; i++) {
                 // 已淘汰观战者不算完美队友（不能帮忙/不能进 f10 players）
                 AutoChessBattleContext.Player pli = bc == null || bc.players == null || i > bc.players.size()
@@ -3865,9 +5184,20 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 if (!isAlivePlayer(pli)) {
                     continue;
                 }
+                // 2026-12-20 真机（超时未上报被误判完美作战）：只有**确实上报了 311 且 0 漏怪**的存活玩家
+                // 才算完美队友；未上报（超时/掉线/没打完）不视为完美，不能进 f10 helpers / 不能拿 366 完美。
+                boolean reported = pli != null && pli.uidStr != null && st.reports311.containsKey(pli.uidStr);
+                if (!reported) {
+                    unreportedList.add(i);
+                    continue;
+                }
                 if (!leakerIdx.contains(i)) {
                     helperList.add(i);
                 }
+            }
+            if (!unreportedList.isEmpty()) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 311 未上报存活玩家={} → 不视为完美队友（不参与联防 helper / 不发完美作战）",
+                        round, unreportedList);
             }
             int[] helperIdx = new int[helperList.size()];
             for (int i = 0; i < helperIdx.length; i++) {
@@ -3886,7 +5216,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 // 进入联防：先清 battleDoneUids（311 的 state5 只属于上一场战斗）；kind5 的 310 全房间 state=4，
                 // 之后只有报 313 的完美队友升 5（官方 046 序列 (4,4,4,4)→helper 5→…；漏怪玩家保持 4）。
                 st.battleDoneUids.clear();
-            st.perfectNotified.clear();
+                // 注意：不清 perfectNotified —— 已上报 311 且 0 漏怪的 helper 在 311 时已经推过 366 完美作战，
+                // 313 时不再重复推（之前 clear 导致同一回合推两次 366 id18）。
                 ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} 战斗结束（{}）escaped={}（漏怪玩家={}，完美队友={}）→ 推 kind5（HELP_BATTLE，"
                         + "f10 escapedEnemies={} 条），等 313（完美队友全报或 {}ms 兜底）；team={}",
                         round, source, esc, leakerIdx, helperList, esc, helpFinishFallbackMs(), teamId);
@@ -3909,7 +5240,9 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             if (esc == 0) {
                 why = "无漏怪（311 清单空）";
             } else if (!anyPerfect) {
-                why = "全员漏怪（无完美队友可联防）→ 直接扣 HP 进下一回合";
+                why = leakerIdx.size() >= Math.max(1, aliveCount(bc) - unreportedList.size())
+                        ? "全员漏怪（无完美队友可联防）→ 直接扣 HP 进下一回合"
+                        : "有漏怪但无「已上报 311 且 0 漏怪」的完美队友（未上报者不视为完美）→ 不推 kind5、按 311 扣 HP";
             } else {
                 why = "helpBattle=false";
             }
@@ -3994,66 +5327,106 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         KindState st = kindState(teamId);
         boolean wasBoss = ms.roundIsBoss;
         try {
-            boolean via313 = st.reports313 != null && !st.reports313.isEmpty();
+            // 2026-12-20 真机（协战扣血=总漏怪 + 超时未上报被误判完美）：
+            //   · 本回合只要推过 kind5（联防/协战），HP 只由 313 的 escapedEnemies（协战结束后仍未击杀）决定；
+            //   · **每个存活玩家都显式上报一次**：未上报 311/313 的（超时/掉线）→ counted=0 但 perfect=FALSE（中性，不算完美、
+            //     不加连胜、不发 366）；联防里 311 漏过怪但被全部协战击杀的 leaker 同样 perfect=FALSE（只免扣血，不算完美）；
+            //     只有「确实上报 311 且 0 漏怪」的存活玩家才算 perfect。
+            boolean via313 = (st.reports313 != null && !st.reports313.isEmpty())
+                    || st.kind5SentRound == round;
+            boolean any313 = st.reports313 != null && !st.reports313.isEmpty();
+            java.util.Map<Integer, Integer> counts = new java.util.LinkedHashMap<>();
             if (via313) {
-                Res313 chosen = null;
-                for (Res313 x : st.reports313.values()) {
-                    // 取 escapedEnemies 最完整的一份（各端相同；不一致时不重复计数）
-                    if (chosen == null || (x.escOwners != null && x.escOwners.length > chosen.escOwners.length)) {
-                        chosen = x;
+                // 2026-12-20：联防剩余怪 = f10 − (367 击杀 ∪ 313 killInfos)；
+                // 超时客户端没发 313 时也按事件流反推（不再按 0 处理），369 再漏 / 没打的怪都计入。
+                int[] remOwners = helpRemainingOwners(st, round);
+                for (int oi = 1; oi <= 4; oi++) {
+                    if (remOwners[oi] > 0) {
+                        counts.put(oi, remOwners[oi]);
                     }
                 }
-                java.util.Map<Integer, Integer> counts = new java.util.LinkedHashMap<>();
-                if (chosen != null) {
-                    for (int owner : chosen.escOwners) {
-                        if (owner >= 1) {
-                            counts.merge(owner, 1, Integer::sum);
-                        }
-                    }
+            }
+            int nPl = Math.min(4, bc.players == null ? 0 : bc.players.size());
+            for (int i = 1; i <= nPl; i++) {
+                AutoChessBattleContext.Player pl = bc.players.get(i - 1);
+                if (pl == null || pl.uidStr == null || !isAlivePlayer(pl)) {
+                    continue;                      // 淘汰观战者不参与结算
                 }
-                for (java.util.Map.Entry<Integer, Integer> e : counts.entrySet()) {
-                    int idx = e.getKey();
-                    if (idx < 1 || idx > bc.players.size()) {
-                        continue;
-                    }
-                    if (!isAlivePlayer(bc.players.get(idx - 1))) {
-                        continue;                      // 已淘汰观战者不再扣血/上报
-                    }
-                    String ouid = bc.players.get(idx - 1).uidStr;
-                    com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport rep =
-                            new com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport();
-                    rep.round = round;
-                    rep.counted = e.getValue();
-                    rep.hpCost = e.getValue();
-                    rep.source = "313";
-                    com.hypergryph.arknights.game.autochessBattle.rules.AutoChessResult rr = r.reportBattle(ouid, rep);
-                    ArknightsApplication.LOGGER.info("[autochess][rules] 313 上报 uid={} counted={} ok={} code={} msg={}",
-                            ouid, e.getValue(), rr.ok, rr.code, rr.message);
+                Res311 rp = st.reports311 == null ? null : st.reports311.get(pl.uidStr);
+                boolean has311 = rp != null;
+                int leaks311 = has311 ? (rp.escapedIds.length + rp.tokenIds.length) : -1;
+                com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport rep =
+                        new com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport();
+                rep.round = round;
+                if (wasBoss) {
+                    // Boss 轮：把 341 op3 维护的共享血池/击败状态带进规则（超时路径这里 hp>0、未击败 → boss_not_defeated）
+                    rep.bossHp = ms.roundBossHpRemaining;
+                    rep.bossDefeated = ms.bossDefeated;
                 }
-            } else {
-                for (AutoChessBattleContext.Player pl : bc.players) {
-                    if (pl == null || pl.uidStr == null || !isAlivePlayer(pl)) {
-                        continue;                      // 淘汰观战者不参与 311 结算
+                String tag;
+                // 2026-12-21：311 fromRejoin=1（战斗重连算全漏）绝不判完美；协战全击杀 → 免扣血但非完美；
+                // 未进协战（无完美队友）/协战仍有剩余 → 按全漏/剩余数扣血。
+                boolean rejoinP = has311 && rp.fromRejoin != 0;
+                if (via313) {
+                    int cnt = counts.getOrDefault(i, 0);
+                    int inf = (!has311 && st.inferredSelfEscaped[i] > 0) ? st.inferredSelfEscaped[i] : 0;
+                    if (cnt > 0) {
+                        rep.counted = cnt;
+                        rep.hpCost = cnt;
+                        rep.perfect = Boolean.FALSE;       // 还有漏怪：扣血 + 非完美
+                        rep.source = any313 ? "313" : "313-inferred";
+                        tag = any313 ? "313" : "313 推断(事件反推)";
+                    } else if (isPerfectReport(rp, leaks311)) {
+                        rep.counted = 0;
+                        rep.hpCost = 0;
+                        rep.perfect = Boolean.TRUE;        // 已上报 311 且 0 漏怪 → 真完美
+                        rep.source = "313-perfect";
+                        tag = "313 完美";
+                    } else {
+                        rep.counted = 0;
+                        rep.hpCost = 0;
+                        rep.perfect = Boolean.FALSE;       // leaker 全被协战击杀 / 重连全漏被协战清完 / 未上报 311 → 非完美
+                        rep.source = rejoinP ? "313-rejoin" : (has311 ? "313" : (inf > 0 ? "313-inferred" : "311-missing"));
+                        tag = rejoinP ? "313 重连全漏被协战清完(免扣非完美)"
+                                : (has311 ? "313 免扣(非完美)" : (inf > 0 ? "313 推断免扣(非完美)" : "311 缺失(中性)"));
                     }
-                    Res311 rp = st.reports311 == null ? null : st.reports311.get(pl.uidStr);
-                    if (rp == null) {
-                        continue;
-                    }
-                    com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport rep =
-                            new com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport();
-                    rep.round = round;
+                } else if (rejoinP) {
+                    int inf = st.inferredSelfEscaped[i] > 0 ? st.inferredSelfEscaped[i] : leaks311;
+                    rep.counted = inf;
+                    rep.hpCost = inf;
+                    rep.perfect = Boolean.FALSE;
+                    rep.source = "311-rejoin";
+                    tag = "311 fromRejoin 算全漏(未进协战→全扣、非完美)";
+                } else if (has311) {
                     for (int id : rp.escapedIds) {
                         rep.escapedIds.add(id);
                     }
                     for (int id : rp.tokenIds) {
                         rep.escapedTokenIds.add(id);
                     }
-                    rep.counted = rp.escapedIds.length + rp.tokenIds.length;
+                    rep.counted = leaks311;
+                    rep.perfect = leaks311 == 0 ? Boolean.TRUE : Boolean.FALSE;
                     rep.source = "311";
-                    com.hypergryph.arknights.game.autochessBattle.rules.AutoChessResult rr = r.reportBattle(pl.uidStr, rep);
-                    ArknightsApplication.LOGGER.info("[autochess][rules] 311 上报 uid={} counted={} ok={} code={} msg={}",
-                            pl.uidStr, rep.counted, rr.ok, rr.code, rr.message);
+                    tag = "311";
+                } else {
+                    // 2026-12-20：超时未上报 311 → 用 335/337/f9 反推的漏怪数扣血（不判完美、不加连胜、不发 366）
+                    int inf = st.inferredSelfEscaped[i] > 0 ? st.inferredSelfEscaped[i] : 0;
+                    if (inf > 0) {
+                        rep.counted = inf;
+                        rep.hpCost = inf;
+                        rep.perfect = Boolean.FALSE;
+                        rep.source = "311-inferred";
+                        tag = "311 推断(事件反推)";
+                    } else {
+                        rep.counted = 0;
+                        rep.perfect = Boolean.FALSE;       // 超时/未上报且反推 0 漏怪：不扣血但不判完美、不加连胜
+                        rep.source = "311-missing";
+                        tag = "311 缺失(中性)";
+                    }
                 }
+                com.hypergryph.arknights.game.autochessBattle.rules.AutoChessResult rr = r.reportBattle(pl.uidStr, rep);
+                ArknightsApplication.LOGGER.info("[autochess][rules] {} 上报 uid={} counted={} perfect={} source={} ok={} code={} msg={}",
+                        tag, pl.uidStr, rep.counted, rep.perfect, rep.source, rr.ok, rr.code, rr.message);
             }
             com.hypergryph.arknights.game.autochessBattle.rules.AutoChessResult fr = r.finishRound();
             ArknightsApplication.LOGGER.info("[autochess][rules] finishRound round={} team={} ok={} code={} msg={} → 规则回合={} ended={} phase={}",
@@ -4099,7 +5472,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         int round = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
         AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
         String mode = AutoChessBattleContext.normMode(bc == null ? null : bc.modeId);
-        boolean boss = isBossRound(mode, round) || round >= 14;
+        boolean boss = isBossRound(mode, round);
         synchronized (st) {
             switch (st.phase) {
                 case PHASE_PREP:
@@ -4123,12 +5496,378 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         return AutoChessBattleFrames.build348(seq);
     }
 
-    /** 开 348 tick 流（Boss 战开始，kind=6 时调用）；每 100ms 广播一帧 seq 严格 +1 */
+    /** 团队 LP 合计（= f8.hp / 348 op9 p0：007=88、046=98、065=33）。 */
+    static int teamLpSum(AutoChessBattleContext.Ctx bc) {
+        int sum = 0;
+        if (bc != null && bc.players != null) {
+            for (AutoChessBattleContext.Player p : bc.players) {
+                if (p != null && !p.dead && p.hp > 0) {
+                    sum += p.hp;
+                }
+            }
+        }
+        return sum;
+    }
+
+    /** 341 op3 的 attackerInstId → 该玩家 f7/prep 里干员的 chessIdentifier（找不到=0；用于 op20 伤害榜）。 */
+    static int bossActorChessId(String teamId, int playerIndex, int attackerInstId) {
+        try {
+            AutoChessBattleFrames.Prep prep = AutoChessServerRules.prepForIndex(teamId, playerIndex);
+            if (prep != null && prep.charChess != null) {
+                for (AutoChessBattleFrames.CharChess c : prep.charChess) {
+                    if (c.instId == attackerInstId) {
+                        return c.chessIdentifier;
+                    }
+                }
+            }
+        } catch (Exception ignore) {
+        }
+        return 0;
+    }
+
+    /**
+     * 2026-12-20 官服 341→348 step 同步（_S_opsA.md §3.1 / §5）：
+     * 每 tick 取 pending[seq] 的动作，按 op7(击杀)→op9(战局)→op8(BossHP)→op20(伤害榜) 排序后发给客户端；
+     * 另在 Boss 击败收尾 tick 给所有玩家组补发 op8[BossHP=0] 并追加 op20（seq≥80 起每 10 tick）。
+     */
+    static int[][] drainBoss348Actions(String teamId, int seq) {
+        KindState st = kindState(teamId);
+        AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+        int n = teamSize(bc);
+        int teamLp = teamLpSum(bc);
+        List<int[]> out = new ArrayList<>();
+        synchronized (st) {
+            BossStepState bs = st.bossStep;
+            if (bs == null) {
+                return new int[0][];
+            }
+            List<int[]> raw = bs.pending.remove(seq);
+            if (raw == null) {
+                raw = new ArrayList<>();
+            }
+            // 1) 击杀（op7）
+            int killedThis = 0;
+            for (int[] a : raw) {
+                if (a.length > 0 && a[0] == 7) {
+                    out.add(a);
+                    killedThis++;
+                }
+            }
+            // 2) 战局（op9）：**只有本 tick 真下发了 op7 击杀**才发 [团队LP, 累计已下发击杀数]
+            //    （官服 046=152/007=37/065=36，随 op7 同 tick 递增；累计击杀不能提前算到还没发的 tick）
+            if (killedThis > 0) {
+                bs.op9KillsSent += killedThis;
+                out.add(new int[]{9, teamLp, bs.op9KillsSent});
+            }
+            // 3) Boss 状态（op8）：先放本 tick 排队的，再对击败收尾 tick 给所有组补 hp=0
+            java.util.Set<Integer> zeroGroups = new java.util.HashSet<>();
+            for (int[] a : raw) {
+                if (a.length > 0 && a[0] == 8) {
+                    out.add(a);
+                    if (a.length > 2 && a[1] == 0) {
+                        zeroGroups.add(a[2]);
+                    }
+                }
+            }
+            if (bs.defeated && bs.defeatAtSeq == seq) {
+                List<int[]> groups = bossGroupsFor(teamId, bc == null ? null : bc.players, n);
+                for (int gi = 0; gi < groups.size(); gi++) {
+                    int gid = gi + 1;
+                    if (!zeroGroups.contains(gid)) {
+                        out.add(new int[]{8, 0, gid, bs.defeatSrcTick});
+                    }
+                }
+            }
+            // 4) 伤害榜（op20）：seq>=80 起每 10 tick，Top3 (uidIndex, chessIdentifier, 累计伤害)
+            if (seq >= 80 && seq % 10 == 0 && !bs.dmgByActor.isEmpty()) {
+                List<java.util.Map.Entry<String, Integer>> es = new ArrayList<>(bs.dmgByActor.entrySet());
+                es.sort((x, y) -> Integer.compare(y.getValue(), x.getValue()));
+                List<Integer> ps = new ArrayList<>();
+                for (int i = 0; i < Math.min(3, es.size()); i++) {
+                    String[] kv = es.get(i).getKey().split(":");
+                    try {
+                        ps.add(Integer.parseInt(kv[0]));
+                        ps.add(Integer.parseInt(kv[1]));
+                    } catch (Exception ex) {
+                        ps.add(0);
+                        ps.add(0);
+                    }
+                    ps.add(es.get(i).getValue());
+                }
+                if (!ps.isEmpty()) {
+                    int[] row = new int[1 + ps.size()];
+                    row[0] = 20;
+                    for (int i = 0; i < ps.size(); i++) {
+                        row[i + 1] = ps.get(i);
+                    }
+                    out.add(row);
+                }
+            }
+        }
+        // 2026-12-21 真机排障：确认 348 真的把 op8 BossHP 发出去了（boss 不扣血时先看这里有没有 op8）
+        if (!out.isEmpty()) {
+            StringBuilder sb8 = new StringBuilder();
+            for (int[] row : out) {
+                if (row != null && row.length > 0 && row[0] == 8) {
+                    sb8.append(" hp=").append(row.length > 1 ? row[1] : -1)
+                            .append(" group=").append(row.length > 2 ? row[2] : -1);
+                }
+            }
+            if (sb8.length() > 0) {
+                ArknightsApplication.LOGGER.info("[autochess][battle] 348 seq={} 下发 op8 BOSS_STATE_CHANGED{} team={}",
+                        seq, sb8, teamId);
+            }
+        }
+        return out.toArray(new int[0][]);
+    }
+
+    /**
+     * 2026-12-20 341 ActionUp 处理（抽成静态方法便于 T100 回归）：
+     * 解析出的 actions 在此翻译成 348 的 op7/op8/op9/op20 待发动作，并维护 Boss 共享血池/击败/伤害榜/盟约层。
+     */
+    static void processBoss341(String teamId, String uid, int idxA, AutoChessBattleContext.Ctx bcA,
+                               int seqA, int uidA, int nActA, List<int[]> actsA) {
+                KindState stA = kindState(teamId);
+                int roundA = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
+                int cntA;
+                int killsAdded = 0;
+                int dmgAdded = 0;
+                int bondsAdded = 0;
+                int critAdded = 0;
+                int bossHpNow = -1;
+                int defeatSeq = -1;
+                boolean ignoredNoBoss = false;
+                synchronized (stA) {
+                    cntA = ++stA.actionUps[idxA];
+                    BossStepState bs = stA.bossStep;
+                    if (bs == null) {
+                        ignoredNoBoss = true;
+                    } else {
+                        AutoChessRules rA = teamId == null ? null : AutoChessServerRules.get(teamId);
+                        java.util.concurrent.atomic.AtomicInteger seqObj = TICK_SEQ.get(teamId);
+                        int nextSeq = seqObj == null ? 0 : seqObj.get();
+                        // 官方 op7/op8 相对 341 源 tick 延迟约 5 tick（065 全部 +5；046/007 +3..5）
+                        int emitSeq = Math.max(seqA + 5, nextSeq);
+                        List<int[]> groupsA = bossGroupsFor(teamId, bcA == null ? null : bcA.players, teamSize(bcA));
+                        for (int[] a : actsA) {
+                            int actOp = a[0];
+                            if (actOp == 1 && a.length >= 2) {
+                                if (bs.defeated) {
+                                    continue;
+                                }
+                                int enemy = a[1];
+                                if (bs.killedEnemyIds.add(enemy)) {
+                                    bs.kills++;
+                                    bs.pending.computeIfAbsent(emitSeq, k -> new ArrayList<>())
+                                            .add(new int[]{7, enemy});
+                                    killsAdded++;
+                                }
+                            } else if (actOp == 3 && a.length >= 5) {
+                                if (bs.defeated) {
+                                    continue;
+                                }
+                                int dmg = a[1];
+                                int attacker = a[2];
+                                int killedBy = a[4];
+                                if (dmg <= 0 || dmg >= 300000) {
+                                    continue;              // 官服 300000 单次上限：≥300000 不计（0 伤害）
+                                }
+                                int killer = (killedBy >= 1 && killedBy <= 4) ? killedBy : idxA;
+                                int gid = bossGroupIdOf(groupsA, killer);
+                                int oldHp = bs.hp >= 0 ? bs.hp : 0;
+                                int newHp = Math.max(0, oldHp - dmg);
+                                bs.hp = newHp;
+                                dmgAdded += dmg;
+                                bossHpNow = newHp;
+                                if (rA != null && rA.state() != null) {
+                                    rA.state().roundBossHpRemaining = newHp;
+                                    if (newHp <= 0) {
+                                        rA.state().bossDefeated = true;
+                                    }
+                                }
+                                // 348 op8 BOSS_STATE_CHANGED [bossHp, playerGroup, sourceTick]
+                                bs.pending.computeIfAbsent(emitSeq, k -> new ArrayList<>())
+                                        .add(new int[]{8, newHp, gid, seqA});
+                                // op20 伤害榜：killer + 干员 chessIdentifier 累计
+                                int chessId = bossActorChessId(teamId, killer, attacker);
+                                bs.dmgByActor.merge(killer + ":" + chessId, dmg, Integer::sum);
+                                if (newHp <= 0 && bs.defeatAtSeq < 0) {
+                                    bs.defeated = true;
+                                    bs.defeatAtSeq = emitSeq;
+                                    bs.defeatSrcTick = seqA;
+                                    defeatSeq = emitSeq;
+                                }
+                            } else if (actOp == 11 && a.length >= 4) {
+                                // CHAR_BATTLE_STATUS [playerIndex, charInstId, state(1=finish,2=born)]
+                                bs.charStatus.put(a[2], a[3]);
+                                critAdded++;
+                            } else if (actOp == 12 && a.length >= 6) {
+                                // ADD_BOND_LAYER [playerIndex, bondIdentifier, isTemp, addCount, totalCount]
+                                int pIdx = a[1];
+                                int bondId = a[2];
+                                int isTemp = a[3];
+                                int add = a[4];
+                                int total = a[5];
+                                AutoChessBattleContext.Player plP = (bcA != null && bcA.players != null
+                                        && pIdx >= 1 && pIdx <= bcA.players.size()) ? bcA.players.get(pIdx - 1) : null;
+                                if (rA != null && plP != null && plP.uidStr != null) {
+                                    List<int[]> ent = new ArrayList<>();
+                                    ent.add(new int[]{isTemp, bondId, add, total});
+                                    AutoChessResult br = rA.applyBondStackAdd(plP.uidStr, 0, ent);
+                                    if (br.ok) {
+                                        bondsAdded++;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                // 2026-12-21：Boss 战 341 动作处理完（Boss HP / 盟约层 +12 等）→ 防抖落库，重连可恢复
+                if (!ignoredNoBoss) {
+                    AutoChessServerRules.markSnapshotDirty(teamId);
+                }
+                if (ignoredNoBoss) {
+                    if (cntA <= 2 || cntA % 20 == 0) {
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 341 ActionUp（非 Boss 战/无 step 状态，忽略）uid={} seq={} nActions={} team={}",
+                                uid, seqA, nActA, teamId);
+                    }
+                } else if (cntA <= 2 || cntA % 20 == 0 || killsAdded > 0 || dmgAdded > 0 || defeatSeq >= 0 || bondsAdded > 0) {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 341 ActionUp uid={} idx={} seq={} uidIndex={} nActions={} ops={} → 击杀+{} 伤害+{} 叠层+{} 状态+{} bossHp={}（348 延迟到 seq+5；累计帧 {}）team={}",
+                            uid, idxA, seqA, uidA, nActA, actsA.size(), killsAdded, dmgAdded, bondsAdded, critAdded,
+                            bossHpNow, cntA, teamId);
+                }
+                if (defeatSeq >= 0) {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] 341 op3 COST_BOSS_HP → Boss HP=0（击败；将在 348 seq={} 发 op8[BossHP=0] 后收尾）round={} team={}",
+                            defeatSeq, roundA, teamId);
+                }
+    }
+
+    /**
+     * 2026-12-20 真机（「341 该接入了不然怎么打 Boss」）：Boss HP 被打到 0（341 op3 汇总）→ 胜利收尾：
+     * <ul>
+     *   <li>R14 最终攻势：规则 bossDefeated=true → 胜；若满足隐秘核心条件（layers/LP）→ finishRound 自动开 R15
+     *       （f13 kind7=settleState=1 空 bossRecords=NORM_BOSS_WIN，20s 后进 R15）；否则 endGame boss_defeated；</li>
+     *   <li>R15 隐秘核心：hidden_cleared → HIDE_BOSS_WIN（settleState=1 + bossRecord dead=1,isHidden=1）；</li>
+     *   <li>不再等到战斗超时/不误判 GAME_OVER。</li>
+     * </ul>
+     */
+    static void finishBossVictory(ChannelHandlerContext ctx, String teamId, String uid,
+                                  AutoChessBattleContext.Ctx bc, int round, String reason) {
+        KindState st = kindState(teamId);
+        stopTick(teamId);
+        try {
+            AutoChessRules r = AutoChessServerRules.get(teamId);
+            if (r != null && r.state() != null) {
+                r.state().roundBossHpRemaining = 0;
+                r.state().bossDefeated = true;
+            }
+        } catch (Exception ignore) {
+        }
+        synchronized (st) {
+            st.escapedSettledRound = round;
+            st.battleTimedOutRound = -1;
+            cancelFuture(st.battleTimer);
+            st.battleTimer = null;
+            cancelFuture(st.escapedTimer);
+            st.escapedTimer = null;
+            cancelFuture(st.advanceTimer);
+            st.advanceTimer = null;
+        }
+        ArknightsApplication.LOGGER.info("[autochess][battle] 回合 {} Boss 击败（{}）→ 规则结算（R14 胜/进隐秘核心；R15 HIDE_BOSS_WIN）team={}",
+                round, reason, teamId);
+        settleRulesRound(teamId, uid, bc, round);
+        boolean ended = AutoChessServerRules.ended(teamId);
+        synchronized (st) {
+            st.settledKind = -1;
+            st.pendingEscapedCount = 0;
+            st.pendingEscapedList = null;
+            st.pendingHelperIdx = null;
+            st.reports313.clear();
+            if (ended) {
+                st.phase = PHASE_END;
+                st.phaseRound = round;
+            } else {
+                st.phase = PHASE_SETTLED;
+                st.phaseRound = round;
+                st.settledKind = 7;
+                st.pendingEscapedCount = 0;
+            }
+        }
+        try {
+            pushStep(ctx, teamId, uid, bc, round, 7);
+            ArknightsApplication.LOGGER.info("[autochess][battle] Boss 击败 → 已推 302 kind=7 SETTLE（ended={}；{}）team={}",
+                    ended, ended ? "结算界面" : "等待动画后进隐秘核心 R15", teamId);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] Boss 击败推 kind7 失败: {}", e.toString());
+        }
+        if (ended) {
+            AutoChessServerRules.finishBattleRow(teamId, bc);
+            try {
+                if (bc != null) {
+                    for (AutoChessBattleContext.Player pl : bc.players) {
+                        if (pl != null && pl.uidStr != null) {
+                            com.hypergryph.arknights.core.dao.autochessBattleDao.setHp(teamId, pl.uid, pl.hp);
+                        }
+                    }
+                }
+            } catch (Exception ignore) {
+            }
+            try {
+                AutoChessRules r2 = AutoChessServerRules.get(teamId);
+                if (r2 != null && r2.state() != null && r2.state().result != null) {
+                    String js = r2.state().result.toJSONString();
+                    ArknightsApplication.LOGGER.info("[autochess][rules] Boss 击败对局结果 team={} result={}", teamId,
+                            js.length() > 500 ? js.substring(0, 500) : js);
+                }
+            } catch (Exception ignore) {
+            }
+        } else {
+            // R14 胜且满足隐秘核心条件：rules 已自动 startRound(15)；kind7 动画后进 R15
+            armSettleWait(ctx, teamId, uid, bc, round, 7, advanceFallbackMs());
+        }
+    }
+
+    /** 开 348 tick 流（Boss 战开始，kind=6 时调用）；每 100ms 广播一帧 seq 严格 +1（带 341 翻译出的 7/8/9/20 动作） */
     static void startTick(ChannelHandlerContext ctx, String teamId) {
         if (teamId == null) {
             return;
         }
         stopTick(teamId);
+        KindState st = kindState(teamId);
+        BossStepState bs = new BossStepState();
+        synchronized (st) {
+            st.bossStep = bs;
+            try {
+                AutoChessRules r = AutoChessServerRules.get(teamId);
+                if (r != null && r.state() != null && r.state().roundIsBoss) {
+                    int total = r.state().roundBossHp > 0 ? r.state().roundBossHp : r.state().roundBossHpRemaining;
+                    int hp = r.state().roundBossHpRemaining > 0 ? r.state().roundBossHpRemaining : total;
+                    bs.totalHp = total;
+                    bs.hp = hp;
+                }
+            } catch (Exception ignore) {
+            }
+            if (bs.hp < 0) {
+                // 规则未就绪兜底：按 f11 同源公式初始化血池
+                try {
+                    AutoChessBattleContext.Ctx bc0 = AutoChessBattleContext.byTeam(teamId);
+                    String mode0 = AutoChessBattleContext.normMode(bc0 == null ? null : bc0.modeId);
+                    String boss0 = bossIdOf(bc0 == null ? null : bc0.bossId);
+                    int alive0 = 0;
+                    if (bc0 != null && bc0.players != null) {
+                        for (AutoChessBattleContext.Player pp : bc0.players) {
+                            if (pp != null && !pp.dead && pp.hp > 0) {
+                                alive0++;
+                            }
+                        }
+                    }
+                    int hp0 = AutoChessPlan.bossHp(mode0, boss0, Math.max(1, alive0));
+                    bs.totalHp = hp0;
+                    bs.hp = hp0;
+                } catch (Exception ignore) {
+                }
+            }
+        }
         java.util.concurrent.atomic.AtomicInteger seq = new java.util.concurrent.atomic.AtomicInteger(0);
         TICK_SEQ.put(teamId, seq);
         java.util.concurrent.ScheduledFuture<?> f = ctx.executor().scheduleAtFixedRate(() -> {
@@ -4141,14 +5880,37 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                     return;
                 }
                 int s = seq.getAndIncrement();
-                broadcast(teamId, ctx, AutoChessProtocol.CHAR_STATUS, build348Tick(s));
+                int[][] acts = drainBoss348Actions(teamId, s);
+                broadcast(teamId, ctx, AutoChessProtocol.CHAR_STATUS, AutoChessBattleFrames.build348(s, 100, acts));
+                // Boss 被击败：在最后一个 op8[BossHP=0] tick 发完后收尾（kind7 / 进隐秘核心）
+                boolean finishNow = false;
+                AutoChessBattleContext.Ctx bcT = AutoChessBattleContext.byTeam(teamId);
+                int roundT = ROUNDS.getOrDefault(teamId, 1);
+                synchronized (st) {
+                    BossStepState bsT = st.bossStep;
+                    if (bsT != null && bsT.defeated && bsT.defeatAtSeq == s && !bsT.finishTriggered) {
+                        bsT.finishTriggered = true;
+                        finishNow = true;
+                    }
+                }
+                if (finishNow && bcT != null) {
+                    String uidT = null;
+                    for (AutoChessBattleContext.Player p : bcT.players) {
+                        if (p != null && p.uidStr != null) {
+                            uidT = p.uidStr;
+                            break;
+                        }
+                    }
+                    finishBossVictory(ctx, teamId, uidT, bcT, roundT, "Boss HP=0");
+                }
             } catch (Exception e) {
                 ArknightsApplication.LOGGER.warn("[autochess][battle] 348 tick 异常: {}", e.toString());
                 stopTick(teamId);
             }
         }, 0L, TICK_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
         TICK_TASKS.put(teamId, f);
-        ArknightsApplication.LOGGER.info("[autochess][battle] 348 tick 流启动（100ms/tick）team=" + teamId);
+        ArknightsApplication.LOGGER.info("[autochess][battle] 348 tick 流启动（100ms/tick，Boss step 同步 341→348 已启用）team={} totalHp={}",
+                teamId, bs.totalHp);
     }
 
     /** 停 348 tick 流（Boss 战结束 kind=7 / 队伍清理） */
@@ -4161,6 +5923,15 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             f.cancel(false);
         }
         TICK_SEQ.remove(teamId);
+        try {
+            KindState stt = kindState(teamId);
+            synchronized (stt) {
+                if (stt.bossStep != null && !stt.bossStep.defeated) {
+                    stt.bossStep = null;           // 战斗结束/超时：忽略之后迟到的 341
+                }
+            }
+        } catch (Exception ignore) {
+        }
         ArknightsApplication.LOGGER.info("[autochess][battle] 348 tick 流停止 team={} future={}",
                 teamId, f != null ? "已取消" : "无");
     }
@@ -4172,8 +5943,105 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     }
 
     /** 推指定 kind 的一帧 302（kind=3/6/7 带 enemyKey；kind=2 走 SP 生成） */
+    /** 2026-12-20：淘汰玩家观战 — c2s DeadAutoObUp（0B；暂定 op 356）/ s2c DeadAutoObDn（op 358，未在官方抓包中出现，默认不再主动发）。 */
+    static final int DEAD_AUTO_OB_UP = 356;
+    static final int DEAD_AUTO_OB_DN = 358;
+
+    /**
+     * 2026-12-20 真机（049 阵亡观战抓包）：官方 302 首字节 obUidIndex = **当前查看的玩家**（自己或观战目标），
+     * 阵亡玩家在下一帧 302 自动变成第一个存活玩家（p3 死后 302 self 3→4，且**没有**任何 c2s 观战请求）→
+     * 服务器要把阵亡者的 302/306 按"查看目标"来发，客户端才能自动观战队友。
+     */
+    static int viewIndexFor(String teamId, AutoChessBattleContext.Ctx bc, String uid) {
+        if (bc == null || bc.players == null || uid == null) {
+            return 1;
+        }
+        int n = Math.min(4, bc.players.size());
+        int self = 0;
+        AutoChessBattleContext.Player selfPl = null;
+        for (int i = 0; i < n; i++) {
+            AutoChessBattleContext.Player p = bc.players.get(i);
+            if (p != null && uid.equals(p.uidStr)) {
+                self = i + 1;
+                selfPl = p;
+                break;
+            }
+        }
+        if (self == 0) {
+            return 1;
+        }
+        KindState st = kindState(teamId);
+        Integer mv = st.obView.get(uid);
+        if (mv != null && mv >= 1 && mv <= n && mv != self && isAlivePlayer(bc.players.get(mv - 1))) {
+            return mv;                              // 手动 355 查看某存活玩家
+        }
+        if (!isAlivePlayer(selfPl)) {
+            for (int i = 0; i < n; i++) {
+                if (isAlivePlayer(bc.players.get(i))) {
+                    return i + 1;                   // 阵亡：自动看第一个存活玩家（官方行为）
+                }
+            }
+        }
+        return self;
+    }
+
+    /**
+     * DeadAutoObDn：{@code u8 obIndex | i32 state(AutoChessGameStateType) | preparation(Prep 块，同 306)}。
+     * 客户端收到后 SetDeadObIndex(obIndex) 并自动进入观战（观战第一个存活玩家）；阵亡后每次阶段推进都会补发。
+     */
+    static void sendDeadAutoOb(ChannelHandlerContext ctx, String teamId, String uid,
+                               AutoChessBattleContext.Ctx bc, int stateKind) {
+        if (teamId == null || uid == null || bc == null || bc.players == null) {
+            return;
+        }
+        int obIndex = 0;
+        for (int i = 0; i < bc.players.size(); i++) {
+            if (isAlivePlayer(bc.players.get(i))) {
+                obIndex = i + 1;
+                break;
+            }
+        }
+        if (obIndex <= 0) {
+            return;
+        }
+        AutoChessBattleFrames.Prep prep = AutoChessServerRules.prepForIndex(teamId, obIndex);
+        if (prep == null) {
+            return;
+        }
+        ByteBuf p = Unpooled.buffer(64 + 512);
+        p.writeByte(obIndex);
+        p.writeInt(stateKind);
+        ByteBuf tmp = AutoChessBattleFrames.build306(prep);
+        try {
+            p.writeBytes(tmp, tmp.readerIndex(), tmp.readableBytes());
+        } finally {
+            tmp.release();
+        }
+        sendToUid(teamId, uid, DEAD_AUTO_OB_DN, p);
+        ArknightsApplication.LOGGER.info("[autochess][battle] 推 {} DeadAutoObDn → uid={} obIndex={} state={} team={}",
+                DEAD_AUTO_OB_DN, uid, obIndex, stateKind, teamId);
+    }
+
     static void pushStep(ChannelHandlerContext ctx, String teamId, String uid,
                          AutoChessBattleContext.Ctx bc, int round, int kind) {
+        pushStep(ctx, teamId, uid, bc, round, kind, true);
+    }
+
+    /**
+     * @param sendPrep306 是否在 302 之后跟发 306。官方抓包 2612211305/1307：战斗阶段（kind4/6）不跟 306，
+     *                    只有准备阶段/重连准备态需要 306；战斗重连回放传 false，避免客户端从战斗界面被切回准备界面。
+     */
+    static void pushStep(ChannelHandlerContext ctx, String teamId, String uid,
+                         AutoChessBattleContext.Ctx bc, int round, int kind, boolean sendPrep306) {
+        pushStep(ctx, teamId, uid, bc, round, kind, sendPrep306, null);
+    }
+
+    /**
+     * @param onlyUid 非空 = 只给该玩家发 302（战斗重连回放：不要把 302 kind4 再广播给正在战斗的队友，避免队友重进战斗界面）
+     */
+    static void pushStep(ChannelHandlerContext ctx, String teamId, String uid,
+                         AutoChessBattleContext.Ctx bc, int round, int kind, boolean sendPrep306,
+                         String onlyUid) {
         int selfIndex = 1;
         java.util.List<AutoChessBattleContext.Player> players =
                 bc == null ? new java.util.ArrayList<>() : bc.players;
@@ -4242,14 +6110,20 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             if (pl == null || pl.uidStr == null) {
                 continue;
             }
-            ByteBuf one = build302Full(i + 1, kind, round, players, needEnemy ? enemyKey : null, modeId,
+            if (onlyUid != null && !onlyUid.equals(pl.uidStr)) {
+                continue;
+            }
+            // 2026-12-20 真机（049 阵亡观战）：302 首字节 = 当前查看目标；阵亡者自动看第一个存活玩家
+            // （官方 p3 死后 302 self 3→4，无需 c2s 请求/Dn 包）；手动 355 观战也走同一 view。
+            int view = viewIndexFor(teamId, bc, pl.uidStr);
+            ByteBuf one = build302Full(view, kind, round, players, needEnemy ? enemyKey : null, modeId,
                     bossId, escapedCount, escapedList, hpCosts, deadline, null, teamId);
             sendToUid(teamId, pl.uidStr, AutoChessProtocol.STEP, one);
-            ArknightsApplication.LOGGER.info("[autochess][battle] pushStep 302→uid={} selfIndex={} kind={} round={} team={}",
-                    pl.uidStr, i + 1, kind, round, teamId);
+            ArknightsApplication.LOGGER.info("[autochess][battle] pushStep 302→uid={} selfIndex={} view={} kind={} round={} team={}",
+                    pl.uidStr, i + 1, view, kind, round, teamId);
             sent302++;
         }
-        if (sent302 == 0) {
+        if (sent302 == 0 && onlyUid == null) {
             ByteBuf p = build302Full(selfIndex, kind, round, players, needEnemy ? enemyKey : null, modeId,
                     bossId, escapedCount, escapedList, hpCosts, deadline, null, teamId);
             broadcast(teamId, ctx, AutoChessProtocol.STEP, p);
@@ -4266,8 +6140,11 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         }
         // 302 之后：310（16B×n 单玩家增量 + 30B/58B 全房间快照）+ 366 0x0012 ack
         pushBoardStatus(ctx, teamId, bc, kind);
-        // 306 = 自视角 Prep 快照：阶段变化时下发（每个玩家只收自己那一份）
-        pushSelfPreps(ctx, teamId, bc, round, modeId);
+        // 306 = 自视角 Prep 快照：阶段变化时下发（每个玩家只收自己那一份）；
+        // 战斗（kind4/6）不跟 306（官方 1305/1307 战斗帧后无 306；重连战斗由 replay 传 false 再兜一层）
+        if (sendPrep306 && (kind == 2 || kind == 3)) {
+            pushSelfPreps(ctx, teamId, bc, round, modeId);
+        }
         // 366 0x0002 = 商店升级广播（int 参数 = 新商店等级）
         pushShopUpgradeAcks(ctx, teamId, bc);
         // 2026-12-19：kind2 不再预推 332（官方 332 只在 331 选人后逐条推；初始 choice=-1/255 在 f6 playersQueue）。
@@ -4301,14 +6178,37 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 continue;
             }
             try {
-                AutoChessBattleFrames.Prep prep = AutoChessServerRules.prepForIndex(teamId, i + 1);
+                // 2026-12-20 观战：306 发「当前查看目标」的 Prep（阵亡者=第一个存活玩家；手动 355=被观察者）
+                int view = viewIndexFor(teamId, bc, pl.uidStr);
+                AutoChessBattleFrames.Prep prep = AutoChessServerRules.prepForIndex(teamId, view);
                 ByteBuf p = prep != null ? AutoChessBattleFrames.build306(prep)
-                        : AutoChessBattleFrames.build306(bc, i + 1, round, 0, maxDep);
+                        : AutoChessBattleFrames.build306(bc, view, round, 0, maxDep);
                 sendToUid(teamId, pl.uidStr, PREP_STATUS, p);
             } catch (Exception e) {
-                ArknightsApplication.LOGGER.warn("[autochess][battle] 推 306 失败 uidIndex={}: {}",
-                        i + 1, e.toString());
+                ArknightsApplication.LOGGER.warn("[autochess][battle] 推 306 失败 uid={}: {}",
+                        pl.uidStr, e.toString());
             }
+        }
+    }
+
+    /** 2026-12-21：只给指定玩家发 306（重连回放用；官方 1307 重连时 306 只发重连者本人）。 */
+    static void sendSelfPrep306(String teamId, String uid, AutoChessBattleContext.Ctx bc, int round) {
+        if (teamId == null || uid == null) {
+            return;
+        }
+        int idx = selfIndexOf(bc, uid);
+        if (idx <= 0) {
+            idx = 1;
+        }
+        try {
+            AutoChessBattleFrames.Prep prep = AutoChessServerRules.prepForIndex(teamId, idx);
+            ByteBuf p = prep != null ? AutoChessBattleFrames.build306(prep)
+                    : AutoChessBattleFrames.build306(bc, idx, round, 0, maxDeploymentCnt());
+            sendToUid(teamId, uid, PREP_STATUS, p);
+            ArknightsApplication.LOGGER.info("[autochess][battle] 重连 306→uid={} idx={} round={} real={} team={}",
+                    uid, idx, round, prep != null, teamId);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] 重连推 306 失败 uid=" + uid + ": " + e);
         }
     }
 
@@ -4511,6 +6411,21 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 }
             }
         }
+        // 波次表缺失时按 config.modes[mode].bossRound / lastRound 兜底（单人 funny r9、training r4 等）
+        try {
+            JSONObject mc = modeCfg(modeId);
+            if (mc != null) {
+                int br = mc.getIntValue("bossRound");
+                int lr = mc.getIntValue("lastRound");
+                if (br > 0 && round == br) {
+                    return true;
+                }
+                if (br <= 0 && lr > 0 && round == lr) {
+                    return true;
+                }
+            }
+        } catch (Exception ignore) {
+        }
         return false;
     }
 
@@ -4637,16 +6552,61 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                     }
                     case AutoChessProtocol.AUTH -> {
                         uid = AutoChessProtocol.readStr(body);
-                        AutoChessBattleContext.Ctx bc = null;
+                        String reqTeam = null;
+                        String reqToken = null;
                         try {
-                            bc = AutoChessBattleContext.resolve(Long.parseLong(uid));
+                            if (body.readableBytes() >= 2) {
+                                reqTeam = AutoChessProtocol.readStr(body);
+                            }
+                            if (body.readableBytes() >= 2) {
+                                reqToken = AutoChessProtocol.readStr(body);
+                            }
+                        } catch (Exception ignore) {
+                        }
+                        AutoChessBattleContext.Ctx bc = null;
+                        long authUid = 0L;
+                        try {
+                            authUid = Long.parseLong(uid);
+                            bc = AutoChessBattleContext.resolve(authUid);
+                            // 2026-12-21：房间表过期/服重启后内存无 ctx → 用 DB 局内快照恢复（重连发回当前状态）
+                            if (bc == null) {
+                                bc = AutoChessServerRules.restoreFromDb(authUid, reqTeam);
+                            }
                         } catch (Exception ignore) {
                         }
                         int want = bc == null ? 0 : bc.players.size();
                         teamId = bc == null ? null : bc.teamId;
+                        // 重连/上线：把玩家状态从 MISS_CONN 恢复 ONLINE（回放 310 会同步给其他玩家）
+                        if (bc != null && uid != null) {
+                            AutoChessBattleContext.Player pAuth = AutoChessBattleContext.playerOf(bc, uid);
+                            if (pAuth != null && !pAuth.quit) {
+                                pAuth.connectState = 1;
+                            }
+                        }
                         join(teamId, ctx);
                         if (uid != null) {
                             CHANNEL_UID.put(ctx.channel(), uid);
+                        }
+                        if (teamId != null) {
+                            CHANNEL_TEAM.put(ctx.channel(), teamId);
+                        }
+                        // 2026-12-21：在线状态/参战行生命周期（旧实现 connect 永远 0、玩家行永不删）
+                        if (bc != null && authUid > 0L && teamId != null) {
+                            try {
+                                com.hypergryph.arknights.core.dao.autochessBattleDao.joinBattle(
+                                        teamId, authUid, reqToken == null || reqToken.isEmpty() ? ("auth-" + uid) : reqToken);
+                                com.hypergryph.arknights.core.dao.autochessBattleDao.setConnect(teamId, authUid, true);
+                                AutoChessRules rAuth = AutoChessServerRules.get(teamId);
+                                AutoChessPlayerState psAuth = rAuth == null || rAuth.state() == null ? null
+                                        : rAuth.state().player(uid);
+                                if (psAuth != null) {
+                                    com.hypergryph.arknights.core.dao.autochessBattleDao.setHp(
+                                            teamId, authUid, Math.max(0, psAuth.lp));
+                                }
+                            } catch (Exception eConn) {
+                                ArknightsApplication.LOGGER.warn("[autochess][battle] AUTH 更新在线状态失败 uid={} team={}: {}",
+                                        uid, teamId, eConn.toString());
+                            }
                         }
                         ArknightsApplication.LOGGER.info("[autochess][battle] auth uid=" + uid
                                 + " bodyLen=" + body.readableBytes()
@@ -4829,6 +6789,221 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                             pushSelfPrepOne(ctx, teamId, uid, bcS, roundS);
                         }
                     }
+                    case 335 -> {                                // 335：c2s SelfBattleKillEnemyUp（自战击杀：enemyInstId, attackerInstId, damageSrc）
+                        AutoChessBattleContext.Ctx bcK = resolveCtx(uid);
+                        int idxK = Math.max(1, Math.min(4, selfIndexOf(bcK, uid)));
+                        int baseK = body.readerIndex();
+                        int lenK = body.readableBytes();
+                        int enemyK = lenK >= 4 ? body.getInt(baseK) : 0;
+                        int attackerK = lenK >= 8 ? body.getInt(baseK + 4) : -1;
+                        int dmgK = lenK >= 9 ? body.getUnsignedByte(baseK + 8) : 0;
+                        KindState stK = kindState(teamId);
+                        int roundK = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
+                        int ownerK = idxK;
+                        boolean addedK;
+                        int cntK;
+                        synchronized (stK) {
+                            // 2026-12-20：335=自战击杀；归属按 f9 的 enemyInstId→owner 反查（观测者/代报也归对玩家）
+                            Map<Integer, int[]> imK = getSelfInstMap(teamId, bcK, stK, roundK);
+                            int[] mK = imK == null ? null : imK.get(enemyK);
+                            if (mK != null && mK[0] >= 1 && mK[0] <= 4) {
+                                ownerK = mK[0];
+                            }
+                            addedK = stK.selfKillIds[ownerK].add(enemyK);
+                            cntK = ++stK.selfKills[idxK];
+                        }
+                        if (cntK <= 2 || cntK % 25 == 0) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 335 自战击杀 uid={} idx={} enemyInst={} owner={} 新增={} attacker={} dmgSrc={}（累计击杀 {}）team={}",
+                                    uid, idxK, enemyK, ownerK, addedK, attackerK, dmgK, cntK, teamId);
+                        }
+                    }
+                    case 337 -> {                                // 337：c2s SelfBattleEnemyEscapeUp（自战漏怪：enemyInstId, isToken）
+                        AutoChessBattleContext.Ctx bcE = resolveCtx(uid);
+                        int idxE = Math.max(1, Math.min(4, selfIndexOf(bcE, uid)));
+                        int baseE = body.readerIndex();
+                        int lenE = body.readableBytes();
+                        int enemyE = lenE >= 4 ? body.getInt(baseE) : 0;
+                        int tokE = lenE >= 5 ? body.getUnsignedByte(baseE + 4) : 0;
+                        KindState stE = kindState(teamId);
+                        int roundE = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
+                        int ownerE = idxE;
+                        boolean addedE;
+                        int cntE;
+                        synchronized (stE) {
+                            // 2026-12-20：漏怪归属按 f9 的 enemyInstId→owner 反查（观察者/代报也归对玩家）
+                            Map<Integer, int[]> imE = getSelfInstMap(teamId, bcE, stE, roundE);
+                            int[] mE = imE == null ? null : imE.get(enemyE);
+                            if (mE != null && mE[0] >= 1 && mE[0] <= 4) {
+                                ownerE = mE[0];
+                            }
+                            // 官方 337 的漏怪统一进 selfLeakIds；仅 isToken=1 时再记 token 标记（inferSelfEscaped 用 token 标志区分）
+                            addedE = stE.selfLeakIds[ownerE].add(enemyE);
+                            if (tokE != 0) {
+                                stE.selfLeakTokenIds[ownerE].add(enemyE);
+                            }
+                            cntE = ++stE.selfEscapes[idxE];
+                        }
+                        if (cntE <= 2 || cntE % 10 == 0) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 337 自战漏怪 uid={} idx={} enemyInst={} owner={} isToken={} 新增={}（累计漏怪 {}）team={}",
+                                    uid, idxE, enemyE, ownerE, tokE, addedE, cntE, teamId);
+                        }
+                    }
+                    case 371 -> {                                // 371：c2s SelfBattleInfoUp（自战状态周期上报：round | charBattleStatus | checkMeta）
+                        AutoChessBattleContext.Ctx bcI = resolveCtx(uid);
+                        int idxI = Math.max(1, Math.min(4, selfIndexOf(bcI, uid)));
+                        int baseI = body.readerIndex();
+                        int lenI = body.readableBytes();
+                        int roundI = lenI >= 1 ? body.getUnsignedByte(baseI) : 0;
+                        int nI = lenI >= 3 ? body.getUnsignedShort(baseI + 1) : 0;
+                        int offI = 3;
+                        ArrayList<int[]> statI = new ArrayList<>();
+                        for (int i = 0; i < nI && offI + 7 <= lenI; i++, offI += 7) {
+                            statI.add(new int[]{body.getInt(baseI + offI),
+                                    body.getUnsignedByte(baseI + offI + 4),
+                                    body.getUnsignedByte(baseI + offI + 5),
+                                    body.getUnsignedByte(baseI + offI + 6)});
+                        }
+                        int mI = offI + 2 <= lenI ? body.getUnsignedShort(baseI + offI) : 0;
+                        offI += 2;
+                        ArrayList<int[]> metaI = new ArrayList<>();
+                        for (int i = 0; i < mI && offI + 12 <= lenI; i++, offI += 12) {
+                            metaI.add(new int[]{body.getInt(baseI + offI), body.getInt(baseI + offI + 4), body.getInt(baseI + offI + 8)});
+                        }
+                        JSONObject infoI = new JSONObject(true);
+                        infoI.put("round", roundI);
+                        infoI.put("charStatusCount", statI.size());
+                        infoI.put("metaCount", metaI.size());
+                        JSONArray arrI = new JSONArray();
+                        for (int[] st : statI) {
+                            JSONObject o = new JSONObject(true);
+                            o.put("instId", st[0]);
+                            o.put("hpRatio", st[1]);
+                            o.put("spRatio", st[2]);
+                            o.put("respawnRatio", st[3]);
+                            arrI.add(o);
+                        }
+                        infoI.put("charBattleStatus", arrI);
+                        KindState stI = kindState(teamId);
+                        int cntI;
+                        synchronized (stI) {
+                            cntI = ++stI.infoUps[idxI];
+                            stI.lastSelfBattleInfo = infoI;
+                        }
+                        if (cntI <= 2 || cntI % 20 == 0) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 371 SelfBattleInfoUp uid={} idx={} round={} chars={} meta={}（累计 {} 次；已存 lastSelfBattleInfo）team={}",
+                                    uid, idxI, roundI, statI.size(), metaI.size(), cntI, teamId);
+                        }
+                    }
+                    case 341 -> {                                // 341：c2s ActionUp（Boss 战 step 同步：seq | uidIndex | nActions | actions）
+                        // 2026-12-20 官服语义（_S_opsA.md §3.1）：服务器**不原样回灌** 341，而是翻译成 348 的 7/8/9/20：
+                        //   op1 ENEMY_KILLED → op7 ENEMY_FINISHED（+5 tick）；op3 COST_BOSS_HP → 扣共享血池 → op8 BOSS_STATE_CHANGED；
+                        //   op11 CHAR_BATTLE_STATUS 记录；op12 ADD_BOND_LAYER → 写规则盟约层。
+                        AutoChessBattleContext.Ctx bcA = resolveCtx(uid);
+                        int idxA = Math.max(1, Math.min(4, selfIndexOf(bcA, uid)));
+                        int baseA = body.readerIndex();
+                        int lenA = body.readableBytes();
+                        int seqA = lenA >= 4 ? body.getInt(baseA) : 0;
+                        int uidA = lenA >= 5 ? body.getUnsignedByte(baseA + 4) : 0;
+                        int nActA = lenA >= 7 ? body.getUnsignedShort(baseA + 5) : 0;
+                        List<int[]> actsA = new ArrayList<>();
+                        int offA = 7;
+                        for (int i = 0; i < nActA && offA + 3 <= lenA; i++) {
+                            int opA = body.getUnsignedByte(baseA + offA);
+                            int npA = body.getUnsignedShort(baseA + offA + 1);
+                            if (offA + 3 + 4 * npA > lenA) {
+                                break;
+                            }
+                            int[] row = new int[1 + npA];
+                            row[0] = opA;
+                            for (int k = 0; k < npA; k++) {
+                                row[k + 1] = body.getInt(baseA + offA + 3 + 4 * k);
+                            }
+                            actsA.add(row);
+                            offA += 3 + 4 * npA;
+                        }
+                        processBoss341(teamId, uid, idxA, bcA, seqA, uidA, nActA, actsA);
+                    }
+                    case 367 -> {                                // 367：c2s HelpBattleKillEnemyUp（协战击杀 11B：enemyInstId u32 | isToken u8 | killedByPlayer u8 | attackerInstId u32 | damageSrc u8）
+                        AutoChessBattleContext.Ctx bcHK = resolveCtx(uid);
+                        int idxHK = Math.max(1, Math.min(4, selfIndexOf(bcHK, uid)));
+                        int baseHK = body.readerIndex();
+                        int lenHK = body.readableBytes();
+                        int enemyHK = lenHK >= 4 ? body.getInt(baseHK) : 0;
+                        int tokHK = lenHK >= 5 ? body.getUnsignedByte(baseHK + 4) : 0;
+                        int killedByHK = lenHK >= 6 ? body.getUnsignedByte(baseHK + 5) : 0;
+                        int attackerHK = lenHK >= 10 ? body.getInt(baseHK + 6) : -1;
+                        int dmgHK = lenHK >= 11 ? body.getUnsignedByte(baseHK + 10) : 0;
+                        KindState stHK = kindState(teamId);
+                        boolean addedHK;
+                        int cntHK;
+                        synchronized (stHK) {
+                            addedHK = stHK.helpKillIds.add(enemyHK);
+                            cntHK = ++stHK.helpKills[idxHK];
+                        }
+                        if (cntHK <= 2 || cntHK % 10 == 0) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 367 协战击杀 uid={} idx={} enemyInst={} 新增={} isToken={} killedByPlayer={} attacker={} dmgSrc={}（累计 {}）team={}",
+                                    uid, idxHK, enemyHK, addedHK, tokHK, killedByHK, attackerHK, dmgHK, cntHK, teamId);
+                        }
+                    }
+                    case 369 -> {                                // 369：c2s HelpBattleEnemyEscapeUp（协战再漏：enemyInstId, isToken）
+                        AutoChessBattleContext.Ctx bcHE = resolveCtx(uid);
+                        int idxHE = Math.max(1, Math.min(4, selfIndexOf(bcHE, uid)));
+                        int baseHE = body.readerIndex();
+                        int lenHE = body.readableBytes();
+                        int enemyHE = lenHE >= 4 ? body.getInt(baseHE) : 0;
+                        int tokHE = lenHE >= 5 ? body.getUnsignedByte(baseHE + 4) : 0;
+                        KindState stHE = kindState(teamId);
+                        boolean addedHE;
+                        int cntHE;
+                        synchronized (stHE) {
+                            addedHE = stHE.helpLeakIds.add(enemyHE);
+                            cntHE = ++stHE.helpEscapes[idxHE];
+                        }
+                        if (cntHE <= 2 || cntHE % 10 == 0) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 369 协战再漏 uid={} idx={} enemyInst={} 新增={} isToken={}（累计 {}）team={}",
+                                    uid, idxHE, enemyHE, addedHE, tokHE, cntHE, teamId);
+                        }
+                    }
+                    case 339 -> {                                // 339：c2s SelfBattleAddBondUp（客户端战斗计算的盟约叠层上报）
+                        // 布局（官方 046/049 实测）：u32 sourceInstId | u16 reqSeq | u16 n |
+                        //   n×{u8 isTemp | u8 bondIdentifier | u16 addCount | u16 totalCount}
+                        AutoChessBattleContext.Ctx bcB = resolveCtx(uid);
+                        int roundB = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
+                        int lenB = body.readableBytes();
+                        int baseB = body.readerIndex();
+                        int srcB = lenB >= 8 ? body.getInt(baseB) : 0;
+                        int seqB = lenB >= 8 ? body.getUnsignedShort(baseB + 4) : 0;
+                        int nB = lenB >= 8 ? body.getUnsignedShort(baseB + 6) : 0;
+                        List<int[]> entriesB = new ArrayList<>();
+                        int pB = baseB + 8;
+                        for (int i = 0; i < nB && pB + 6 <= baseB + lenB; i++, pB += 6) {
+                            int isT = body.getUnsignedByte(pB);
+                            int bid = body.getUnsignedByte(pB + 1);
+                            int add = body.getUnsignedShort(pB + 2);
+                            int tot = body.getUnsignedShort(pB + 4);
+                            entriesB.add(new int[]{isT, bid, add, tot});
+                        }
+                        AutoChessRules rB = teamId == null ? null : AutoChessServerRules.get(teamId);
+                        boolean okB = false;
+                        String msgB = "";
+                        if (rB != null && bcB != null) {
+                            AutoChessResult resB = rB.applyBondStackAdd(uid, srcB, entriesB);
+                            okB = resB.ok;
+                            msgB = resB.message;
+                            AutoChessServerRules.syncCtx(bcB, rB);
+                        }
+                        StringBuilder sbB = new StringBuilder();
+                        for (int[] e : entriesB) {
+                            sbB.append(" {").append(e[0] != 0 ? "tmp" : "persist").append(" id=").append(e[1])
+                                    .append(" +").append(e[2]).append(" =").append(e[3]).append("}");
+                        }
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 339 SelfBattleAddBondUp uid={} src={} seq={} n={} real={} ok={} msg={} entries={} team={}",
+                                uid, srcB, seqB, nB, rB != null, okB, msgB, sbB.toString().trim(), teamId);
+                        if (okB && teamId != null && bcB != null) {
+                            // 叠层变了 → 广播操作者 306（Prep.bonds 的 stackPersistCnt/stackTmpCnt），双方 HUD 同步
+                            pushSelfPrepOne(ctx, teamId, uid, bcB, roundB);
+                        }
+                    }
                     case 331 -> {                                // 331：c2s SpPreparationPickUp（1B slotId；SP 回合选人）
                         int slot331 = body.readableBytes() >= 1 ? body.getUnsignedByte(body.readerIndex()) : 0;
                         AutoChessBattleContext.Ctx bcC = resolveCtx(uid);
@@ -4836,53 +7011,108 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         int roundC = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
                         AutoChessRules rC = AutoChessServerRules.get(teamId);
                         boolean okC = true;
+                        boolean grantedC = false;
                         String msgC = "";
-                        if (rC != null && bcC != null) {
+                        // 2026-12-20 真机（SP 机遇界面死亡的人为什么也要选）：阵亡/观战者不参与 SP 选人：
+                        // 不发道具、不记 332、不计入「已选人数」，服务器只等存活玩家选完/超时。
+                        boolean aliveC = bcC != null && selfC >= 1 && selfC <= bcC.players.size()
+                                && isAlivePlayer(bcC.players.get(selfC - 1));
+                        if (!aliveC) {
+                            okC = false;
+                            msgC = "玩家已淘汰/观战中：不参与 SP 选人";
+                        } else if (rC != null && bcC != null) {
                             AutoChessResult res = rC.pickChoice(uid, slot331);
                             okC = res.ok;
                             msgC = res.message;
+                            // 2026-12-20 真机（机变「选择道具」选了不给）：funny r3 equip_free_1 / normal r6 artifact_paid_1
+                            // 选中的 chess_item_* 免费发放给选择者（进装备行/暂存，可触发 2 合 1）；随后广播其最新 Prep。
+                            if (res.ok && "SP_CHOICE_RECORDED".equals(res.code)) {
+                                String modeG = AutoChessBattleContext.normMode(bcC.modeId);
+                                String spIdG = spChoiceEventOf(modeG, roundC);
+                                if (spIdG != null && (spIdG.startsWith("equip_free") || spIdG.startsWith("artifact_paid"))) {
+                                    String[] optsG = spOptionsOf(spIdG, modeG, roundC);
+                                    if (slot331 >= 0 && slot331 < optsG.length && optsG[slot331] != null
+                                            && optsG[slot331].startsWith("chess_item_")) {
+                                        AutoChessResult gr = rC.spGrantItem(uid, optsG[slot331]);
+                                        if (gr.ok) {
+                                            msgC = msgC + "；" + gr.message;
+                                            grantedC = true;
+                                        } else {
+                                            msgC = msgC + "；发放失败: " + gr.message;
+                                        }
+                                        ArknightsApplication.LOGGER.info("[autochess][battle] 331 SP 道具发放 uid={} slot={} item={} ok={} msg={} team={}",
+                                                uid, slot331, optsG[slot331], gr.ok, gr.message, teamId);
+                                    }
+                                }
+                            }
                             AutoChessServerRules.syncCtx(bcC, rC);
+                        }
+                        if (grantedC) {
+                            // 选到的道具要立刻进 Prep（装备行/暂存）并广播 306，否则客户端看不到/不能装备
+                            pushSelfPrepOne(ctx, teamId, uid, bcC, roundC);
+                        }
+                        if (!aliveC) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 331 来自已淘汰/观战玩家 uid={} slotId={} → 忽略（不计入 SP 选人，不发 332/道具）team={}",
+                                    uid, slot331, teamId);
                         }
                         ArknightsApplication.LOGGER.info("[autochess][battle] 331 SpPreparationPickUp uid={} slotId={} real={} ok={} msg={} team={}",
                                 uid, slot331, rC != null, okC, msgC, teamId);
                         // 2026-12-19 真机：官方 332 只在 331 后逐条广播：uidIndex=选择者 | choice=slotId | finTs=SP 截止 |
-                        // currQueueIndex=选人先后 1..n；全员选完 → 立刻 302 kind3（取消 kind2→kind3 兜底定时器）。
+                        // currQueueIndex=选人先后 1..n；存活玩家全选完 → 立刻 302 kind3（取消 kind2→kind3 兜底定时器）。
                         KindState stC = kindState(teamId);
                         String modeC = AutoChessBattleContext.normMode(bcC == null ? null : bcC.modeId);
                         boolean allPickedC = false;
-                        synchronized (stC) {
-                            if (teamId != null && stC.spRound == roundC && stC.phase == PHASE_IDLE) {
-                                if (stC.spPicked.add(selfC)) {
-                                    int queueIdx = stC.spPicked.size();
-                                    long finTs332 = phaseDeadlineFor(stC, 2, modeC, roundC);
-                                    broadcast(teamId, ctx, AutoChessBattleFrames.OP_332,
-                                            AutoChessBattleFrames.build332(selfC, slot331, queueIdx, finTs332));
-                                    ArknightsApplication.LOGGER.info("[autochess][battle] 331→332 SP 选人 uidIndex={} choice={} queue={} round={}（已选 {}/{}）team={}",
-                                            selfC, slot331, queueIdx, roundC, stC.spPicked.size(), teamSize(bcC), teamId);
-                                    if (stC.spPicked.size() >= Math.max(1, teamSize(bcC))) {
-                                        allPickedC = true;
-                                        cancelFuture(stC.spNextTimer);
-                                        stC.spNextTimer = null;
+                        int aliveCntC = aliveCount(bcC);
+                        if (aliveC) {
+                            synchronized (stC) {
+                                if (teamId != null && stC.spRound == roundC && stC.phase == PHASE_IDLE) {
+                                    if (stC.spPicked.add(selfC)) {
+                                        int queueIdx = stC.spPicked.size();
+                                        long finTs332 = phaseDeadlineFor(stC, 2, modeC, roundC);
+                                        broadcast(teamId, ctx, AutoChessBattleFrames.OP_332,
+                                                AutoChessBattleFrames.build332(selfC, slot331, queueIdx, finTs332));
+                                        ArknightsApplication.LOGGER.info("[autochess][battle] 331→332 SP 选人 uidIndex={} choice={} queue={} round={}（已选 {}/存活{}）team={}",
+                                                selfC, slot331, queueIdx, roundC, stC.spPicked.size(), aliveCntC, teamId);
+                                        if (aliveCntC <= 0 || stC.spPicked.size() >= aliveCntC) {
+                                            allPickedC = true;
+                                            cancelFuture(stC.spNextTimer);
+                                            stC.spNextTimer = null;
+                                        }
+                                    } else {
+                                        ArknightsApplication.LOGGER.info("[autochess][battle] 331 重复选人（该玩家本回合已选）uid={} round={} → 忽略", uid, roundC);
                                     }
                                 } else {
-                                    ArknightsApplication.LOGGER.info("[autochess][battle] 331 重复选人（该玩家本回合已选）uid={} round={} → 忽略", uid, roundC);
+                                    ArknightsApplication.LOGGER.info("[autochess][battle] 331 不在 SP 选人窗口（spRound={} phase={} round={}）→ 忽略 uid={}",
+                                            stC.spRound, phaseName(stC.phase), roundC, uid);
                                 }
-                            } else {
-                                ArknightsApplication.LOGGER.info("[autochess][battle] 331 不在 SP 选人窗口（spRound={} phase={} round={}）→ 忽略 uid={}",
-                                        stC.spRound, phaseName(stC.phase), roundC, uid);
                             }
                         }
                         if (allPickedC) {
-                            ArknightsApplication.LOGGER.info("[autochess][battle] SP 选人完成（{}/{}）→ 提前进 kind3 round={} team={}",
-                                    stC.spPicked.size(), teamSize(bcC), roundC, teamId);
+                            ArknightsApplication.LOGGER.info("[autochess][battle] SP 选人完成（存活 {}/{}）→ 提前进 kind3 round={} team={}",
+                                    stC.spPicked.size(), aliveCntC, roundC, teamId);
                             pushStep(ctx, teamId, uid, bcC, roundC, 3);
                             armPrepWait(ctx, teamId, uid, bcC, roundC);
                         }
                     }
-                    case 355 -> {                                // 355：c2s ObserveUp（1B obIndex；观察其他玩家）→ 306(被观察者)
+                    case DEAD_AUTO_OB_UP -> {                    // 356：c2s DeadAutoObUp（0B；阵亡后请求自动观战）
+                        // 官方 049 抓包：阵亡者无需 c2s 请求，服务器直接把后续 302 的 obUidIndex 设为存活队友；
+                        // 若真的收到该请求，则按当前 stage 重推一份 302（view=第一个存活玩家），不再发未经证实的 358。
+                        AutoChessBattleContext.Ctx bcD = resolveCtx(uid);
+                        int rdD = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
+                        int kdD = currentStateKind(teamId);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 356 DeadAutoObUp uid={} team={} → 重推 302（view=存活队友）round={} kind={}",
+                                uid, teamId, rdD, kdD);
+                        if (teamId != null && bcD != null) {
+                            pushStep(ctx, teamId, uid, bcD, rdD, kdD);
+                        }
+                    }
+                    case 355 -> {                                // 355：c2s ObserveUp（1B obIndex；观察其他玩家）→ 记录视角 + 306(被观察者)
                         int obIdx = body.readableBytes() >= 1 ? body.getUnsignedByte(body.readerIndex()) : 1;
                         AutoChessBattleContext.Ctx bcO = resolveCtx(uid);
                         int roundO = teamId == null ? 1 : ROUNDS.getOrDefault(teamId, 1);
+                        if (teamId != null && obIdx >= 1) {
+                            kindState(teamId).obView.put(uid == null ? "__none__" : uid, obIdx);
+                        }
                         ArknightsApplication.LOGGER.info("[autochess][battle] 355 ObserveUp uid={} obIndex={} team={}", uid, obIdx, teamId);
                         if (teamId != null && bcO != null) {
                             AutoChessBattleFrames.Prep prepO = AutoChessServerRules.prepForIndex(teamId, obIdx);
@@ -4891,7 +7121,10 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                             send(ctx, PREP_STATUS, pO);
                         }
                     }
-                    case 357 -> {                                // 357：c2s CancelObserveUp（0B；取消观察）→ 306(self)
+                    case 357 -> {                                // 357：c2s CancelObserveUp（0B；取消观察）→ 清视角 + 306(self)
+                        if (teamId != null) {
+                            kindState(teamId).obView.remove(uid == null ? "__none__" : uid);
+                        }
                         ArknightsApplication.LOGGER.info("[autochess][battle] 357 CancelObserveUp uid={} team={}", uid, teamId);
                         if (teamId != null) {
                             AutoChessBattleContext.Ctx bcO2 = resolveCtx(uid);
@@ -4954,13 +7187,28 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                                 msgPos = e.toString();
                             }
                         }
-                        ByteBuf p = Unpooled.buffer(8 + entryLen + 200);
-                        p.writeByte(self);                           // 328 uidIndex = 操作者
-                        p.writeShort(n);                             // nPositions
-                        p.writeBytes(entries);                       // PosUnit × n（与 327 多重集一致）
                         // 2026-12-19（ac-proto）：nUpdatedBonds 不能恒 0；给规则重算后的真实盟约（本模式 18/26 条，客户端按 id 取）
                         AutoChessBattleFrames.Prep prepPos = teamId == null ? null
                                 : AutoChessServerRules.prepForIndex(teamId, self);
+                        ByteBuf p = Unpooled.buffer(8 + entryLen + 300);
+                        p.writeByte(self);                           // 328 uidIndex = 操作者
+                        if (okPos || prepPos == null) {
+                            p.writeShort(n);                         // nPositions
+                            p.writeBytes(entries);                   // PosUnit × n（与 327 多重集一致）
+                        } else {
+                            // 2026-12-21 真机：327 被规则拒绝（如超编/非法格）时，不能把被拒请求原样 328 echo 给客户端——
+                            // 客户端会先乐观摆位，再被随后的 306 旧站位打回，表现为「放不上去 / 刷新商店后弹回旧站位」。
+                            // 这里回推服务端当前真实站位，客户端立即回滚到与 306 一致的状态。
+                            List<AutoChessBattleFrames.PosUnit> cur = prepPos.positions == null
+                                    ? java.util.Collections.emptyList() : prepPos.positions;
+                            p.writeShort(cur.size());
+                            for (AutoChessBattleFrames.PosUnit u : cur) {
+                                p.writeInt(u.instId);
+                                p.writeInt(u.position);
+                                p.writeByte(u.direction & 0xFF);
+                                p.writeByte(u.chessType & 0xFF);
+                            }
+                        }
                         if (prepPos != null) {
                             writeBondList(p, prepPos.bonds);
                         } else {
@@ -5066,9 +7314,80 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         ArknightsApplication.LOGGER.info("[autochess][battle] 378 QuickViewUp → 379 QuickViewDn 人数={} len={} uid={} team={}",
                                 teamSize(bcQ), p379.readableBytes(), uid, teamId);
                     }
+                    case 372 -> {                                   // 372 = 单人模式退出（AutoChessBattleSceneQuitUp，空包）
+                        // 与多人 105「退出前通知」同协议：回 110(0x07) 并关闭对局 TCP；
+                        // 客户端随后走 HTTP（multiBattleFinish；若为放弃还会 quitGame/settleGame）。
+                        // 2026-12-21 真机：372 既是「暂退」也是「放弃」的前置——不能在这里结束对局/清快照，
+                        // 否则暂退后没有恢复数据。这里只同步落一次快照；是否结束由后续 HTTP quitGame 决定。
+                        AutoChessBattleContext.Ctx bcQ = teamId == null ? null : resolveCtx(uid);
+                        boolean singleQ = bcQ != null && bcQ.modeId != null && bcQ.modeId.startsWith("mode_single_");
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 372 单人退出 uid={} team={} single={} → 回 110(0x07) 并关闭 TCP（暂退保留快照/等待 HTTP quitGame 区分放弃）",
+                                uid, teamId, singleQ);
+                        try {
+                            if (teamId != null) {
+                                AutoChessServerRules.saveSnapshotNow(teamId);
+                            }
+                        } catch (Exception ignore) {
+                        }
+                        ByteBuf p110 = Unpooled.buffer(1);
+                        p110.writeByte(0x07);
+                        send(ctx, 110, p110);
+                        ctx.flush();
+                        ctx.executor().schedule(() -> ctx.close(), 150, java.util.concurrent.TimeUnit.MILLISECONDS);
+                    }
                     case 105 -> {                                   // 105 = 退出前通知（退出 TCP 帧）：回 110(07) 并关闭连接
                         ArknightsApplication.LOGGER.info("[autochess][battle] 105 退出前通知 uid={} team={} → 回 110(0x07) 并关闭 TCP",
                                 uid, teamId);
+                        // 2026-12-21：多人对局中有人退出 ≠ 全队结束：
+                        //   · 还有存活队友 → 退出者 QUIT(gameFinish=1/connectState=3/hp=0/alive=false)，其战斗/漏怪/协战/ready 不再计入；
+                        //     给剩余玩家同步 310/302 + 房间 802 + 房主移交；团队对局继续（不 clear ctx/rules，不 finish 对局行，不清队友 battleInfo）。
+                        //   · 单人 / 没有其他存活玩家 → 沿用整局清理（battleInfo/房间/玩家行/ctx/rules 全清，不结算）。
+                        boolean multiContinue105 = false;
+                        long u105 = 0L;
+                        try {
+                            u105 = Long.parseLong(uid);
+                            if (teamId != null) {
+                                multiContinue105 = hasOtherActivePlayers(teamId, u105);
+                            }
+                        } catch (Exception ignore) {
+                        }
+                        if (multiContinue105) {
+                            ArknightsApplication.LOGGER.info("[autochess][battle] 105 多人对局中退出 uid={} team={} → 标记 QUIT 并同步剩余玩家；团队对局继续",
+                                    uid, teamId);
+                            try {
+                                handlePlayerExit(ctx, teamId, uid, "105 客户端放弃", true);
+                                com.hypergryph.arknights.game.autoChessPerm.clearPlayerBattleInfoOnly(u105, "105 客户端放弃");
+                                com.hypergryph.arknights.game.autoChessPerm.markMultiQuit(u105);
+                            } catch (Exception e105) {
+                                ArknightsApplication.LOGGER.warn("[autochess][battle] 105 多人退出处理失败 uid={}: {}",
+                                        uid, e105.toString());
+                            }
+                        } else {
+                            // 单人 / 多人但已无其他存活玩家：整局清理（不结算）
+                            try {
+                                if (u105 > 0L) {
+                                    com.hypergryph.arknights.game.autoChessPerm.clearBattleStateForUid(
+                                            u105, "105 客户端放弃", teamId);
+                                }
+                            } catch (Exception e105) {
+                                ArknightsApplication.LOGGER.warn("[autochess][battle] 105 清理 battleInfo 失败 uid={}: {}",
+                                        uid, e105.toString());
+                            }
+                            if (teamId != null) {
+                                try {
+                                    AutoChessBattleContext.Ctx c105 = AutoChessBattleContext.byTeam(teamId);
+                                    boolean soloTeam = c105 == null || c105.modeId == null
+                                            || c105.modeId.startsWith("mode_single_");
+                                    boolean othersLive = com.hypergryph.arknights.game.autochessRoom.RoomServer.hasLiveRoom(teamId);
+                                    if (soloTeam || !othersLive) {
+                                        AutoChessBattleContext.clear(teamId);
+                                        AutoChessServerRules.remove(teamId);
+                                        com.hypergryph.arknights.game.autochessRoom.RoomServer.SOLO_GROUP.remove(teamId);
+                                    }
+                                } catch (Exception ignored) {
+                                }
+                            }
+                        }
                         ByteBuf p110 = Unpooled.buffer(1);
                         p110.writeByte(0x07);                       // 官方 110 关闭原因 = 07
                         send(ctx, 110, p110);
@@ -5098,7 +7417,26 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
 
         @Override
         public void channelInactive(ChannelHandlerContext ctx) throws Exception {
-            CHANNEL_UID.remove(ctx.channel());
+            String uIn = CHANNEL_UID.remove(ctx.channel());
+            String tIn = CHANNEL_TEAM.remove(ctx.channel());
+            if (uIn != null && tIn != null) {
+                try {
+                    long uidIn = Long.parseLong(uIn);
+                    // 2026-12-21：在线状态落库（旧实现从不更新 connect）＋断线前同步落一次局内快照
+                    com.hypergryph.arknights.core.dao.autochessBattleDao.setConnect(tIn, uidIn, false);
+                    // 掉线：标记 MISS_CONN 并给其他玩家推 310 全房间快照同步（可重连；不是 QUIT）
+                    markConnectState(tIn, uIn, 2);
+                    AutoChessRules rIn = AutoChessServerRules.get(tIn);
+                    if (rIn != null && rIn.state() != null && rIn.state().round > 0 && !rIn.state().ended) {
+                        AutoChessServerRules.saveSnapshotNow(tIn);
+                        ArknightsApplication.LOGGER.info("[autochess][battle] 连接断开 uid={} team={} → connect=0，已落快照 round={} phase={}",
+                                uIn, tIn, rIn.state().round, phaseNameSafe(tIn));
+                    }
+                } catch (Exception eIn) {
+                    ArknightsApplication.LOGGER.warn("[autochess][battle] channelInactive 清理失败 uid={} team={}: {}",
+                            uIn, tIn, eIn.toString());
+                }
+            }
             super.channelInactive(ctx);
         }
     }

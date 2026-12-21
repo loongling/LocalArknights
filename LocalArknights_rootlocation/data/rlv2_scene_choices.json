@@ -1,0 +1,7038 @@
+{
+"scenes": {
+"scene_ro6_res5_enter": {
+"choices": [
+"choice_ro6_res5_1",
+"choice_ro6_res5_2",
+"choice_ro6_res5_3"
+],
+"additional": {
+"choice_ro6_res5_1": {},
+"choice_ro6_res5_2": {},
+"choice_ro6_res5_3": {}
+}
+},
+"scene_ro6_res5_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_wish_enter": {
+"choices": [
+"choice_ro6_wish_1",
+"choice_ro6_wish_2",
+"choice_ro6_wish_8"
+],
+"additional": {
+"choice_ro6_wish_1": {
+"rewards": [
+{
+"id": "rogue_6_relic_legacy_130",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro6_wish_2": {
+"rewards": [
+{
+"id": "rogue_6_relic_cargo_18",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro6_wish_8": {}
+}
+},
+"scene_ro6_wish_3": {
+"choices": [
+"choice_ro6_wish_9",
+"choice_ro6_wish_10"
+],
+"additional": {
+"choice_ro6_wish_9": {
+"rewards": [
+{
+"id": "rogue_6_relic_fight_13",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro6_wish_10": {
+"rewards": [
+{
+"id": "rogue_6_relic_hand_2",
+"type": "ITEM",
+"count": 1
+}
+]
+}
+}
+},
+"scene_ro6_wish_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_final1_enter": {
+"choices": [
+"choice_ro6_final1_1",
+"choice_ro6_final1_2",
+"choice_ro6_final1_4",
+"choice_ro6_final1_8",
+"choice_ro6_final1_5"
+],
+"additional": {
+"choice_ro6_final1_1": {},
+"choice_ro6_final1_2": {},
+"choice_ro6_final1_4": {},
+"choice_ro6_final1_8": {},
+"choice_ro6_final1_5": {}
+}
+},
+"scene_ro6_final1_3": {
+"choices": [
+"choice_ro6_final1_3"
+],
+"additional": {
+"choice_ro6_final1_3": {}
+}
+},
+"scene_ro6_normal1_enter": {
+"choices": [
+"choice_ro6_normal1_1",
+"choice_ro6_normal1_2",
+"choice_ro6_normal1_3"
+],
+"additional": {
+"choice_ro6_normal1_1": {},
+"choice_ro6_normal1_2": {},
+"choice_ro6_normal1_3": {}
+}
+},
+"scene_ro6_normal1_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_rest_enter": {
+"choices": [
+"choice_ro6_rest_3",
+"choice_ro6_rest_6",
+"choice_ro6_rest_1",
+"choice_ro6_rest_5",
+"choice_ro6_rest_2",
+"choice_ro6_rest_7"
+],
+"additional": {
+"choice_ro6_rest_3": {},
+"choice_ro6_rest_6": {},
+"choice_ro6_rest_1": {},
+"choice_ro6_rest_5": {},
+"choice_ro6_rest_2": {},
+"choice_ro6_rest_7": {}
+}
+},
+"scene_ro6_rest_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_bat6_enter": {
+"choices": [
+"choice_ro6_bat6_1",
+"choice_ro6_bat6_2"
+],
+"additional": {
+"choice_ro6_bat6_1": {},
+"choice_ro6_bat6_2": {}
+}
+},
+"scene_ro6_bat6_2": {
+"choices": [
+"choice_ro6_bat6_3"
+],
+"additional": {
+"choice_ro6_bat6_3": {}
+}
+},
+"scene_ro6_bat6_6": {
+"choices": [
+"choice_ro6_bat6_7",
+"choice_ro6_bat6_8"
+],
+"additional": {
+"choice_ro6_bat6_7": {},
+"choice_ro6_bat6_8": {}
+}
+},
+"scene_ro6_bat6_7": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_rest_5": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_bat5_enter": {
+"choices": [
+"choice_ro6_bat5_1",
+"choice_ro6_bat5_2"
+],
+"additional": {
+"choice_ro6_bat5_1": {},
+"choice_ro6_bat5_2": {}
+}
+},
+"scene_ro6_bat5_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_portal1_enter": {
+"choices": [
+"choice_ro5_portal1_1",
+"choice_ro5_portal1_2",
+"choice_ro5_portal1_3",
+"choice_ro5_portal1_4",
+"choice_ro5_portal1_5",
+"choice_ro5_portal1_6"
+],
+"additional": {
+"choice_ro5_portal1_1": {},
+"choice_ro5_portal1_3": {},
+"choice_ro5_portal1_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal1_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal1_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal1_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal1_1": {
+"choices": [
+"choice_ro5_portal1_2",
+"choice_ro5_portal1_4"
+],
+"additional": {
+"choice_ro5_portal1_2": {},
+"choice_ro5_portal1_4": {}
+}
+},
+"scene_ro5_camp2_enter": {
+"choices": [
+"choice_ro5_camp2_1",
+"choice_ro5_camp2_3",
+"choice_ro5_camp2_4",
+"choice_ro5_camp2_2",
+"choice_ro5_camp2_6"
+],
+"additional": {
+"choice_ro5_camp2_1": {},
+"choice_ro5_camp2_3": {},
+"choice_ro5_camp2_4": {},
+"choice_ro5_camp2_2": {},
+"choice_ro5_camp2_6": {}
+}
+},
+"scene_ro5_camp2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_chest_enter": {
+"choices": [
+"choice_ro5_chest_3"
+],
+"additional": {
+"choice_ro5_chest_3": {}
+}
+},
+"scene_ro5_chest_3": {
+"choices": [
+"choice_ro5_chest_9",
+"choice_ro5_chest_10",
+"choice_ro5_chest_5"
+],
+"additional": {
+"choice_ro5_chest_9": {
+"rewards": [
+{
+"id": "rogue_5_relic_fight_12",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro5_chest_10": {
+"rewards": [
+{
+"id": "rogue_5_relic_res_1",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro5_chest_5": {}
+}
+},
+"scene_ro5_chest_6": {
+"choices": [
+"choice_ro5_chest_6"
+],
+"additional": {
+"choice_ro5_chest_6": {}
+}
+},
+"scene_ro5_chest_7": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_res6_enter": {
+"choices": [
+"choice_ro5_res6_1",
+"choice_ro5_res6_2",
+"choice_ro5_res6_3",
+"choice_ro5_res6_4"
+],
+"additional": {
+"choice_ro5_res6_1": {},
+"choice_ro5_res6_2": {},
+"choice_ro5_res6_3": {},
+"choice_ro5_res6_4": {}
+}
+},
+"scene_ro5_res6_3": {
+"choices": [
+"choice_ro5_res6_16",
+"choice_ro5_res6_17",
+"choice_ro5_res6_18"
+],
+"additional": {
+"choice_ro5_res6_16": {},
+"choice_ro5_res6_17": {},
+"choice_ro5_res6_18": {}
+}
+},
+"scene_ro5_res6_9": {
+"choices": [
+"choice_ro5_res6_19",
+"choice_ro5_res6_20"
+],
+"additional": {
+"choice_ro5_res6_19": {},
+"choice_ro5_res6_20": {}
+}
+},
+"scene_ro5_rest2_enter": {
+"choices": [
+"choice_ro5_rest2_1",
+"choice_ro5_rest2_3",
+"choice_ro5_rest2_6"
+],
+"additional": {
+"choice_ro5_rest2_1": {},
+"choice_ro5_rest2_3": {},
+"choice_ro5_rest2_6": {}
+}
+},
+"scene_ro5_rest2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_portal3_enter": {
+"choices": [
+"choice_ro5_portal3_1",
+"choice_ro5_portal3_2",
+"choice_ro5_portal3_5"
+],
+"additional": {
+"choice_ro5_portal3_1": {},
+"choice_ro5_portal3_2": {},
+"choice_ro5_portal3_5": {}
+}
+},
+"scene_ro5_portal3_1": {
+"choices": [
+"choice_ro5_portal3_3",
+"choice_ro5_portal3_6"
+],
+"additional": {
+"choice_ro5_portal3_3": {},
+"choice_ro5_portal3_6": {}
+}
+},
+"scene_ro5_trash5_enter": {
+"choices": [
+"choice_ro5_trash5_1",
+"choice_ro5_trash5_2"
+],
+"additional": {
+"choice_ro5_trash5_1": {},
+"choice_ro5_trash5_2": {}
+}
+},
+"scene_ro5_trash5_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_ent1_enter": {
+"choices": [
+"choice_ro5_ent1_1",
+"choice_ro5_ent1_6"
+],
+"additional": {
+"choice_ro5_ent1_1": {},
+"choice_ro5_ent1_6": {}
+}
+},
+"scene_ro5_ent1_1": {
+"choices": [
+"choice_ro5_ent1_3"
+],
+"additional": {
+"choice_ro5_ent1_3": {}
+}
+},
+"scene_ro5_ent1_18": {
+"choices": [
+"choice_ro5_ent1_7",
+"choice_ro5_ent1_6"
+],
+"additional": {
+"choice_ro5_ent1_7": {},
+"choice_ro5_ent1_6": {}
+}
+},
+"scene_ro5_ent1_7": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_lokk53_enter": {
+"choices": [
+"choice_ro5_lokk53_13",
+"choice_ro5_lokk53_3",
+"choice_ro5_lokk53_14",
+"choice_ro5_lokk53_2"
+],
+"additional": {
+"choice_ro5_lokk53_13": {},
+"choice_ro5_lokk53_3": {},
+"choice_ro5_lokk53_14": {},
+"choice_ro5_lokk53_2": {}
+}
+},
+"scene_ro5_lokk53_1": {
+"choices": [
+"choice_ro5_lokk53_1"
+],
+"additional": {
+"choice_ro5_lokk53_1": {}
+}
+},
+"scene_ro5_lokk53_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_lokk24_enter": {
+"choices": [
+"choice_ro5_lokk24_3",
+"choice_ro5_lokk24_4",
+"choice_ro5_lokk24_6",
+"choice_ro5_lokk24_2"
+],
+"additional": {
+"choice_ro5_lokk24_3": {},
+"choice_ro5_lokk24_4": {},
+"choice_ro5_lokk24_6": {},
+"choice_ro5_lokk24_2": {}
+}
+},
+"scene_ro5_spring_enter": {
+"choices": [
+"choice_ro5_spring_1",
+"choice_ro5_spring_3",
+"choice_ro5_spring_2"
+],
+"additional": {
+"choice_ro5_spring_1": {},
+"choice_ro5_spring_3": {},
+"choice_ro5_spring_2": {}
+}
+},
+"scene_ro5_spring_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_pick1_enter": {
+"choices": [
+"choice_ro5_pick1_1",
+"choice_ro5_pick1_2"
+],
+"additional": {
+"choice_ro5_pick1_1": {},
+"choice_ro5_pick1_2": {}
+}
+},
+"scene_ro5_pick1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_bomb1_enter": {
+"choices": [
+"choice_ro6_bomb1_1",
+"choice_ro6_bomb1_2",
+"choice_ro6_bomb1_3"
+],
+"additional": {
+"choice_ro6_bomb1_1": {},
+"choice_ro6_bomb1_2": {},
+"choice_ro6_bomb1_3": {}
+}
+},
+"scene_ro6_bomb1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_res4_enter": {
+"choices": [
+"choice_ro6_res4_1",
+"choice_ro6_res4_2",
+"choice_ro6_res4_3"
+],
+"additional": {
+"choice_ro6_res4_1": {},
+"choice_ro6_res4_2": {},
+"choice_ro6_res4_3": {}
+}
+},
+"scene_ro6_res4_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_sacrifice1_enter": {
+"choices": [
+"choice_ro6_sacrifice1_1",
+"choice_ro6_sacrifice1_11",
+"choice_ro6_sacrifice1_5"
+],
+"additional": {
+"choice_ro6_sacrifice1_1": {},
+"choice_ro6_sacrifice1_11": {},
+"choice_ro6_sacrifice1_5": {}
+}
+},
+"scene_ro6_sacrifice1_5": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_portal3a_enter": {
+"choices": [
+"choice_ro6_portal3a_1",
+"choice_ro6_portal3a_2",
+"choice_ro6_portal3a_3",
+"choice_ro6_portal3a_4",
+"choice_ro6_portal3a_5",
+"choice_ro6_portal3a_6"
+],
+"additional": {
+"choice_ro6_portal3a_1": {
+"costs": [
+{
+"id": "rogue_6_scrap_M_05",
+"type": "SCRAP",
+"instId": "s_4"
+}
+]
+},
+"choice_ro6_portal3a_6": {},
+"choice_ro6_portal3a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_5": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3a_3": {
+"choices": [
+"choice_ro6_portal3a_4",
+"choice_ro6_portal3a_6",
+"choice_leave"
+],
+"additional": {
+"choice_leave": {},
+"choice_ro6_portal3a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_task2_enter": {
+"choices": [
+"choice_ro6_task2_1",
+"choice_ro6_task2_2"
+],
+"additional": {
+"choice_ro6_task2_1": {},
+"choice_ro6_task2_2": {}
+}
+},
+"scene_ro6_task2_1": {
+"choices": [
+"choice_ro6_task2_3",
+"choice_ro6_task2_4"
+],
+"additional": {
+"choice_ro6_task2_3": {},
+"choice_ro6_task2_4": {}
+}
+},
+"scene_ro4_pick1_enter": {
+"choices": [
+"choice_ro4_pick1_1",
+"choice_ro4_pick1_2",
+"choice_ro4_pick1_4",
+"choice_ro4_pick1_3"
+],
+"additional": {
+"choice_ro4_pick1_1": {},
+"choice_ro4_pick1_2": {},
+"choice_ro4_pick1_4": {},
+"choice_ro4_pick1_3": {}
+}
+},
+"scene_ro4_pick1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_res1_enter": {
+"choices": [
+"choice_ro4_res1_1",
+"choice_ro4_res1_2",
+"choice_ro4_res1_3"
+],
+"additional": {
+"choice_ro4_res1_1": {},
+"choice_ro4_res1_2": {},
+"choice_ro4_res1_3": {}
+}
+},
+"scene_ro4_res1_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_res2_enter": {
+"choices": [
+"choice_ro4_res2_1",
+"choice_ro4_res2_2"
+],
+"additional": {
+"choice_ro4_res2_1": {},
+"choice_ro4_res2_2": {}
+}
+},
+"scene_ro4_res2_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_normal1_enter": {
+"choices": [
+"choice_ro4_normal1_1",
+"choice_ro4_normal1_2",
+"choice_ro4_normal1_3"
+],
+"additional": {
+"choice_ro4_normal1_1": {},
+"choice_ro4_normal1_2": {},
+"choice_ro4_normal1_3": {}
+}
+},
+"scene_ro4_normal1_2": {
+"choices": [
+"choice_ro4_normal1_5"
+],
+"additional": {
+"choice_ro4_normal1_5": {}
+}
+},
+"scene_ro4_fin1_enter": {
+"choices": [
+"choice_ro4_fin1_1",
+"choice_ro4_fin1_2"
+],
+"additional": {
+"choice_ro4_fin1_1": {},
+"choice_ro4_fin1_2": {}
+}
+},
+"scene_ro4_fin1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_fin3_enter": {
+"choices": [
+"choice_ro4_fin3_1",
+"choice_ro4_fin3_2"
+],
+"additional": {
+"choice_ro4_fin3_1": {},
+"choice_ro4_fin3_2": {}
+}
+},
+"scene_ro4_fin3_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_normal1_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_res4_enter": {
+"choices": [
+"choice_ro4_res4_1",
+"choice_ro4_res4_2",
+"choice_ro4_res4_3"
+],
+"additional": {
+"choice_ro4_res4_1": {},
+"choice_ro4_res4_2": {},
+"choice_ro4_res4_3": {}
+}
+},
+"scene_ro4_res4_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_scout_enter": {
+"choices": [
+"choice_ro6_scout_1",
+"choice_ro6_scout_3",
+"choice_ro6_scout_2"
+],
+"additional": {
+"choice_ro6_scout_1": {},
+"choice_ro6_scout_3": {},
+"choice_ro6_scout_2": {}
+}
+},
+"scene_ro6_scout_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_bat6b_enter": {
+"choices": [
+"choice_ro6_bat6b_1",
+"choice_ro6_bat6b_2"
+],
+"additional": {
+"choice_ro6_bat6b_1": {},
+"choice_ro6_bat6b_2": {}
+}
+},
+"scene_ro6_bat6b_2": {
+"choices": [
+"choice_ro6_bat6b_3"
+],
+"additional": {
+"choice_ro6_bat6b_3": {}
+}
+},
+"scene_ro6_bat6b_6": {
+"choices": [
+"choice_ro6_bat6b_7",
+"choice_ro6_bat6b_8"
+],
+"additional": {
+"choice_ro6_bat6b_7": {},
+"choice_ro6_bat6b_8": {}
+}
+},
+"scene_ro6_bat6b_7": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_bat5_1": {
+"choices": [
+"choice_ro6_bat5_3",
+"choice_ro6_bat5_4",
+"choice_ro6_bat5_6"
+],
+"additional": {
+"choice_ro6_bat5_3": {},
+"choice_ro6_bat5_4": {},
+"choice_ro6_bat5_6": {}
+}
+},
+"scene_ro6_bat5_5": {
+"choices": [
+"choice_ro6_bat5_7",
+"choice_ro6_bat5_4",
+"choice_ro6_bat5_6"
+],
+"additional": {
+"choice_ro6_bat5_7": {},
+"choice_ro6_bat5_4": {},
+"choice_ro6_bat5_6": {}
+}
+},
+"scene_ro6_bat5_6": {
+"choices": [
+"choice_ro6_bat5_8",
+"choice_ro6_bat5_4",
+"choice_ro6_bat5_6"
+],
+"additional": {
+"choice_ro6_bat5_8": {},
+"choice_ro6_bat5_4": {},
+"choice_ro6_bat5_6": {}
+}
+},
+"scene_ro6_bat5_7": {
+"choices": [
+"choice_ro6_bat5_9"
+],
+"additional": {
+"choice_ro6_bat5_9": {}
+}
+},
+"scene_ro2_key_enter": {
+"choices": [
+"choice_ro2_key_1",
+"choice_ro2_key_2"
+],
+"additional": {
+"choice_ro2_key_1": {},
+"choice_ro2_key_2": {}
+}
+},
+"scene_ro2_key_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_bossa1_enter": {
+"choices": [
+"choice_ro2_bossa1_1",
+"choice_ro2_bossa1_2",
+"choice_ro2_bossa1_3"
+],
+"additional": {
+"choice_ro2_bossa1_1": {},
+"choice_ro2_bossa1_2": {},
+"choice_ro2_bossa1_3": {}
+}
+},
+"scene_ro2_bossa1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_dice2_enter": {
+"choices": [
+"choice_ro2_dice2_1"
+],
+"additional": {
+"choice_ro2_dice2_1": {}
+}
+},
+"scene_ro2_dice2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_wish_enter": {
+"choices": [
+"choice_ro2_wish_1",
+"choice_ro2_wish_2"
+],
+"additional": {
+"choice_ro2_wish_1": {
+"rewards": [
+{
+"id": "rogue_2_relic_grace_1",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro2_wish_2": {
+"rewards": [
+{
+"id": "rogue_2_relic_grace_16",
+"type": "ITEM",
+"count": 1
+}
+]
+}
+}
+},
+"scene_ro2_wish_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_bossb1_enter": {
+"choices": [
+"choice_ro2_bossb1_1",
+"choice_ro2_bossb1_3",
+"choice_ro2_bossb1_2"
+],
+"additional": {
+"choice_ro2_bossb1_1": {},
+"choice_ro2_bossb1_3": {},
+"choice_ro2_bossb1_2": {}
+}
+},
+"scene_ro2_bossb1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_sacrifice_enter": {
+"choices": [
+"choice_ro2_sacrifice_1",
+"choice_ro2_sacrifice_2"
+],
+"additional": {
+"choice_ro2_sacrifice_1": {},
+"choice_ro2_sacrifice_2": {}
+}
+},
+"scene_ro2_sacrifice_2": {
+"choices": [
+"choice_ro2_sacrifice_5",
+"choice_ro2_sacrifice_6"
+],
+"additional": {
+"choice_ro2_sacrifice_5": {
+"rewards": [
+{
+"id": "rogue_2_relic_grace_9",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro2_sacrifice_6": {
+"rewards": [
+{
+"id": "rogue_2_relic_grace_29",
+"type": "ITEM",
+"count": 1
+}
+]
+}
+}
+},
+"scene_ro2_sacrifice_4": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_trade3_enter": {
+"choices": [
+"choice_ro2_trade3_1",
+"choice_ro2_trade3_2"
+],
+"additional": {
+"choice_ro2_trade3_1": {},
+"choice_ro2_trade3_2": {}
+}
+},
+"scene_ro2_trade3_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_2_enter": {
+"choices": [
+"choice_ro2_2_1",
+"choice_ro2_2_2"
+],
+"additional": {
+"choice_ro2_2_1": {},
+"choice_ro2_2_2": {}
+}
+},
+"scene_ro2_2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_san1_enter": {
+"choices": [
+"choice_ro2_san1_1",
+"choice_ro2_san1_2",
+"choice_ro2_san1_3"
+],
+"additional": {
+"choice_ro2_san1_1": {},
+"choice_ro2_san1_2": {},
+"choice_ro2_san1_3": {}
+}
+},
+"scene_ro2_san1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_sacrifice_5": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_teleport_enter": {
+"choices": [
+"choice_ro2_teleport_1",
+"choice_ro2_teleport_2"
+],
+"additional": {
+"choice_ro2_teleport_1": {},
+"choice_ro2_teleport_2": {}
+}
+},
+"scene_ro2_teleport_1": {
+"choices": [
+"choice_ro2_teleport_3"
+],
+"additional": {
+"choice_ro2_teleport_3": {}
+}
+},
+"scene_ro3_res3_enter": {
+"choices": [
+"choice_ro3_res3_1",
+"choice_ro3_res3_2"
+],
+"additional": {
+"choice_ro3_res3_1": {},
+"choice_ro3_res3_2": {}
+}
+},
+"scene_ro3_res3_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro3_res1_enter": {
+"choices": [
+"choice_ro3_res1_1",
+"choice_ro3_res1_2"
+],
+"additional": {
+"choice_ro3_res1_1": {},
+"choice_ro3_res1_2": {}
+}
+},
+"scene_ro3_res1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro3_bat1_enter": {
+"choices": [
+"choice_ro3_bat1_1",
+"choice_ro3_bat1_2",
+"choice_ro3_bat1_3"
+],
+"additional": {
+"choice_ro3_bat1_1": {},
+"choice_ro3_bat1_2": {},
+"choice_ro3_bat1_3": {}
+}
+},
+"scene_ro3_bat1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro3_ex1_enter": {
+"choices": [
+"choice_ro3_ex1_1",
+"choice_ro3_ex1_2"
+],
+"additional": {
+"choice_ro3_ex1_1": {},
+"choice_ro3_ex1_2": {}
+}
+},
+"scene_ro3_ex1_1": {
+"choices": [
+"choice_ro3_ex1_3"
+],
+"additional": {
+"choice_ro3_ex1_3": {}
+}
+},
+"scene_ro5_normal1_enter": {
+"choices": [
+"choice_ro5_normal1_1",
+"choice_ro5_normal1_2",
+"choice_ro5_normal1_4",
+"choice_ro5_normal1_3"
+],
+"additional": {
+"choice_ro5_normal1_1": {},
+"choice_ro5_normal1_2": {},
+"choice_ro5_normal1_4": {},
+"choice_ro5_normal1_3": {}
+}
+},
+"scene_ro5_normal1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_res3_enter": {
+"choices": [
+"choice_ro5_res3_1",
+"choice_ro5_res3_3",
+"choice_ro5_res3_2"
+],
+"additional": {
+"choice_ro5_res3_1": {
+"rewards": [
+{
+"id": "rogue_5_change_copper_F_24_a",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro5_res3_3": {},
+"choice_ro5_res3_2": {}
+}
+},
+"scene_ro5_res3_2": {
+"choices": [
+"choice_ro5_res3_4",
+"choice_ro5_res3_5"
+],
+"additional": {
+"choice_ro5_res3_4": {
+"rewards": [
+{
+"id": "rogue_5_change_copper_E_11_a",
+"type": "ITEM",
+"count": 1
+}
+]
+},
+"choice_ro5_res3_5": {}
+}
+},
+"scene_ro5_res3_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_res1_enter": {
+"choices": [
+"choice_ro5_res1_1",
+"choice_ro5_res1_3"
+],
+"additional": {
+"choice_ro5_res1_1": {},
+"choice_ro5_res1_3": {}
+}
+},
+"scene_ro5_res1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro5_chest_10": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro6_final1_1": {
+"choices": [
+"choice_ro6_final1_1",
+"choice_ro6_final1_4"
+],
+"additional": {
+"choice_ro6_final1_1": {},
+"choice_ro6_final1_4": {}
+}
+},
+"scene_ro6_sacrifice1_4": {
+"choices": [
+"choice_ro6_sacrifice1_4"
+],
+"additional": {
+"choice_ro6_sacrifice1_4": {
+"rewards": [
+{
+"id": "rogue_6_relic_legacy_35",
+"type": "ITEM",
+"count": 1
+}
+]
+}
+}
+},
+"scene_ro6_sacrifice1_1": {
+"choices": [
+"choice_ro6_sacrifice1_10"
+],
+"additional": {
+"choice_ro6_sacrifice1_10": {}
+}
+},
+"scene_ro6_sacrifice1_10": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_grace_enter": {
+"choices": [
+"choice_ro2_grace_1"
+],
+"additional": {
+"choice_ro2_grace_1": {}
+}
+},
+"scene_ro2_grace_1": {
+"choices": [
+"choice_ro2_grace_2"
+],
+"additional": {
+"choice_ro2_grace_2": {}
+}
+},
+"scene_ro2_t1_enter": {
+"choices": [
+"choice_ro2_t1_1",
+"choice_ro2_t1_2"
+],
+"additional": {
+"choice_ro2_t1_1": {},
+"choice_ro2_t1_2": {}
+}
+},
+"scene_ro2_t1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_recruit1_enter": {
+"choices": [
+"choice_ro2_recruit1_1",
+"choice_ro2_recruit1_2",
+"choice_ro2_recruit1_3"
+],
+"additional": {
+"choice_ro2_recruit1_1": {},
+"choice_ro2_recruit1_2": {},
+"choice_ro2_recruit1_3": {}
+}
+},
+"scene_ro2_recruit1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_9_enter": {
+"choices": [
+"choice_ro2_9_1",
+"choice_ro2_9_2"
+],
+"additional": {
+"choice_ro2_9_1": {},
+"choice_ro2_9_2": {}
+}
+},
+"scene_ro2_9_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_bat1_enter": {
+"choices": [
+"choice_ro2_bat1_1",
+"choice_ro2_bat1_2"
+],
+"additional": {
+"choice_ro2_bat1_1": {},
+"choice_ro2_bat1_2": {}
+}
+},
+"scene_ro2_bat1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_11_enter": {
+"choices": [
+"choice_ro2_11_1",
+"choice_ro2_11_2"
+],
+"additional": {
+"choice_ro2_11_1": {},
+"choice_ro2_11_2": {}
+}
+},
+"scene_ro2_11_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_fin1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_rest1_enter": {
+"choices": [
+"choice_ro4_rest1_3",
+"choice_ro4_rest1_4",
+"choice_ro4_rest1_7",
+"choice_ro4_rest1_1"
+],
+"additional": {
+"choice_ro4_rest1_3": {},
+"choice_ro4_rest1_4": {},
+"choice_ro4_rest1_7": {},
+"choice_ro4_rest1_1": {}
+}
+},
+"scene_ro4_rest1_7": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_rec1_enter": {
+"choices": [
+"choice_ro4_rec1_1",
+"choice_ro4_rec1_2",
+"choice_ro4_rec1_4"
+],
+"additional": {
+"choice_ro4_rec1_1": {},
+"choice_ro4_rec1_2": {},
+"choice_ro4_rec1_4": {}
+}
+},
+"scene_ro4_rec1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_normal3_enter": {
+"choices": [
+"choice_ro4_normal3_1",
+"choice_ro4_normal3_2",
+"choice_ro4_normal3_3"
+],
+"additional": {
+"choice_ro4_normal3_1": {},
+"choice_ro4_normal3_2": {},
+"choice_ro4_normal3_3": {}
+}
+},
+"scene_ro4_normal3_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_rest1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_recruit1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_hp2_enter": {
+"choices": [
+"choice_ro2_hp2_1"
+],
+"additional": {
+"choice_ro2_hp2_1": {}
+}
+},
+"scene_ro2_hp2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_trade1_enter": {
+"choices": [
+"choice_ro2_trade1_1",
+"choice_ro2_trade1_2",
+"choice_ro2_trade1_3"
+],
+"additional": {
+"choice_ro2_trade1_1": {},
+"choice_ro2_trade1_2": {},
+"choice_ro2_trade1_3": {}
+}
+},
+"scene_ro2_trade1_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_rest_enter": {
+"choices": [
+"choice_ro2_rest_5",
+"choice_ro2_rest_2",
+"choice_ro2_rest_3",
+"choice_ro2_rest_1"
+],
+"additional": {
+"choice_ro2_rest_5": {},
+"choice_ro2_rest_2": {},
+"choice_ro2_rest_3": {},
+"choice_ro2_rest_1": {}
+}
+},
+"scene_ro2_rest_5": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_9_1": {
+"choices": [
+"choice_ro2_9_12"
+],
+"additional": {
+"choice_ro2_9_12": {}
+}
+},
+"scene_ro2_9_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_9_4": {
+"choices": [
+"choice_ro2_9_13"
+],
+"additional": {
+"choice_ro2_9_13": {}
+}
+},
+"scene_ro2_9_5": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_trade4_enter": {
+"choices": [
+"choice_ro2_trade4_1"
+],
+"additional": {
+"choice_ro2_trade4_1": {}
+}
+},
+"scene_ro2_trade4_1": {
+"choices": [
+"choice_ro2_trade4_2",
+"choice_ro2_trade4_4"
+],
+"additional": {
+"choice_ro2_trade4_2": {},
+"choice_ro2_trade4_4": {}
+}
+},
+"scene_ro2_trade4_2": {
+"choices": [
+"choice_ro2_trade4_3",
+"choice_ro2_trade4_4"
+],
+"additional": {
+"choice_ro2_trade4_3": {},
+"choice_ro2_trade4_4": {}
+}
+},
+"scene_ro2_trade4_4": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_task_enter": {
+"choices": [
+"choice_ro2_task_1",
+"choice_ro2_task_2",
+"choice_ro2_task_3",
+"choice_ro2_task_4"
+],
+"additional": {
+"choice_ro2_task_1": {
+"rewards": [
+{
+"id": "rogue_2_task_004",
+"type": "MISSION",
+"count": 1
+}
+]
+},
+"choice_ro2_task_2": {
+"rewards": [
+{
+"id": "rogue_2_task_013",
+"type": "MISSION",
+"count": 1
+}
+]
+},
+"choice_ro2_task_3": {
+"rewards": [
+{
+"id": "rogue_2_task_016",
+"type": "MISSION",
+"count": 1
+}
+]
+},
+"choice_ro2_task_4": {}
+}
+},
+"scene_ro2_task_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro2_8_enter": {
+"choices": [
+"choice_ro2_8_1",
+"choice_ro2_8_2"
+],
+"additional": {
+"choice_ro2_8_1": {},
+"choice_ro2_8_2": {}
+}
+},
+"scene_ro2_8_3": {
+"choices": [
+"choice_ro2_8_8"
+],
+"additional": {
+"choice_ro2_8_8": {}
+}
+},
+"scene_ro2_taskreward1_enter": {
+"choices": [
+"choice_ro2_taskreward1_5",
+"choice_ro2_taskreward1_2",
+"choice_ro2_taskreward1_4"
+],
+"additional": {
+"choice_ro2_taskreward1_5": {},
+"choice_ro2_taskreward1_2": {},
+"choice_ro2_taskreward1_4": {}
+}
+},
+"scene_ro2_taskreward1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_normal2_enter": {
+"choices": [
+"choice_ro4_normal2_1",
+"choice_ro4_normal2_2"
+],
+"additional": {
+"choice_ro4_normal2_1": {},
+"choice_ro4_normal2_2": {}
+}
+},
+"scene_ro4_normal2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_bat2_enter": {
+"choices": [
+"choice_ro4_bat2_1",
+"choice_ro4_bat2_2"
+],
+"additional": {
+"choice_ro4_bat2_1": {},
+"choice_ro4_bat2_2": {}
+}
+},
+"scene_ro4_bat2_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_res6_enter": {
+"choices": [
+"choice_ro4_res6_1",
+"choice_ro4_res6_2",
+"choice_ro4_res6_3"
+],
+"additional": {
+"choice_ro4_res6_1": {},
+"choice_ro4_res6_2": {},
+"choice_ro4_res6_3": {}
+}
+},
+"scene_ro4_res6_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_normal1_1": {
+"choices": [
+"choice_ro4_normal1_4"
+],
+"additional": {
+"choice_ro4_normal1_4": {}
+}
+},
+"scene_ro6_evacuate_enter": {
+"choices": [
+"choice_ro6_evacuate_1",
+"choice_ro6_evacuate_2"
+],
+"additional": {
+"choice_ro6_evacuate_1": {},
+"choice_ro6_evacuate_2": {}
+}
+},
+"scene_ro6_evacuate_1": {
+"choices": [
+"choice_ro6_evacuate_4"
+],
+"additional": {
+"choice_ro6_evacuate_4": {}
+}
+},
+"scene_hp_enter": {
+"choices": [
+"choice_hp_1"
+],
+"additional": {
+"choice_hp_1": {}
+}
+},
+"scene_hp_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_recruit1_enter": {
+"choices": [
+"choice_recruit1_1",
+"choice_recruit1_2",
+"choice_recruit1_3"
+],
+"additional": {
+"choice_recruit1_1": {},
+"choice_recruit1_2": {},
+"choice_recruit1_3": {}
+}
+},
+"scene_recruit1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ent1_enter": {
+"choices": [
+"choice_ent1_1",
+"choice_ent1_8"
+],
+"additional": {
+"choice_ent1_1": {},
+"choice_ent1_8": {}
+}
+},
+"scene_ent1_6": {
+"choices": [
+"choice_ent1_6"
+],
+"additional": {
+"choice_ent1_6": {}
+}
+},
+"scene_ent1_1": {
+"choices": [
+"choice_ent1_1",
+"choice_ent1_8"
+],
+"additional": {
+"choice_ent1_1": {},
+"choice_ent1_8": {}
+}
+},
+"scene_ent1_3": {
+"choices": [
+"choice_ent1_3"
+],
+"additional": {
+"choice_ent1_3": {}
+}
+},
+"scene_ent1_8": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_blood2_enter": {
+"choices": [
+"choice_blood2_1",
+"choice_blood2_2",
+"choice_blood2_3"
+],
+"additional": {
+"choice_blood2_1": {},
+"choice_blood2_2": {},
+"choice_blood2_3": {}
+}
+},
+"scene_blood2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_bat1_enter": {
+"choices": [
+"choice_bat1_1",
+"choice_bat1_2"
+],
+"additional": {
+"choice_bat1_1": {},
+"choice_bat1_2": {}
+}
+},
+"scene_bat1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_treasure1_enter": {
+"choices": [
+"choice_treasure1_1"
+],
+"additional": {
+"choice_treasure1_1": {}
+}
+},
+"scene_treasure1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_up2_enter": {
+"choices": [
+"choice_up2_1"
+],
+"additional": {
+"choice_up2_1": {}
+}
+},
+"scene_up2_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_rest_enter": {
+"choices": [
+"choice_rest_3",
+"choice_rest_4",
+"choice_rest_1",
+"choice_rest_2"
+],
+"additional": {
+"choice_rest_3": {},
+"choice_rest_4": {},
+"choice_rest_1": {},
+"choice_rest_2": {}
+}
+},
+"scene_rest_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ent2_enter": {
+"choices": [
+"choice_ent2_1",
+"choice_ent2_4"
+],
+"additional": {
+"choice_ent2_1": {},
+"choice_ent2_4": {}
+}
+},
+"scene_ent2_3": {
+"choices": [
+"choice_ent2_3"
+],
+"additional": {
+"choice_ent2_3": {}
+}
+},
+"scene_ent2_1": {
+"choices": [
+"choice_ent2_1",
+"choice_ent2_4"
+],
+"additional": {
+"choice_ent2_1": {},
+"choice_ent2_4": {}
+}
+},
+"scene_ent2_4": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_population_enter": {
+"choices": [
+"choice_population_1"
+],
+"additional": {
+"choice_population_1": {}
+}
+},
+"scene_population_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ent4_enter": {
+"choices": [
+"choice_ent4_1",
+"choice_ent4_2",
+"choice_ent4_9"
+],
+"additional": {
+"choice_ent4_1": {},
+"choice_ent4_2": {},
+"choice_ent4_9": {}
+}
+},
+"scene_ent4_8": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_rest_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {}
+}
+},
+"scene_ro4_nportal1_enter": {
+"choices": [
+"choice_ro4_nportal1_1",
+"choice_ro4_nportal1_2",
+"choice_ro4_nportal1_3",
+"choice_ro4_nportal1_4"
+],
+"additional": {
+"choice_ro4_nportal1_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal1_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal1_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal1_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal1_1": {
+"choices": [
+"choice_ro4_nportal1_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_nportal1_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal1_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal2_enter": {
+"choices": [
+"choice_ro4_nportal2_1",
+"choice_ro4_nportal2_2",
+"choice_ro4_nportal2_3",
+"choice_ro4_nportal2_4"
+],
+"additional": {
+"choice_ro4_nportal2_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal2_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal2_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal2_1": {
+"choices": [
+"choice_ro4_nportal2_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_nportal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal2_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal2_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal3_enter": {
+"choices": [
+"choice_ro4_nportal3_1",
+"choice_ro4_nportal3_2",
+"choice_ro4_nportal3_3",
+"choice_ro4_nportal3_4"
+],
+"additional": {
+"choice_ro4_nportal3_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal3_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal3_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal3_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal3_1": {
+"choices": [
+"choice_ro4_nportal3_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_nportal3_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal3_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal3_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal4_enter": {
+"choices": [
+"choice_ro4_nportal4_1",
+"choice_ro4_nportal4_2",
+"choice_ro4_nportal4_3",
+"choice_ro4_nportal4_4"
+],
+"additional": {
+"choice_ro4_nportal4_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal4_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal4_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal4_1": {
+"choices": [
+"choice_ro4_nportal4_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_nportal4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal4_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal4_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal5_enter": {
+"choices": [
+"choice_ro4_nportal5_1",
+"choice_ro4_nportal5_2",
+"choice_ro4_nportal5_3",
+"choice_ro4_nportal5_4"
+],
+"additional": {
+"choice_ro4_nportal5_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal5_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal5_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal5_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal5_1": {
+"choices": [
+"choice_ro4_nportal5_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_nportal5_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal5_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal5_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal6_enter": {
+"choices": [
+"choice_ro4_nportal6_1",
+"choice_ro4_nportal6_2",
+"choice_ro4_nportal6_3",
+"choice_ro4_nportal6_4"
+],
+"additional": {
+"choice_ro4_nportal6_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal6_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal6_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_nportal6_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal6_1": {
+"choices": [
+"choice_ro4_nportal6_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_nportal6_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal6_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_nportal6_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal1_enter": {
+"choices": [
+"choice_ro4_eportal1_1",
+"choice_ro4_eportal1_2",
+"choice_ro4_eportal1_3",
+"choice_ro4_eportal1_4"
+],
+"additional": {
+"choice_ro4_eportal1_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal1_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal1_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal1_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal1_1": {
+"choices": [
+"choice_ro4_eportal1_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_eportal1_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal1_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal2_enter": {
+"choices": [
+"choice_ro4_eportal2_1",
+"choice_ro4_eportal2_2",
+"choice_ro4_eportal2_3",
+"choice_ro4_eportal2_4"
+],
+"additional": {
+"choice_ro4_eportal2_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal2_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal2_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal2_1": {
+"choices": [
+"choice_ro4_eportal2_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_eportal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal2_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal2_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal3_enter": {
+"choices": [
+"choice_ro4_eportal3_1",
+"choice_ro4_eportal3_2",
+"choice_ro4_eportal3_3",
+"choice_ro4_eportal3_4"
+],
+"additional": {
+"choice_ro4_eportal3_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal3_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal3_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_eportal3_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal3_1": {
+"choices": [
+"choice_ro4_eportal3_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_eportal3_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal3_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_eportal3_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_normal8_enter": {
+"choices": [
+"choice_ro4_normal8_1",
+"choice_ro4_normal8_2",
+"choice_ro4_normal8_3",
+"choice_ro4_normal8_4"
+],
+"additional": {
+"choice_ro4_normal8_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_normal8_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_normal8_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_normal8_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_normal8_1": {
+"choices": [
+"choice_ro4_normal8_4",
+"choice_ro4_normal8_3",
+"choice_leave"
+],
+"additional": {
+"choice_ro4_normal8_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro4_normal8_3": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_normal8_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro4_normal8_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portalboss_enter": {
+"choices": [
+"choice_ro5_portalboss_1",
+"choice_ro5_portalboss_2",
+"choice_ro5_portalboss_3",
+"choice_ro5_portalboss_4",
+"choice_ro5_portalboss_5",
+"choice_ro5_portalboss_6"
+],
+"additional": {
+"choice_ro5_portalboss_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portalboss_1": {
+"choices": [
+"choice_ro5_portalboss_3",
+"choice_ro5_portalboss_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro5_portalboss_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portalboss_2": {
+"choices": [
+"choice_ro5_portalboss_3",
+"choice_ro5_portalboss_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro5_portalboss_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portalboss_3": {
+"choices": [
+"choice_ro5_portalboss_3",
+"choice_ro5_portalboss_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro5_portalboss_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portalboss_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal1_2": {
+"choices": [
+"choice_ro5_portal1_2",
+"choice_ro5_portal1_4"
+],
+"additional": {
+"choice_ro5_portal1_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal1_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal1_3": {
+"choices": [
+"choice_ro5_portal1_4"
+],
+"additional": {
+"choice_ro5_portal1_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal1_4": {
+"choices": [
+"choice_ro5_portal1_4"
+],
+"additional": {
+"choice_ro5_portal1_4": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal2_enter": {
+"choices": [
+"choice_ro5_portal2_1",
+"choice_ro5_portal2_2",
+"choice_ro5_portal2_3",
+"choice_ro5_portal2_4",
+"choice_ro5_portal2_5",
+"choice_ro5_portal2_6",
+"choice_ro5_portal2_7",
+"choice_ro5_portal2_8"
+],
+"additional": {
+"choice_ro5_portal2_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_6": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_7": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_8": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal2_1": {
+"choices": [
+"choice_ro5_portal2_3",
+"choice_ro5_portal2_6"
+],
+"additional": {
+"choice_ro5_portal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal2_2": {
+"choices": [
+"choice_ro5_portal2_3",
+"choice_ro5_portal2_6"
+],
+"additional": {
+"choice_ro5_portal2_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal2_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal2_3": {
+"choices": [
+"choice_ro5_portal2_6"
+],
+"additional": {
+"choice_ro5_portal2_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal2_4": {
+"choices": [
+"choice_ro5_portal2_6"
+],
+"additional": {
+"choice_ro5_portal2_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal4_enter": {
+"choices": [
+"choice_ro5_portal4_1",
+"choice_ro5_portal4_2",
+"choice_ro5_portal4_3",
+"choice_ro5_portal4_4",
+"choice_ro5_portal4_5",
+"choice_ro5_portal4_6",
+"choice_ro5_portal4_7",
+"choice_ro5_portal4_8"
+],
+"additional": {
+"choice_ro5_portal4_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_6": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_7": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_8": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal4_1": {
+"choices": [
+"choice_ro5_portal4_3",
+"choice_ro5_portal4_6"
+],
+"additional": {
+"choice_ro5_portal4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal4_2": {
+"choices": [
+"choice_ro5_portal4_3",
+"choice_ro5_portal4_6"
+],
+"additional": {
+"choice_ro5_portal4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal4_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal4_3": {
+"choices": [
+"choice_ro5_portal4_6"
+],
+"additional": {
+"choice_ro5_portal4_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal4_4": {
+"choices": [
+"choice_ro5_portal4_6"
+],
+"additional": {
+"choice_ro5_portal4_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal5_enter": {
+"choices": [
+"choice_ro5_portal5_1",
+"choice_ro5_portal5_2",
+"choice_ro5_portal5_3",
+"choice_ro5_portal5_4",
+"choice_ro5_portal5_5",
+"choice_ro5_portal5_6",
+"choice_ro5_portal5_7",
+"choice_ro5_portal5_8"
+],
+"additional": {
+"choice_ro5_portal5_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_6": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_7": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_8": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal5_1": {
+"choices": [
+"choice_ro5_portal5_3",
+"choice_ro5_portal5_6"
+],
+"additional": {
+"choice_ro5_portal5_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal5_2": {
+"choices": [
+"choice_ro5_portal5_3",
+"choice_ro5_portal5_6"
+],
+"additional": {
+"choice_ro5_portal5_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal5_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal5_3": {
+"choices": [
+"choice_ro5_portal5_6"
+],
+"additional": {
+"choice_ro5_portal5_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal5_4": {
+"choices": [
+"choice_ro5_portal5_6"
+],
+"additional": {
+"choice_ro5_portal5_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal6_enter": {
+"choices": [
+"choice_ro5_portal6_1",
+"choice_ro5_portal6_2",
+"choice_ro5_portal6_3",
+"choice_ro5_portal6_4",
+"choice_ro5_portal6_5"
+],
+"additional": {
+"choice_ro5_portal6_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal6_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal6_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal6_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal6_5": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal6_1": {
+"choices": [
+"choice_ro5_portal6_3",
+"choice_ro5_portal6_6"
+],
+"additional": {
+"choice_ro5_portal6_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal6_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal6_2": {
+"choices": [
+"choice_ro5_portal6_3",
+"choice_ro5_portal6_6"
+],
+"additional": {
+"choice_ro5_portal6_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_portal6_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal6_3": {
+"choices": [
+"choice_ro5_portal6_6"
+],
+"additional": {
+"choice_ro5_portal6_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_portal6_4": {
+"choices": [
+"choice_ro5_portal6_6"
+],
+"additional": {
+"choice_ro5_portal6_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1a_enter": {
+"choices": [
+"choice_ro6_portal1a_1",
+"choice_ro6_portal1a_2",
+"choice_ro6_portal1a_3",
+"choice_ro6_portal1a_4",
+"choice_ro6_portal1a_5",
+"choice_ro6_portal1a_6"
+],
+"additional": {
+"choice_ro6_portal1a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1a_1": {
+"choices": [
+"choice_ro6_portal1a_4",
+"choice_ro6_portal1a_5",
+"choice_ro6_portal1a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal1a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1a_2": {
+"choices": [
+"choice_ro6_portal1a_4",
+"choice_ro6_portal1a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal1a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1a_3": {
+"choices": [
+"choice_ro6_portal1a_4",
+"choice_ro6_portal1a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal1a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1b_enter": {
+"choices": [
+"choice_ro6_portal1b_1",
+"choice_ro6_portal1b_2",
+"choice_ro6_portal1b_3",
+"choice_ro6_portal1b_4",
+"choice_ro6_portal1b_5",
+"choice_ro6_portal1b_6"
+],
+"additional": {
+"choice_ro6_portal1b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1b_1": {
+"choices": [
+"choice_ro6_portal1b_4",
+"choice_ro6_portal1b_5",
+"choice_ro6_portal1b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal1b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1b_2": {
+"choices": [
+"choice_ro6_portal1b_4",
+"choice_ro6_portal1b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal1b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal1b_3": {
+"choices": [
+"choice_ro6_portal1b_4",
+"choice_ro6_portal1b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal1b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal1b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2a_enter": {
+"choices": [
+"choice_ro6_portal2a_1",
+"choice_ro6_portal2a_2",
+"choice_ro6_portal2a_3",
+"choice_ro6_portal2a_4",
+"choice_ro6_portal2a_5",
+"choice_ro6_portal2a_6"
+],
+"additional": {
+"choice_ro6_portal2a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2a_1": {
+"choices": [
+"choice_ro6_portal2a_4",
+"choice_ro6_portal2a_5",
+"choice_ro6_portal2a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal2a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2a_2": {
+"choices": [
+"choice_ro6_portal2a_4",
+"choice_ro6_portal2a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal2a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2a_3": {
+"choices": [
+"choice_ro6_portal2a_4",
+"choice_ro6_portal2a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal2a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2b_enter": {
+"choices": [
+"choice_ro6_portal2b_1",
+"choice_ro6_portal2b_2",
+"choice_ro6_portal2b_3",
+"choice_ro6_portal2b_4",
+"choice_ro6_portal2b_5",
+"choice_ro6_portal2b_6"
+],
+"additional": {
+"choice_ro6_portal2b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2b_1": {
+"choices": [
+"choice_ro6_portal2b_4",
+"choice_ro6_portal2b_5",
+"choice_ro6_portal2b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal2b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2b_2": {
+"choices": [
+"choice_ro6_portal2b_4",
+"choice_ro6_portal2b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal2b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal2b_3": {
+"choices": [
+"choice_ro6_portal2b_4",
+"choice_ro6_portal2b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal2b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal2b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3a_1": {
+"choices": [
+"choice_ro6_portal3a_4",
+"choice_ro6_portal3a_5",
+"choice_ro6_portal3a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal3a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3a_2": {
+"choices": [
+"choice_ro6_portal3a_4",
+"choice_ro6_portal3a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal3a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3b_enter": {
+"choices": [
+"choice_ro6_portal3b_1",
+"choice_ro6_portal3b_2",
+"choice_ro6_portal3b_3",
+"choice_ro6_portal3b_4",
+"choice_ro6_portal3b_5",
+"choice_ro6_portal3b_6"
+],
+"additional": {
+"choice_ro6_portal3b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3b_1": {
+"choices": [
+"choice_ro6_portal3b_4",
+"choice_ro6_portal3b_5",
+"choice_ro6_portal3b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal3b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3b_2": {
+"choices": [
+"choice_ro6_portal3b_4",
+"choice_ro6_portal3b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal3b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal3b_3": {
+"choices": [
+"choice_ro6_portal3b_4",
+"choice_ro6_portal3b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal3b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal3b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4a_enter": {
+"choices": [
+"choice_ro6_portal4a_1",
+"choice_ro6_portal4a_2",
+"choice_ro6_portal4a_3",
+"choice_ro6_portal4a_4",
+"choice_ro6_portal4a_5",
+"choice_ro6_portal4a_6"
+],
+"additional": {
+"choice_ro6_portal4a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4a_1": {
+"choices": [
+"choice_ro6_portal4a_4",
+"choice_ro6_portal4a_5",
+"choice_ro6_portal4a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal4a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4a_2": {
+"choices": [
+"choice_ro6_portal4a_4",
+"choice_ro6_portal4a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal4a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4a_3": {
+"choices": [
+"choice_ro6_portal4a_4",
+"choice_ro6_portal4a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal4a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4b_enter": {
+"choices": [
+"choice_ro6_portal4b_1",
+"choice_ro6_portal4b_2",
+"choice_ro6_portal4b_3",
+"choice_ro6_portal4b_4",
+"choice_ro6_portal4b_5",
+"choice_ro6_portal4b_6"
+],
+"additional": {
+"choice_ro6_portal4b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4b_1": {
+"choices": [
+"choice_ro6_portal4b_4",
+"choice_ro6_portal4b_5",
+"choice_ro6_portal4b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal4b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4b_2": {
+"choices": [
+"choice_ro6_portal4b_4",
+"choice_ro6_portal4b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal4b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal4b_3": {
+"choices": [
+"choice_ro6_portal4b_4",
+"choice_ro6_portal4b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal4b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal4b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5a_enter": {
+"choices": [
+"choice_ro6_portal5a_1",
+"choice_ro6_portal5a_2",
+"choice_ro6_portal5a_3",
+"choice_ro6_portal5a_4",
+"choice_ro6_portal5a_5",
+"choice_ro6_portal5a_6"
+],
+"additional": {
+"choice_ro6_portal5a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5a_1": {
+"choices": [
+"choice_ro6_portal5a_4",
+"choice_ro6_portal5a_5",
+"choice_ro6_portal5a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal5a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5a_2": {
+"choices": [
+"choice_ro6_portal5a_4",
+"choice_ro6_portal5a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal5a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5a_3": {
+"choices": [
+"choice_ro6_portal5a_4",
+"choice_ro6_portal5a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal5a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5b_enter": {
+"choices": [
+"choice_ro6_portal5b_1",
+"choice_ro6_portal5b_2",
+"choice_ro6_portal5b_3",
+"choice_ro6_portal5b_4",
+"choice_ro6_portal5b_5",
+"choice_ro6_portal5b_6"
+],
+"additional": {
+"choice_ro6_portal5b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5b_1": {
+"choices": [
+"choice_ro6_portal5b_4",
+"choice_ro6_portal5b_5",
+"choice_ro6_portal5b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal5b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5b_2": {
+"choices": [
+"choice_ro6_portal5b_4",
+"choice_ro6_portal5b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal5b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal5b_3": {
+"choices": [
+"choice_ro6_portal5b_4",
+"choice_ro6_portal5b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal5b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal5b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6a_enter": {
+"choices": [
+"choice_ro6_portal6a_1",
+"choice_ro6_portal6a_2",
+"choice_ro6_portal6a_3",
+"choice_ro6_portal6a_4",
+"choice_ro6_portal6a_5",
+"choice_ro6_portal6a_6"
+],
+"additional": {
+"choice_ro6_portal6a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6a_1": {
+"choices": [
+"choice_ro6_portal6a_4",
+"choice_ro6_portal6a_5",
+"choice_ro6_portal6a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal6a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6a_2": {
+"choices": [
+"choice_ro6_portal6a_4",
+"choice_ro6_portal6a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal6a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6a_3": {
+"choices": [
+"choice_ro6_portal6a_4",
+"choice_ro6_portal6a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal6a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6b_enter": {
+"choices": [
+"choice_ro6_portal6b_1",
+"choice_ro6_portal6b_2",
+"choice_ro6_portal6b_3",
+"choice_ro6_portal6b_4",
+"choice_ro6_portal6b_5",
+"choice_ro6_portal6b_6"
+],
+"additional": {
+"choice_ro6_portal6b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6b_1": {
+"choices": [
+"choice_ro6_portal6b_4",
+"choice_ro6_portal6b_5",
+"choice_ro6_portal6b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal6b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6b_2": {
+"choices": [
+"choice_ro6_portal6b_4",
+"choice_ro6_portal6b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal6b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal6b_3": {
+"choices": [
+"choice_ro6_portal6b_4",
+"choice_ro6_portal6b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal6b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal6b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7a_enter": {
+"choices": [
+"choice_ro6_portal7a_1",
+"choice_ro6_portal7a_2",
+"choice_ro6_portal7a_3",
+"choice_ro6_portal7a_4",
+"choice_ro6_portal7a_5",
+"choice_ro6_portal7a_6"
+],
+"additional": {
+"choice_ro6_portal7a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7a_1": {
+"choices": [
+"choice_ro6_portal7a_4",
+"choice_ro6_portal7a_5",
+"choice_ro6_portal7a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal7a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7a_2": {
+"choices": [
+"choice_ro6_portal7a_4",
+"choice_ro6_portal7a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal7a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7a_3": {
+"choices": [
+"choice_ro6_portal7a_4",
+"choice_ro6_portal7a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal7a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7b_enter": {
+"choices": [
+"choice_ro6_portal7b_1",
+"choice_ro6_portal7b_2",
+"choice_ro6_portal7b_3",
+"choice_ro6_portal7b_4",
+"choice_ro6_portal7b_5",
+"choice_ro6_portal7b_6"
+],
+"additional": {
+"choice_ro6_portal7b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7b_1": {
+"choices": [
+"choice_ro6_portal7b_4",
+"choice_ro6_portal7b_5",
+"choice_ro6_portal7b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal7b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7b_2": {
+"choices": [
+"choice_ro6_portal7b_4",
+"choice_ro6_portal7b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal7b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal7b_3": {
+"choices": [
+"choice_ro6_portal7b_4",
+"choice_ro6_portal7b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal7b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal7b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8a_enter": {
+"choices": [
+"choice_ro6_portal8a_1",
+"choice_ro6_portal8a_2",
+"choice_ro6_portal8a_3",
+"choice_ro6_portal8a_4",
+"choice_ro6_portal8a_5",
+"choice_ro6_portal8a_6"
+],
+"additional": {
+"choice_ro6_portal8a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8a_1": {
+"choices": [
+"choice_ro6_portal8a_4",
+"choice_ro6_portal8a_5",
+"choice_ro6_portal8a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal8a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8a_2": {
+"choices": [
+"choice_ro6_portal8a_4",
+"choice_ro6_portal8a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal8a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8a_3": {
+"choices": [
+"choice_ro6_portal8a_4",
+"choice_ro6_portal8a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal8a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8b_enter": {
+"choices": [
+"choice_ro6_portal8b_1",
+"choice_ro6_portal8b_2",
+"choice_ro6_portal8b_3",
+"choice_ro6_portal8b_4",
+"choice_ro6_portal8b_5",
+"choice_ro6_portal8b_6"
+],
+"additional": {
+"choice_ro6_portal8b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8b_1": {
+"choices": [
+"choice_ro6_portal8b_4",
+"choice_ro6_portal8b_5",
+"choice_ro6_portal8b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal8b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8b_2": {
+"choices": [
+"choice_ro6_portal8b_4",
+"choice_ro6_portal8b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal8b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal8b_3": {
+"choices": [
+"choice_ro6_portal8b_4",
+"choice_ro6_portal8b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal8b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal8b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9a_enter": {
+"choices": [
+"choice_ro6_portal9a_1",
+"choice_ro6_portal9a_2",
+"choice_ro6_portal9a_3",
+"choice_ro6_portal9a_4",
+"choice_ro6_portal9a_5",
+"choice_ro6_portal9a_6"
+],
+"additional": {
+"choice_ro6_portal9a_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9a_1": {
+"choices": [
+"choice_ro6_portal9a_4",
+"choice_ro6_portal9a_5",
+"choice_ro6_portal9a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal9a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9a_2": {
+"choices": [
+"choice_ro6_portal9a_4",
+"choice_ro6_portal9a_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal9a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9a_3": {
+"choices": [
+"choice_ro6_portal9a_4",
+"choice_ro6_portal9a_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal9a_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9a_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9b_enter": {
+"choices": [
+"choice_ro6_portal9b_1",
+"choice_ro6_portal9b_2",
+"choice_ro6_portal9b_3",
+"choice_ro6_portal9b_4",
+"choice_ro6_portal9b_5",
+"choice_ro6_portal9b_6"
+],
+"additional": {
+"choice_ro6_portal9b_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_6": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9b_1": {
+"choices": [
+"choice_ro6_portal9b_4",
+"choice_ro6_portal9b_5",
+"choice_ro6_portal9b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal9b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9b_2": {
+"choices": [
+"choice_ro6_portal9b_4",
+"choice_ro6_portal9b_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal9b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_portal9b_3": {
+"choices": [
+"choice_ro6_portal9b_4",
+"choice_ro6_portal9b_6",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_portal9b_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_portal9b_6": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro3_bat9_enter": {
+"choices": [
+"choice_ro3_bat9_1",
+"choice_ro3_bat9_2",
+"choice_ro3_bat9_3"
+],
+"additional": {
+"choice_ro3_bat9_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro3_bat9_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro3_bat9_3": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro3_bat9_1": {
+"choices": [
+"choice_ro3_bat9_4",
+"choice_ro3_bat9_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro3_bat9_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro3_bat9_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro3_bat9_2": {
+"choices": [
+"choice_ro3_bat9_4",
+"choice_ro3_bat9_5",
+"choice_leave"
+],
+"additional": {
+"choice_ro3_bat9_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro3_bat9_5": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro3_bat9_3": {
+"choices": [
+"choice_ro3_bat9_5"
+],
+"additional": {
+"choice_ro3_bat9_5": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end4_enter": {
+"choices": [
+"choice_ro6_end4_1",
+"choice_ro6_end4_2"
+],
+"additional": {
+"choice_ro6_end4_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end4_2": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end4_1": {
+"choices": [
+"choice_ro6_end4_3",
+"choice_ro6_end4_2",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_end4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end4_2": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end4_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_end4_enter": {
+"choices": [
+"choice_ro5_end4_1",
+"choice_ro5_end4_2"
+],
+"additional": {
+"choice_ro5_end4_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_2": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_end4_1": {
+"choices": [
+"choice_ro5_end4_4",
+"choice_ro5_end4_5",
+"choice_ro5_end4_6",
+"choice_ro5_end4_7",
+"choice_ro5_end4_8",
+"choice_ro5_end4_3",
+"choice_ro5_end4_9"
+],
+"additional": {
+"choice_ro5_end4_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_6": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_7": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_8": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_9": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_end4_2": {
+"choices": [
+"choice_ro5_end4_10",
+"choice_ro5_end4_3",
+"choice_ro5_end4_9"
+],
+"additional": {
+"choice_ro5_end4_10": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro5_end4_9": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro5_end4_3": {
+"choices": [
+"choice_ro5_end4_3"
+],
+"additional": {
+"choice_ro5_end4_3": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end2_enter": {
+"choices": [
+"choice_ro6_end2_1",
+"choice_ro6_end2_2"
+],
+"additional": {
+"choice_ro6_end2_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end2_2": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end2_1": {
+"choices": [
+"choice_ro6_end2_2",
+"choice_ro6_end2_7"
+],
+"additional": {
+"choice_ro6_end2_2": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end2_7": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end2_2": {
+"choices": [
+"choice_ro6_end2_5",
+"choice_ro6_end2_6",
+"choice_ro6_end2_2"
+],
+"additional": {
+"choice_ro6_end2_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end2_6": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end2_2": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end2_3": {
+"choices": [
+"choice_ro6_end2_3"
+],
+"additional": {
+"choice_ro6_end2_3": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end1_enter": {
+"choices": [
+"choice_ro6_end1_1",
+"choice_ro6_end1_2"
+],
+"additional": {
+"choice_ro6_end1_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end1_2": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end1_1": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end1_2": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end3_enter": {
+"choices": [
+"choice_ro6_end3_1",
+"choice_ro6_end3_2"
+],
+"additional": {
+"choice_ro6_end3_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_2": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end3_1": {
+"choices": [
+"choice_ro6_end3_3",
+"choice_ro6_end3_4",
+"choice_ro6_end3_6",
+"choice_ro6_end3_7",
+"choice_ro6_end3_9",
+"choice_ro6_end3_10",
+"choice_ro6_end3_5",
+"choice_ro6_end3_8",
+"choice_ro6_end3_11"
+],
+"additional": {
+"choice_ro6_end3_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_4": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_6": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_7": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_9": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_10": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_5": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_8": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_11": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end3_2": {
+"choices": [
+"choice_ro6_end3_9",
+"choice_ro6_end3_10",
+"choice_ro6_end3_11",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_end3_9": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_10": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end3_11": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end3_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end3_4": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end3_5": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end5_enter": {
+"choices": [
+"choice_ro6_end5_1",
+"choice_ro6_end5_3",
+"choice_ro6_end5_5"
+],
+"additional": {
+"choice_ro6_end5_1": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end5_3": {
+"rewards": [],
+"costs": []
+},
+"choice_ro6_end5_5": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end5_1": {
+"choices": [
+"choice_ro6_end5_2",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_end5_2": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end5_2": {
+"choices": [
+"choice_ro6_end5_4",
+"choice_leave"
+],
+"additional": {
+"choice_ro6_end5_4": {
+"rewards": [],
+"costs": []
+},
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+},
+"scene_ro6_end5_3": {
+"choices": [
+"choice_leave"
+],
+"additional": {
+"choice_leave": {
+"rewards": [],
+"costs": []
+}
+}
+}
+},
+"transitions": {
+"scene_ro6_res5_enter": {
+"choice_ro6_res5_1": "scene_ro6_res5_1"
+},
+"scene_ro6_res5_1": {
+"choice_leave": null
+},
+"scene_ro6_wish_enter": {
+"choice_ro6_wish_8": "scene_ro6_wish_3",
+"choice_ro6_wish_1": "scene_ro6_wish_1",
+"choice_ro6_wish_2": "scene_ro6_wish_1"
+},
+"scene_ro6_wish_3": {
+"choice_ro6_wish_10": "scene_ro6_wish_1"
+},
+"scene_ro6_wish_1": {
+"choice_leave": null
+},
+"scene_ro6_final1_enter": {
+"choice_ro6_final1_1": "scene_ro6_final1_3",
+"choice_ro6_final1_5": "scene_ro6_final1_3",
+"choice_ro6_final1_2": "scene_ro6_final1_1"
+},
+"scene_ro6_final1_3": {
+"choice_ro6_final1_3": null
+},
+"scene_ro6_normal1_enter": {
+"choice_ro6_normal1_3": "scene_ro6_normal1_3"
+},
+"scene_ro6_normal1_3": {
+"choice_leave": null
+},
+"scene_ro6_rest_enter": {
+"choice_ro6_rest_1": "scene_ro6_rest_1",
+"choice_ro6_rest_5": "scene_ro6_rest_5"
+},
+"scene_ro6_rest_1": {
+"choice_leave": null
+},
+"scene_ro6_bat6_enter": {
+"choice_ro6_bat6_1": "scene_ro6_bat6_2"
+},
+"scene_ro6_bat6_2": {
+"choice_ro6_bat6_3": "scene_ro6_bat6_6"
+},
+"scene_ro6_bat6_6": {
+"choice_ro6_bat6_8": "scene_ro6_bat6_7"
+},
+"scene_ro6_bat6_7": {
+"choice_leave": null
+},
+"scene_ro6_rest_5": {
+"choice_leave": null
+},
+"scene_ro6_bat5_enter": {
+"choice_ro6_bat5_2": "scene_ro6_bat5_2",
+"choice_ro6_bat5_1": "scene_ro6_bat5_1"
+},
+"scene_ro6_bat5_2": {
+"choice_leave": null
+},
+"scene_ro5_portal1_enter": {
+"choice_ro5_portal1_1": "scene_ro5_portal1_1",
+"choice_ro5_portal1_2": null,
+"choice_ro5_portal1_3": "scene_ro5_portal1_2",
+"choice_ro5_portal1_4": null,
+"choice_ro5_portal1_5": "scene_ro5_portal1_3",
+"choice_ro5_portal1_6": null
+},
+"scene_ro5_camp2_enter": {
+"choice_ro5_camp2_3": "scene_ro5_camp2_1",
+"choice_ro5_camp2_1": "scene_ro5_camp2_1"
+},
+"scene_ro5_camp2_1": {
+"choice_leave": null
+},
+"scene_ro5_chest_enter": {
+"choice_ro5_chest_3": "scene_ro5_chest_3"
+},
+"scene_ro5_chest_3": {
+"choice_ro5_chest_5": "scene_ro5_chest_6",
+"choice_ro5_chest_10": "scene_ro5_chest_10"
+},
+"scene_ro5_chest_6": {
+"choice_ro5_chest_6": "scene_ro5_chest_7"
+},
+"scene_ro5_res6_enter": {
+"choice_ro5_res6_3": "scene_ro5_res6_3"
+},
+"scene_ro5_res6_3": {
+"choice_ro5_res6_16": "scene_ro5_res6_9"
+},
+"scene_ro5_res6_9": {
+"choice_ro5_res6_20": null
+},
+"scene_ro5_rest2_enter": {
+"choice_ro5_rest2_1": "scene_ro5_rest2_1"
+},
+"scene_ro5_rest2_1": {
+"choice_leave": null
+},
+"scene_ro5_portal3_enter": {
+"choice_ro5_portal3_1": "scene_ro5_portal3_1"
+},
+"scene_ro5_trash5_enter": {
+"choice_ro5_trash5_1": "scene_ro5_trash5_1"
+},
+"scene_ro5_trash5_1": {
+"choice_leave": null
+},
+"scene_ro5_ent1_enter": {
+"choice_ro5_ent1_1": "scene_ro5_ent1_1"
+},
+"scene_ro5_ent1_1": {
+"choice_ro5_ent1_3": "scene_ro5_ent1_18"
+},
+"scene_ro5_ent1_18": {
+"choice_ro5_ent1_6": "scene_ro5_ent1_7"
+},
+"scene_ro5_ent1_7": {
+"choice_leave": null
+},
+"scene_ro5_lokk53_enter": {
+"choice_ro5_lokk53_3": "scene_ro5_lokk53_1"
+},
+"scene_ro5_lokk53_1": {
+"choice_ro5_lokk53_1": "scene_ro5_lokk53_2"
+},
+"scene_ro5_lokk53_2": {
+"choice_leave": null
+},
+"scene_ro5_lokk24_enter": {
+"choice_ro5_lokk24_2": null
+},
+"scene_ro5_spring_enter": {
+"choice_ro5_spring_3": "scene_ro5_spring_1"
+},
+"scene_ro5_pick1_enter": {
+"choice_ro5_pick1_1": "scene_ro5_pick1_1"
+},
+"scene_ro5_pick1_1": {
+"choice_leave": null
+},
+"scene_ro6_bomb1_enter": {
+"choice_ro6_bomb1_1": "scene_ro6_bomb1_1"
+},
+"scene_ro6_bomb1_1": {
+"choice_leave": null
+},
+"scene_ro6_res4_enter": {
+"choice_ro6_res4_1": "scene_ro6_res4_1"
+},
+"scene_ro6_res4_1": {
+"choice_leave": null
+},
+"scene_ro6_sacrifice1_enter": {
+"choice_ro6_sacrifice1_5": "scene_ro6_sacrifice1_5",
+"choice_ro6_sacrifice1_1": "scene_ro6_sacrifice1_enter"
+},
+"scene_ro6_sacrifice1_5": {
+"choice_leave": null
+},
+"scene_ro6_portal3a_enter": {
+"choice_ro6_portal3a_1": "scene_ro6_portal3a_1",
+"choice_ro6_portal3a_2": "scene_ro6_portal3a_1",
+"choice_ro6_portal3a_3": "scene_ro6_portal3a_1",
+"choice_ro6_portal3a_4": null,
+"choice_ro6_portal3a_5": "scene_ro6_portal3a_2",
+"choice_ro6_portal3a_6": "scene_ro6_portal3a_3"
+},
+"scene_ro6_portal3a_3": {
+"choice_ro6_portal3a_4": null,
+"choice_ro6_portal3a_6": null,
+"choice_leave": null
+},
+"scene_ro6_task2_enter": {
+"choice_ro6_task2_1": "scene_ro6_task2_1"
+},
+"scene_ro4_pick1_enter": {
+"choice_ro4_pick1_1": "scene_ro4_pick1_1",
+"choice_leave": null
+},
+"scene_ro4_pick1_1": {
+"choice_leave": null
+},
+"scene_ro4_res1_enter": {
+"choice_ro4_res1_3": "scene_ro4_res1_3"
+},
+"scene_ro4_res1_3": {
+"choice_leave": null
+},
+"scene_ro4_res2_enter": {
+"choice_ro4_res2_2": "scene_ro4_res2_2"
+},
+"scene_ro4_res2_2": {
+"choice_leave": null
+},
+"scene_ro4_normal1_enter": {
+"choice_ro4_normal1_2": "scene_ro4_normal1_2",
+"choice_ro4_normal1_3": "scene_ro4_normal1_3",
+"choice_ro4_normal1_1": "scene_ro4_normal1_1"
+},
+"scene_ro4_normal1_2": {
+"choice_ro4_normal1_5": null
+},
+"scene_ro4_fin1_enter": {
+"choice_ro4_fin1_1": "scene_ro4_fin1_1",
+"choice_ro4_fin1_2": "scene_ro4_fin1_2"
+},
+"scene_ro4_fin1_1": {
+"choice_leave": null
+},
+"scene_ro4_fin3_enter": {
+"choice_ro4_fin3_1": "scene_ro4_fin3_1"
+},
+"scene_ro4_fin3_1": {
+"choice_leave": null
+},
+"scene_ro4_normal1_3": {
+"choice_leave": null
+},
+"scene_ro4_res4_enter": {
+"choice_ro4_res4_2": "scene_ro4_res4_2"
+},
+"scene_ro4_res4_2": {
+"choice_leave": null
+},
+"scene_ro6_scout_enter": {
+"choice_ro6_scout_2": "scene_ro6_scout_1"
+},
+"scene_ro6_scout_1": {
+"choice_leave": null
+},
+"scene_ro6_bat6b_enter": {
+"choice_ro6_bat6b_1": "scene_ro6_bat6b_2"
+},
+"scene_ro6_bat6b_2": {
+"choice_ro6_bat6b_3": "scene_ro6_bat6b_6"
+},
+"scene_ro6_bat6b_6": {
+"choice_ro6_bat6b_8": "scene_ro6_bat6b_7"
+},
+"scene_ro6_bat6b_7": {
+"choice_leave": null
+},
+"scene_ro6_bat5_1": {
+"choice_ro6_bat5_3": "scene_ro6_bat5_5"
+},
+"scene_ro6_bat5_5": {
+"choice_ro6_bat5_7": "scene_ro6_bat5_6"
+},
+"scene_ro6_bat5_6": {
+"choice_ro6_bat5_8": "scene_ro6_bat5_7"
+},
+"scene_ro2_key_enter": {
+"choice_ro2_key_1": "scene_ro2_key_1"
+},
+"scene_ro2_key_1": {
+"choice_leave": null
+},
+"scene_ro2_bossa1_enter": {
+"choice_ro2_bossa1_3": "scene_ro2_bossa1_2"
+},
+"scene_ro2_bossa1_2": {
+"choice_leave": null
+},
+"scene_ro2_dice2_enter": {
+"choice_ro2_dice2_1": "scene_ro2_dice2_1"
+},
+"scene_ro2_dice2_1": {
+"choice_leave": null
+},
+"scene_ro2_wish_enter": {
+"choice_ro2_wish_1": "scene_ro2_wish_1",
+"choice_ro2_wish_2": "scene_ro2_wish_1"
+},
+"scene_ro2_wish_1": {
+"choice_leave": null
+},
+"scene_ro2_bossb1_enter": {
+"choice_ro2_bossb1_2": "scene_ro2_bossb1_2"
+},
+"scene_ro2_bossb1_2": {
+"choice_leave": null
+},
+"scene_ro2_sacrifice_enter": {
+"choice_ro2_sacrifice_1": "scene_ro2_sacrifice_enter",
+"choice_ro2_sacrifice_2": "scene_ro2_sacrifice_5"
+},
+"scene_ro2_sacrifice_2": {
+"choice_ro2_sacrifice_5": "scene_ro2_sacrifice_4"
+},
+"scene_ro2_sacrifice_4": {
+"choice_leave": null
+},
+"scene_ro2_trade3_enter": {
+"choice_ro2_trade3_1": "scene_ro2_trade3_1"
+},
+"scene_ro2_trade3_1": {
+"choice_leave": null
+},
+"scene_ro2_2_enter": {
+"choice_ro2_2_1": "scene_ro2_2_1"
+},
+"scene_ro2_2_1": {
+"choice_leave": null
+},
+"scene_ro2_san1_enter": {
+"choice_ro2_san1_1": "scene_ro2_san1_1"
+},
+"scene_ro2_san1_1": {
+"choice_leave": null
+},
+"scene_ro2_sacrifice_5": {
+"choice_leave": null
+},
+"scene_ro2_teleport_enter": {
+"choice_ro2_teleport_1": "scene_ro2_teleport_1"
+},
+"scene_ro3_res3_enter": {
+"choice_ro3_res3_1": "scene_ro3_res3_1"
+},
+"scene_ro3_res3_1": {
+"choice_leave": null
+},
+"scene_ro3_res1_enter": {
+"choice_ro3_res1_2": "scene_ro3_res1_2"
+},
+"scene_ro3_res1_2": {
+"choice_leave": null
+},
+"scene_ro3_bat1_enter": {
+"choice_ro3_bat1_2": "scene_ro3_bat1_2"
+},
+"scene_ro3_bat1_2": {
+"choice_leave": null
+},
+"scene_ro3_ex1_enter": {
+"choice_ro3_ex1_1": "scene_ro3_ex1_1"
+},
+"scene_ro5_normal1_enter": {
+"choice_ro5_normal1_1": "scene_ro5_normal1_1"
+},
+"scene_ro5_normal1_1": {
+"choice_leave": null
+},
+"scene_ro5_res3_enter": {
+"choice_ro5_res3_3": "scene_ro5_res3_2"
+},
+"scene_ro5_res3_2": {
+"choice_ro5_res3_4": "scene_ro5_res3_1"
+},
+"scene_ro5_res3_1": {
+"choice_leave": null
+},
+"scene_ro5_res1_enter": {
+"choice_ro5_res1_1": "scene_ro5_res1_1"
+},
+"scene_ro5_res1_1": {
+"choice_leave": null
+},
+"scene_ro6_final1_1": {
+"choice_ro6_final1_1": "scene_ro6_final1_3"
+},
+"scene_ro6_sacrifice1_4": {
+"choice_ro6_sacrifice1_4": "scene_ro6_sacrifice1_1"
+},
+"scene_ro6_sacrifice1_1": {
+"choice_ro6_sacrifice1_10": "scene_ro6_sacrifice1_10"
+},
+"scene_ro6_sacrifice1_10": {
+"choice_leave": null
+},
+"scene_ro2_grace_enter": {
+"choice_ro2_grace_1": "scene_ro2_grace_1"
+},
+"scene_ro2_grace_1": {
+"choice_ro2_grace_2": null
+},
+"scene_ro2_t1_enter": {
+"choice_ro2_t1_2": "scene_ro2_t1_2"
+},
+"scene_ro2_t1_2": {
+"choice_leave": null
+},
+"scene_ro2_recruit1_enter": {
+"choice_ro2_recruit1_1": "scene_ro2_recruit1_1",
+"choice_ro2_recruit1_2": "scene_ro2_recruit1_2"
+},
+"scene_ro2_recruit1_1": {
+"choice_leave": null
+},
+"scene_ro2_9_enter": {
+"choice_ro2_9_2": "scene_ro2_9_2",
+"choice_ro2_9_1": "scene_ro2_9_1"
+},
+"scene_ro2_9_2": {
+"choice_leave": null
+},
+"scene_ro2_bat1_enter": {
+"choice_ro2_bat1_2": "scene_ro2_bat1_2"
+},
+"scene_ro2_bat1_2": {
+"choice_leave": null
+},
+"scene_ro2_11_enter": {
+"choice_ro2_11_2": "scene_ro2_11_2"
+},
+"scene_ro2_11_2": {
+"choice_leave": null
+},
+"scene_ro4_fin1_2": {
+"choice_leave": null
+},
+"scene_ro4_rest1_enter": {
+"choice_ro4_rest1_7": "scene_ro4_rest1_7",
+"choice_ro4_rest1_1": "scene_ro4_rest1_1"
+},
+"scene_ro4_rest1_7": {
+"choice_leave": null
+},
+"scene_ro4_rec1_enter": {
+"choice_ro4_rec1_1": "scene_ro4_rec1_1"
+},
+"scene_ro4_rec1_1": {
+"choice_leave": null
+},
+"scene_ro4_normal3_enter": {
+"choice_ro4_normal3_3": "scene_ro4_normal3_3"
+},
+"scene_ro4_normal3_3": {
+"choice_leave": null
+},
+"scene_ro4_rest1_1": {
+"choice_leave": null
+},
+"scene_ro2_recruit1_2": {
+"choice_leave": null
+},
+"scene_ro2_hp2_enter": {
+"choice_ro2_hp2_1": "scene_ro2_hp2_1"
+},
+"scene_ro2_hp2_1": {
+"choice_leave": null
+},
+"scene_ro2_trade1_enter": {
+"choice_ro2_trade1_3": "scene_ro2_trade1_3"
+},
+"scene_ro2_trade1_3": {
+"choice_leave": null
+},
+"scene_ro2_rest_enter": {
+"choice_ro2_rest_5": "scene_ro2_rest_5"
+},
+"scene_ro2_rest_5": {
+"choice_leave": null
+},
+"scene_ro2_9_1": {
+"choice_ro2_9_12": "scene_ro2_9_3"
+},
+"scene_ro2_9_4": {
+"choice_ro2_9_13": "scene_ro2_9_5"
+},
+"scene_ro2_9_5": {
+"choice_leave": null
+},
+"scene_ro2_trade4_enter": {
+"choice_ro2_trade4_1": "scene_ro2_trade4_1"
+},
+"scene_ro2_trade4_1": {
+"choice_ro2_trade4_2": "scene_ro2_trade4_2"
+},
+"scene_ro2_trade4_2": {
+"choice_ro2_trade4_3": "scene_ro2_trade4_4"
+},
+"scene_ro2_trade4_4": {
+"choice_leave": null
+},
+"scene_ro2_task_enter": {
+"choice_ro2_task_3": "scene_ro2_task_3"
+},
+"scene_ro2_task_3": {
+"choice_leave": null
+},
+"scene_ro2_8_enter": {
+"choice_ro2_8_2": "scene_ro2_8_3"
+},
+"scene_ro2_8_3": {
+"choice_ro2_8_8": null
+},
+"scene_ro2_taskreward1_enter": {
+"choice_ro2_taskreward1_2": "scene_ro2_taskreward1_1"
+},
+"scene_ro2_taskreward1_1": {
+"choice_leave": null
+},
+"scene_ro4_normal2_enter": {
+"choice_ro4_normal2_1": "scene_ro4_normal2_1"
+},
+"scene_ro4_normal2_1": {
+"choice_leave": null
+},
+"scene_ro4_bat2_enter": {
+"choice_ro4_bat2_2": "scene_ro4_bat2_2"
+},
+"scene_ro4_bat2_2": {
+"choice_leave": null
+},
+"scene_ro4_res6_enter": {
+"choice_ro4_res6_2": "scene_ro4_res6_2"
+},
+"scene_ro4_res6_2": {
+"choice_leave": null
+},
+"scene_ro4_normal1_1": {
+"choice_ro4_normal1_4": null
+},
+"scene_ro6_evacuate_enter": {
+"choice_ro6_evacuate_1": "scene_ro6_evacuate_1"
+},
+"scene_ro6_evacuate_1": {
+"choice_ro6_evacuate_4": null
+},
+"scene_hp_enter": {
+"choice_hp_1": "scene_hp_1"
+},
+"scene_hp_1": {
+"choice_leave": null
+},
+"scene_recruit1_enter": {
+"choice_recruit1_2": "scene_recruit1_2"
+},
+"scene_recruit1_2": {
+"choice_leave": null
+},
+"scene_ent1_enter": {
+"choice_ent1_1": "scene_ent1_6"
+},
+"scene_ent1_6": {
+"choice_ent1_6": "scene_ent1_1"
+},
+"scene_ent1_1": {
+"choice_ent1_1": "scene_ent1_3",
+"choice_ent1_8": "scene_ent1_8"
+},
+"scene_ent1_3": {
+"choice_ent1_3": "scene_ent1_1"
+},
+"scene_ent1_8": {
+"choice_leave": null
+},
+"scene_blood2_enter": {
+"choice_blood2_1": "scene_blood2_1"
+},
+"scene_blood2_1": {
+"choice_leave": null
+},
+"scene_bat1_enter": {
+"choice_bat1_2": "scene_bat1_2"
+},
+"scene_bat1_2": {
+"choice_leave": null
+},
+"scene_treasure1_enter": {
+"choice_treasure1_1": "scene_treasure1_1"
+},
+"scene_treasure1_1": {
+"choice_leave": null
+},
+"scene_up2_enter": {
+"choice_up2_1": "scene_up2_1"
+},
+"scene_up2_1": {
+"choice_leave": null
+},
+"scene_rest_enter": {
+"choice_rest_1": "scene_rest_1",
+"choice_rest_2": "scene_rest_2"
+},
+"scene_rest_1": {
+"choice_leave": null
+},
+"scene_ent2_enter": {
+"choice_ent2_1": "scene_ent2_3"
+},
+"scene_ent2_3": {
+"choice_ent2_3": "scene_ent2_1"
+},
+"scene_ent2_1": {
+"choice_ent2_4": "scene_ent2_4"
+},
+"scene_ent2_4": {
+"choice_leave": null
+},
+"scene_population_enter": {
+"choice_population_1": "scene_population_1"
+},
+"scene_population_1": {
+"choice_leave": null
+},
+"scene_ent4_enter": {
+"choice_ent4_9": "scene_ent4_8"
+},
+"scene_ent4_8": {
+"choice_leave": null
+},
+"scene_rest_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal1_enter": {
+"choice_ro4_nportal1_1": "scene_ro4_nportal1_1",
+"choice_ro4_nportal1_2": "scene_ro4_nportal1_2",
+"choice_ro4_nportal1_3": null,
+"choice_ro4_nportal1_4": "scene_ro4_nportal1_3"
+},
+"scene_ro4_nportal1_1": {
+"choice_ro4_nportal1_3": null,
+"choice_leave": null
+},
+"scene_ro4_nportal1_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal1_3": {
+"choice_leave": null
+},
+"scene_ro4_nportal2_enter": {
+"choice_ro4_nportal2_1": "scene_ro4_nportal2_1",
+"choice_ro4_nportal2_2": "scene_ro4_nportal2_2",
+"choice_ro4_nportal2_3": null,
+"choice_ro4_nportal2_4": "scene_ro4_nportal2_3"
+},
+"scene_ro4_nportal2_1": {
+"choice_ro4_nportal2_3": null,
+"choice_leave": null
+},
+"scene_ro4_nportal2_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal2_3": {
+"choice_leave": null
+},
+"scene_ro4_nportal3_enter": {
+"choice_ro4_nportal3_1": "scene_ro4_nportal3_1",
+"choice_ro4_nportal3_2": "scene_ro4_nportal3_2",
+"choice_ro4_nportal3_3": null,
+"choice_ro4_nportal3_4": "scene_ro4_nportal3_3"
+},
+"scene_ro4_nportal3_1": {
+"choice_ro4_nportal3_3": null,
+"choice_leave": null
+},
+"scene_ro4_nportal3_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal3_3": {
+"choice_leave": null
+},
+"scene_ro4_nportal4_enter": {
+"choice_ro4_nportal4_1": "scene_ro4_nportal4_1",
+"choice_ro4_nportal4_2": "scene_ro4_nportal4_2",
+"choice_ro4_nportal4_3": null,
+"choice_ro4_nportal4_4": "scene_ro4_nportal4_3"
+},
+"scene_ro4_nportal4_1": {
+"choice_ro4_nportal4_3": null,
+"choice_leave": null
+},
+"scene_ro4_nportal4_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal4_3": {
+"choice_leave": null
+},
+"scene_ro4_nportal5_enter": {
+"choice_ro4_nportal5_1": "scene_ro4_nportal5_1",
+"choice_ro4_nportal5_2": "scene_ro4_nportal5_2",
+"choice_ro4_nportal5_3": null,
+"choice_ro4_nportal5_4": "scene_ro4_nportal5_3"
+},
+"scene_ro4_nportal5_1": {
+"choice_ro4_nportal5_3": null,
+"choice_leave": null
+},
+"scene_ro4_nportal5_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal5_3": {
+"choice_leave": null
+},
+"scene_ro4_nportal6_enter": {
+"choice_ro4_nportal6_1": "scene_ro4_nportal6_1",
+"choice_ro4_nportal6_2": "scene_ro4_nportal6_2",
+"choice_ro4_nportal6_3": null,
+"choice_ro4_nportal6_4": "scene_ro4_nportal6_3"
+},
+"scene_ro4_nportal6_1": {
+"choice_ro4_nportal6_3": null,
+"choice_leave": null
+},
+"scene_ro4_nportal6_2": {
+"choice_leave": null
+},
+"scene_ro4_nportal6_3": {
+"choice_leave": null
+},
+"scene_ro4_eportal1_enter": {
+"choice_ro4_eportal1_1": "scene_ro4_eportal1_1",
+"choice_ro4_eportal1_2": "scene_ro4_eportal1_2",
+"choice_ro4_eportal1_3": null,
+"choice_ro4_eportal1_4": "scene_ro4_eportal1_3"
+},
+"scene_ro4_eportal1_1": {
+"choice_ro4_eportal1_3": null,
+"choice_leave": null
+},
+"scene_ro4_eportal1_2": {
+"choice_leave": null
+},
+"scene_ro4_eportal1_3": {
+"choice_leave": null
+},
+"scene_ro4_eportal2_enter": {
+"choice_ro4_eportal2_1": "scene_ro4_eportal2_1",
+"choice_ro4_eportal2_2": "scene_ro4_eportal2_2",
+"choice_ro4_eportal2_3": null,
+"choice_ro4_eportal2_4": "scene_ro4_eportal2_3"
+},
+"scene_ro4_eportal2_1": {
+"choice_ro4_eportal2_3": null,
+"choice_leave": null
+},
+"scene_ro4_eportal2_2": {
+"choice_leave": null
+},
+"scene_ro4_eportal2_3": {
+"choice_leave": null
+},
+"scene_ro4_eportal3_enter": {
+"choice_ro4_eportal3_1": "scene_ro4_eportal3_1",
+"choice_ro4_eportal3_2": "scene_ro4_eportal3_2",
+"choice_ro4_eportal3_3": null,
+"choice_ro4_eportal3_4": "scene_ro4_eportal3_3"
+},
+"scene_ro4_eportal3_1": {
+"choice_ro4_eportal3_3": null,
+"choice_leave": null
+},
+"scene_ro4_eportal3_2": {
+"choice_leave": null
+},
+"scene_ro4_eportal3_3": {
+"choice_leave": null
+},
+"scene_ro4_normal8_enter": {
+"choice_ro4_normal8_1": "scene_ro4_normal8_1",
+"choice_ro4_normal8_2": "scene_ro4_normal8_2",
+"choice_ro4_normal8_3": null,
+"choice_ro4_normal8_4": "scene_ro4_normal8_3"
+},
+"scene_ro4_normal8_1": {
+"choice_ro4_normal8_4": "scene_ro4_normal8_3",
+"choice_ro4_normal8_3": null,
+"choice_leave": null
+},
+"scene_ro4_normal8_2": {
+"choice_leave": null
+},
+"scene_ro4_normal8_3": {
+"choice_leave": null
+},
+"scene_ro5_portalboss_enter": {
+"choice_ro5_portalboss_1": "scene_ro5_portalboss_1",
+"choice_ro5_portalboss_2": "scene_ro5_portalboss_2",
+"choice_ro5_portalboss_3": null,
+"choice_ro5_portalboss_4": "scene_ro5_portalboss_1",
+"choice_ro5_portalboss_5": "scene_ro5_portalboss_3",
+"choice_ro5_portalboss_6": null
+},
+"scene_ro5_portalboss_1": {
+"choice_ro5_portalboss_3": null,
+"choice_ro5_portalboss_6": null,
+"choice_leave": null
+},
+"scene_ro5_portalboss_2": {
+"choice_ro5_portalboss_3": null,
+"choice_ro5_portalboss_6": null,
+"choice_leave": null
+},
+"scene_ro5_portalboss_3": {
+"choice_ro5_portalboss_3": null,
+"choice_ro5_portalboss_6": null,
+"choice_leave": null
+},
+"scene_ro5_portal1_1": {
+"choice_ro5_portal1_2": null,
+"choice_ro5_portal1_4": null
+},
+"scene_ro5_portal1_2": {
+"choice_ro5_portal1_2": null,
+"choice_ro5_portal1_4": null
+},
+"scene_ro5_portal1_3": {
+"choice_ro5_portal1_4": null
+},
+"scene_ro5_portal1_4": {
+"choice_ro5_portal1_4": null
+},
+"scene_ro5_portal2_enter": {
+"choice_ro5_portal2_1": "scene_ro5_portal2_1",
+"choice_ro5_portal2_2": "scene_ro5_portal2_2",
+"choice_ro5_portal2_3": null,
+"choice_ro5_portal2_4": "scene_ro5_portal2_1",
+"choice_ro5_portal2_5": "scene_ro5_portal2_3",
+"choice_ro5_portal2_6": null,
+"choice_ro5_portal2_7": "scene_ro5_portal2_4",
+"choice_ro5_portal2_8": null
+},
+"scene_ro5_portal2_1": {
+"choice_ro5_portal2_3": null,
+"choice_ro5_portal2_6": null
+},
+"scene_ro5_portal2_2": {
+"choice_ro5_portal2_3": null,
+"choice_ro5_portal2_6": null
+},
+"scene_ro5_portal2_3": {
+"choice_ro5_portal2_6": null
+},
+"scene_ro5_portal2_4": {
+"choice_ro5_portal2_6": null
+},
+"scene_ro5_portal4_enter": {
+"choice_ro5_portal4_1": "scene_ro5_portal4_1",
+"choice_ro5_portal4_2": "scene_ro5_portal4_2",
+"choice_ro5_portal4_3": null,
+"choice_ro5_portal4_4": "scene_ro5_portal4_1",
+"choice_ro5_portal4_5": "scene_ro5_portal4_3",
+"choice_ro5_portal4_6": null,
+"choice_ro5_portal4_7": "scene_ro5_portal4_4",
+"choice_ro5_portal4_8": null
+},
+"scene_ro5_portal4_1": {
+"choice_ro5_portal4_3": null,
+"choice_ro5_portal4_6": null
+},
+"scene_ro5_portal4_2": {
+"choice_ro5_portal4_3": null,
+"choice_ro5_portal4_6": null
+},
+"scene_ro5_portal4_3": {
+"choice_ro5_portal4_6": null
+},
+"scene_ro5_portal4_4": {
+"choice_ro5_portal4_6": null
+},
+"scene_ro5_portal5_enter": {
+"choice_ro5_portal5_1": "scene_ro5_portal5_1",
+"choice_ro5_portal5_2": "scene_ro5_portal5_2",
+"choice_ro5_portal5_3": null,
+"choice_ro5_portal5_4": "scene_ro5_portal5_1",
+"choice_ro5_portal5_5": "scene_ro5_portal5_3",
+"choice_ro5_portal5_6": null,
+"choice_ro5_portal5_7": "scene_ro5_portal5_4",
+"choice_ro5_portal5_8": null
+},
+"scene_ro5_portal5_1": {
+"choice_ro5_portal5_3": null,
+"choice_ro5_portal5_6": null
+},
+"scene_ro5_portal5_2": {
+"choice_ro5_portal5_3": null,
+"choice_ro5_portal5_6": null
+},
+"scene_ro5_portal5_3": {
+"choice_ro5_portal5_6": null
+},
+"scene_ro5_portal5_4": {
+"choice_ro5_portal5_6": null
+},
+"scene_ro5_portal6_enter": {
+"choice_ro5_portal6_1": "scene_ro5_portal6_1",
+"choice_ro5_portal6_2": "scene_ro5_portal6_2",
+"choice_ro5_portal6_3": null,
+"choice_ro5_portal6_4": "scene_ro5_portal6_1",
+"choice_ro5_portal6_5": "scene_ro5_portal6_3"
+},
+"scene_ro5_portal6_1": {
+"choice_ro5_portal6_3": null,
+"choice_ro5_portal6_6": null
+},
+"scene_ro5_portal6_2": {
+"choice_ro5_portal6_3": null,
+"choice_ro5_portal6_6": null
+},
+"scene_ro5_portal6_3": {
+"choice_ro5_portal6_6": null
+},
+"scene_ro5_portal6_4": {
+"choice_ro5_portal6_6": null
+},
+"scene_ro6_portal1a_enter": {
+"choice_ro6_portal1a_1": "scene_ro6_portal1a_1",
+"choice_ro6_portal1a_2": "scene_ro6_portal1a_1",
+"choice_ro6_portal1a_3": "scene_ro6_portal1a_1",
+"choice_ro6_portal1a_4": null,
+"choice_ro6_portal1a_5": "scene_ro6_portal1a_2",
+"choice_ro6_portal1a_6": "scene_ro6_portal1a_3"
+},
+"scene_ro6_portal1a_1": {
+"choice_ro6_portal1a_4": null,
+"choice_ro6_portal1a_5": "scene_ro6_portal1a_2",
+"choice_ro6_portal1a_6": "scene_ro6_portal1a_3",
+"choice_leave": null
+},
+"scene_ro6_portal1a_2": {
+"choice_ro6_portal1a_4": null,
+"choice_ro6_portal1a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal1a_3": {
+"choice_ro6_portal1a_4": null,
+"choice_ro6_portal1a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal1b_enter": {
+"choice_ro6_portal1b_1": "scene_ro6_portal1b_1",
+"choice_ro6_portal1b_2": "scene_ro6_portal1b_1",
+"choice_ro6_portal1b_3": "scene_ro6_portal1b_1",
+"choice_ro6_portal1b_4": null,
+"choice_ro6_portal1b_5": "scene_ro6_portal1b_2",
+"choice_ro6_portal1b_6": "scene_ro6_portal1b_3"
+},
+"scene_ro6_portal1b_1": {
+"choice_ro6_portal1b_4": null,
+"choice_ro6_portal1b_5": "scene_ro6_portal1b_2",
+"choice_ro6_portal1b_6": "scene_ro6_portal1b_3",
+"choice_leave": null
+},
+"scene_ro6_portal1b_2": {
+"choice_ro6_portal1b_4": null,
+"choice_ro6_portal1b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal1b_3": {
+"choice_ro6_portal1b_4": null,
+"choice_ro6_portal1b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal2a_enter": {
+"choice_ro6_portal2a_1": "scene_ro6_portal2a_1",
+"choice_ro6_portal2a_2": "scene_ro6_portal2a_1",
+"choice_ro6_portal2a_3": "scene_ro6_portal2a_1",
+"choice_ro6_portal2a_4": null,
+"choice_ro6_portal2a_5": "scene_ro6_portal2a_2",
+"choice_ro6_portal2a_6": "scene_ro6_portal2a_3"
+},
+"scene_ro6_portal2a_1": {
+"choice_ro6_portal2a_4": null,
+"choice_ro6_portal2a_5": "scene_ro6_portal2a_2",
+"choice_ro6_portal2a_6": "scene_ro6_portal2a_3",
+"choice_leave": null
+},
+"scene_ro6_portal2a_2": {
+"choice_ro6_portal2a_4": null,
+"choice_ro6_portal2a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal2a_3": {
+"choice_ro6_portal2a_4": null,
+"choice_ro6_portal2a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal2b_enter": {
+"choice_ro6_portal2b_1": "scene_ro6_portal2b_1",
+"choice_ro6_portal2b_2": "scene_ro6_portal2b_1",
+"choice_ro6_portal2b_3": "scene_ro6_portal2b_1",
+"choice_ro6_portal2b_4": null,
+"choice_ro6_portal2b_5": "scene_ro6_portal2b_2",
+"choice_ro6_portal2b_6": "scene_ro6_portal2b_3"
+},
+"scene_ro6_portal2b_1": {
+"choice_ro6_portal2b_4": null,
+"choice_ro6_portal2b_5": "scene_ro6_portal2b_2",
+"choice_ro6_portal2b_6": "scene_ro6_portal2b_3",
+"choice_leave": null
+},
+"scene_ro6_portal2b_2": {
+"choice_ro6_portal2b_4": null,
+"choice_ro6_portal2b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal2b_3": {
+"choice_ro6_portal2b_4": null,
+"choice_ro6_portal2b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal3a_1": {
+"choice_ro6_portal3a_4": null,
+"choice_ro6_portal3a_5": "scene_ro6_portal3a_2",
+"choice_ro6_portal3a_6": "scene_ro6_portal3a_3",
+"choice_leave": null
+},
+"scene_ro6_portal3a_2": {
+"choice_ro6_portal3a_4": null,
+"choice_ro6_portal3a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal3b_enter": {
+"choice_ro6_portal3b_1": "scene_ro6_portal3b_1",
+"choice_ro6_portal3b_2": "scene_ro6_portal3b_1",
+"choice_ro6_portal3b_3": "scene_ro6_portal3b_1",
+"choice_ro6_portal3b_4": null,
+"choice_ro6_portal3b_5": "scene_ro6_portal3b_2",
+"choice_ro6_portal3b_6": "scene_ro6_portal3b_3"
+},
+"scene_ro6_portal3b_1": {
+"choice_ro6_portal3b_4": null,
+"choice_ro6_portal3b_5": "scene_ro6_portal3b_2",
+"choice_ro6_portal3b_6": "scene_ro6_portal3b_3",
+"choice_leave": null
+},
+"scene_ro6_portal3b_2": {
+"choice_ro6_portal3b_4": null,
+"choice_ro6_portal3b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal3b_3": {
+"choice_ro6_portal3b_4": null,
+"choice_ro6_portal3b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal4a_enter": {
+"choice_ro6_portal4a_1": "scene_ro6_portal4a_1",
+"choice_ro6_portal4a_2": "scene_ro6_portal4a_1",
+"choice_ro6_portal4a_3": "scene_ro6_portal4a_1",
+"choice_ro6_portal4a_4": null,
+"choice_ro6_portal4a_5": "scene_ro6_portal4a_2",
+"choice_ro6_portal4a_6": "scene_ro6_portal4a_3"
+},
+"scene_ro6_portal4a_1": {
+"choice_ro6_portal4a_4": null,
+"choice_ro6_portal4a_5": "scene_ro6_portal4a_2",
+"choice_ro6_portal4a_6": "scene_ro6_portal4a_3",
+"choice_leave": null
+},
+"scene_ro6_portal4a_2": {
+"choice_ro6_portal4a_4": null,
+"choice_ro6_portal4a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal4a_3": {
+"choice_ro6_portal4a_4": null,
+"choice_ro6_portal4a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal4b_enter": {
+"choice_ro6_portal4b_1": "scene_ro6_portal4b_1",
+"choice_ro6_portal4b_2": "scene_ro6_portal4b_1",
+"choice_ro6_portal4b_3": "scene_ro6_portal4b_1",
+"choice_ro6_portal4b_4": null,
+"choice_ro6_portal4b_5": "scene_ro6_portal4b_2",
+"choice_ro6_portal4b_6": "scene_ro6_portal4b_3"
+},
+"scene_ro6_portal4b_1": {
+"choice_ro6_portal4b_4": null,
+"choice_ro6_portal4b_5": "scene_ro6_portal4b_2",
+"choice_ro6_portal4b_6": "scene_ro6_portal4b_3",
+"choice_leave": null
+},
+"scene_ro6_portal4b_2": {
+"choice_ro6_portal4b_4": null,
+"choice_ro6_portal4b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal4b_3": {
+"choice_ro6_portal4b_4": null,
+"choice_ro6_portal4b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal5a_enter": {
+"choice_ro6_portal5a_1": "scene_ro6_portal5a_1",
+"choice_ro6_portal5a_2": "scene_ro6_portal5a_1",
+"choice_ro6_portal5a_3": "scene_ro6_portal5a_1",
+"choice_ro6_portal5a_4": null,
+"choice_ro6_portal5a_5": "scene_ro6_portal5a_2",
+"choice_ro6_portal5a_6": "scene_ro6_portal5a_3"
+},
+"scene_ro6_portal5a_1": {
+"choice_ro6_portal5a_4": null,
+"choice_ro6_portal5a_5": "scene_ro6_portal5a_2",
+"choice_ro6_portal5a_6": "scene_ro6_portal5a_3",
+"choice_leave": null
+},
+"scene_ro6_portal5a_2": {
+"choice_ro6_portal5a_4": null,
+"choice_ro6_portal5a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal5a_3": {
+"choice_ro6_portal5a_4": null,
+"choice_ro6_portal5a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal5b_enter": {
+"choice_ro6_portal5b_1": "scene_ro6_portal5b_1",
+"choice_ro6_portal5b_2": "scene_ro6_portal5b_1",
+"choice_ro6_portal5b_3": "scene_ro6_portal5b_1",
+"choice_ro6_portal5b_4": null,
+"choice_ro6_portal5b_5": "scene_ro6_portal5b_2",
+"choice_ro6_portal5b_6": "scene_ro6_portal5b_3"
+},
+"scene_ro6_portal5b_1": {
+"choice_ro6_portal5b_4": null,
+"choice_ro6_portal5b_5": "scene_ro6_portal5b_2",
+"choice_ro6_portal5b_6": "scene_ro6_portal5b_3",
+"choice_leave": null
+},
+"scene_ro6_portal5b_2": {
+"choice_ro6_portal5b_4": null,
+"choice_ro6_portal5b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal5b_3": {
+"choice_ro6_portal5b_4": null,
+"choice_ro6_portal5b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal6a_enter": {
+"choice_ro6_portal6a_1": "scene_ro6_portal6a_1",
+"choice_ro6_portal6a_2": "scene_ro6_portal6a_1",
+"choice_ro6_portal6a_3": "scene_ro6_portal6a_1",
+"choice_ro6_portal6a_4": null,
+"choice_ro6_portal6a_5": "scene_ro6_portal6a_2",
+"choice_ro6_portal6a_6": "scene_ro6_portal6a_3"
+},
+"scene_ro6_portal6a_1": {
+"choice_ro6_portal6a_4": null,
+"choice_ro6_portal6a_5": "scene_ro6_portal6a_2",
+"choice_ro6_portal6a_6": "scene_ro6_portal6a_3",
+"choice_leave": null
+},
+"scene_ro6_portal6a_2": {
+"choice_ro6_portal6a_4": null,
+"choice_ro6_portal6a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal6a_3": {
+"choice_ro6_portal6a_4": null,
+"choice_ro6_portal6a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal6b_enter": {
+"choice_ro6_portal6b_1": "scene_ro6_portal6b_1",
+"choice_ro6_portal6b_2": "scene_ro6_portal6b_1",
+"choice_ro6_portal6b_3": "scene_ro6_portal6b_1",
+"choice_ro6_portal6b_4": null,
+"choice_ro6_portal6b_5": "scene_ro6_portal6b_2",
+"choice_ro6_portal6b_6": "scene_ro6_portal6b_3"
+},
+"scene_ro6_portal6b_1": {
+"choice_ro6_portal6b_4": null,
+"choice_ro6_portal6b_5": "scene_ro6_portal6b_2",
+"choice_ro6_portal6b_6": "scene_ro6_portal6b_3",
+"choice_leave": null
+},
+"scene_ro6_portal6b_2": {
+"choice_ro6_portal6b_4": null,
+"choice_ro6_portal6b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal6b_3": {
+"choice_ro6_portal6b_4": null,
+"choice_ro6_portal6b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal7a_enter": {
+"choice_ro6_portal7a_1": "scene_ro6_portal7a_1",
+"choice_ro6_portal7a_2": "scene_ro6_portal7a_1",
+"choice_ro6_portal7a_3": "scene_ro6_portal7a_1",
+"choice_ro6_portal7a_4": null,
+"choice_ro6_portal7a_5": "scene_ro6_portal7a_2",
+"choice_ro6_portal7a_6": "scene_ro6_portal7a_3"
+},
+"scene_ro6_portal7a_1": {
+"choice_ro6_portal7a_4": null,
+"choice_ro6_portal7a_5": "scene_ro6_portal7a_2",
+"choice_ro6_portal7a_6": "scene_ro6_portal7a_3",
+"choice_leave": null
+},
+"scene_ro6_portal7a_2": {
+"choice_ro6_portal7a_4": null,
+"choice_ro6_portal7a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal7a_3": {
+"choice_ro6_portal7a_4": null,
+"choice_ro6_portal7a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal7b_enter": {
+"choice_ro6_portal7b_1": "scene_ro6_portal7b_1",
+"choice_ro6_portal7b_2": "scene_ro6_portal7b_1",
+"choice_ro6_portal7b_3": "scene_ro6_portal7b_1",
+"choice_ro6_portal7b_4": null,
+"choice_ro6_portal7b_5": "scene_ro6_portal7b_2",
+"choice_ro6_portal7b_6": "scene_ro6_portal7b_3"
+},
+"scene_ro6_portal7b_1": {
+"choice_ro6_portal7b_4": null,
+"choice_ro6_portal7b_5": "scene_ro6_portal7b_2",
+"choice_ro6_portal7b_6": "scene_ro6_portal7b_3",
+"choice_leave": null
+},
+"scene_ro6_portal7b_2": {
+"choice_ro6_portal7b_4": null,
+"choice_ro6_portal7b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal7b_3": {
+"choice_ro6_portal7b_4": null,
+"choice_ro6_portal7b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal8a_enter": {
+"choice_ro6_portal8a_1": "scene_ro6_portal8a_1",
+"choice_ro6_portal8a_2": "scene_ro6_portal8a_1",
+"choice_ro6_portal8a_3": "scene_ro6_portal8a_1",
+"choice_ro6_portal8a_4": null,
+"choice_ro6_portal8a_5": "scene_ro6_portal8a_2",
+"choice_ro6_portal8a_6": "scene_ro6_portal8a_3"
+},
+"scene_ro6_portal8a_1": {
+"choice_ro6_portal8a_4": null,
+"choice_ro6_portal8a_5": "scene_ro6_portal8a_2",
+"choice_ro6_portal8a_6": "scene_ro6_portal8a_3",
+"choice_leave": null
+},
+"scene_ro6_portal8a_2": {
+"choice_ro6_portal8a_4": null,
+"choice_ro6_portal8a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal8a_3": {
+"choice_ro6_portal8a_4": null,
+"choice_ro6_portal8a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal8b_enter": {
+"choice_ro6_portal8b_1": "scene_ro6_portal8b_1",
+"choice_ro6_portal8b_2": "scene_ro6_portal8b_1",
+"choice_ro6_portal8b_3": "scene_ro6_portal8b_1",
+"choice_ro6_portal8b_4": null,
+"choice_ro6_portal8b_5": "scene_ro6_portal8b_2",
+"choice_ro6_portal8b_6": "scene_ro6_portal8b_3"
+},
+"scene_ro6_portal8b_1": {
+"choice_ro6_portal8b_4": null,
+"choice_ro6_portal8b_5": "scene_ro6_portal8b_2",
+"choice_ro6_portal8b_6": "scene_ro6_portal8b_3",
+"choice_leave": null
+},
+"scene_ro6_portal8b_2": {
+"choice_ro6_portal8b_4": null,
+"choice_ro6_portal8b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal8b_3": {
+"choice_ro6_portal8b_4": null,
+"choice_ro6_portal8b_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal9a_enter": {
+"choice_ro6_portal9a_1": "scene_ro6_portal9a_1",
+"choice_ro6_portal9a_2": "scene_ro6_portal9a_1",
+"choice_ro6_portal9a_3": "scene_ro6_portal9a_1",
+"choice_ro6_portal9a_4": null,
+"choice_ro6_portal9a_5": "scene_ro6_portal9a_2",
+"choice_ro6_portal9a_6": "scene_ro6_portal9a_3"
+},
+"scene_ro6_portal9a_1": {
+"choice_ro6_portal9a_4": null,
+"choice_ro6_portal9a_5": "scene_ro6_portal9a_2",
+"choice_ro6_portal9a_6": "scene_ro6_portal9a_3",
+"choice_leave": null
+},
+"scene_ro6_portal9a_2": {
+"choice_ro6_portal9a_4": null,
+"choice_ro6_portal9a_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal9a_3": {
+"choice_ro6_portal9a_4": null,
+"choice_ro6_portal9a_6": null,
+"choice_leave": null
+},
+"scene_ro6_portal9b_enter": {
+"choice_ro6_portal9b_1": "scene_ro6_portal9b_1",
+"choice_ro6_portal9b_2": "scene_ro6_portal9b_1",
+"choice_ro6_portal9b_3": "scene_ro6_portal9b_1",
+"choice_ro6_portal9b_4": null,
+"choice_ro6_portal9b_5": "scene_ro6_portal9b_2",
+"choice_ro6_portal9b_6": "scene_ro6_portal9b_3"
+},
+"scene_ro6_portal9b_1": {
+"choice_ro6_portal9b_4": null,
+"choice_ro6_portal9b_5": "scene_ro6_portal9b_2",
+"choice_ro6_portal9b_6": "scene_ro6_portal9b_3",
+"choice_leave": null
+},
+"scene_ro6_portal9b_2": {
+"choice_ro6_portal9b_4": null,
+"choice_ro6_portal9b_5": null,
+"choice_leave": null
+},
+"scene_ro6_portal9b_3": {
+"choice_ro6_portal9b_4": null,
+"choice_ro6_portal9b_6": null,
+"choice_leave": null
+},
+"scene_ro3_bat9_enter": {
+"choice_ro3_bat9_1": "scene_ro3_bat9_1",
+"choice_ro3_bat9_2": "scene_ro3_bat9_3",
+"choice_ro3_bat9_3": "scene_ro3_bat9_2"
+},
+"scene_ro3_bat9_1": {
+"choice_ro3_bat9_4": null,
+"choice_ro3_bat9_5": null,
+"choice_leave": null
+},
+"scene_ro3_bat9_2": {
+"choice_ro3_bat9_4": null,
+"choice_ro3_bat9_5": null,
+"choice_leave": null
+},
+"scene_ro3_bat9_3": {
+"choice_ro3_bat9_5": null
+},
+"scene_ro6_end4_enter": {
+"choice_ro6_end4_1": "scene_ro6_end4_1",
+"choice_ro6_end4_2": "scene_ro6_end4_2"
+},
+"scene_ro6_end4_1": {
+"choice_ro6_end4_3": null,
+"choice_ro6_end4_2": "scene_ro6_end4_2",
+"choice_leave": null
+},
+"scene_ro6_end4_2": {
+"choice_leave": null
+},
+"scene_ro5_end4_enter": {
+"choice_ro5_end4_1": "scene_ro5_end4_1",
+"choice_ro5_end4_2": "scene_ro5_end4_2"
+},
+"scene_ro5_end4_1": {
+"choice_ro5_end4_4": "scene_ro5_end4_3",
+"choice_ro5_end4_5": "scene_ro5_end4_3",
+"choice_ro5_end4_6": "scene_ro5_end4_3",
+"choice_ro5_end4_7": "scene_ro5_end4_3",
+"choice_ro5_end4_8": "scene_ro5_end4_3",
+"choice_ro5_end4_3": null,
+"choice_ro5_end4_9": null
+},
+"scene_ro5_end4_2": {
+"choice_ro5_end4_10": "scene_ro5_end4_3",
+"choice_ro5_end4_3": null,
+"choice_ro5_end4_9": null
+},
+"scene_ro5_end4_3": {
+"choice_ro5_end4_3": null
+},
+"scene_ro6_end2_enter": {
+"choice_ro6_end2_1": "scene_ro6_end2_2",
+"choice_ro6_end2_2": "scene_ro6_end2_1"
+},
+"scene_ro6_end2_1": {
+"choice_ro6_end2_2": null,
+"choice_ro6_end2_7": "scene_ro6_end2_2"
+},
+"scene_ro6_end2_2": {
+"choice_ro6_end2_5": "scene_ro6_end2_3",
+"choice_ro6_end2_6": null,
+"choice_ro6_end2_2": "scene_ro6_end2_1"
+},
+"scene_ro6_end2_3": {
+"choice_ro6_end2_3": null
+},
+"scene_ro6_end1_enter": {
+"choice_ro6_end1_1": "scene_ro6_end1_1",
+"choice_ro6_end1_2": "scene_ro6_end1_2"
+},
+"scene_ro6_end1_1": {
+"choice_leave": null
+},
+"scene_ro6_end1_2": {
+"choice_leave": null
+},
+"scene_ro6_end3_enter": {
+"choice_ro6_end3_1": "scene_ro6_end3_1",
+"choice_ro6_end3_2": "scene_ro6_end3_2"
+},
+"scene_ro6_end3_1": {
+"choice_ro6_end3_3": "scene_ro6_end3_3",
+"choice_ro6_end3_4": "scene_ro6_end3_3",
+"choice_ro6_end3_5": "scene_ro6_end3_3",
+"choice_ro6_end3_6": "scene_ro6_end3_4",
+"choice_ro6_end3_7": "scene_ro6_end3_4",
+"choice_ro6_end3_8": "scene_ro6_end3_4",
+"choice_ro6_end3_9": "scene_ro6_end3_5",
+"choice_ro6_end3_10": "scene_ro6_end3_5",
+"choice_ro6_end3_11": "scene_ro6_end3_5"
+},
+"scene_ro6_end3_2": {
+"choice_ro6_end3_9": "scene_ro6_end3_5",
+"choice_ro6_end3_10": "scene_ro6_end3_5",
+"choice_ro6_end3_11": "scene_ro6_end3_5",
+"choice_leave": null
+},
+"scene_ro6_end3_3": {
+"choice_leave": null
+},
+"scene_ro6_end3_4": {
+"choice_leave": null
+},
+"scene_ro6_end3_5": {
+"choice_leave": null
+},
+"scene_ro6_end5_enter": {
+"choice_ro6_end5_1": "scene_ro6_end5_1",
+"choice_ro6_end5_3": "scene_ro6_end5_2",
+"choice_ro6_end5_5": "scene_ro6_end5_3"
+},
+"scene_ro6_end5_1": {
+"choice_ro6_end5_2": null,
+"choice_leave": null
+},
+"scene_ro6_end5_2": {
+"choice_ro6_end5_4": null,
+"choice_leave": null
+},
+"scene_ro6_end5_3": {
+"choice_leave": null
+}
+}
+}
