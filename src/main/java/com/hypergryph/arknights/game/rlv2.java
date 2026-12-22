@@ -11377,6 +11377,13 @@ public class rlv2 {
                 if (cost <= 0) {
                     cost = 1;
                 }
+                // 1 颗源石买 1 级（cost = 购买的等级数），每级所需分数随等级递增，不能按固定分数折算
+                JSONObject details = themeDetails(theme);
+                int newPoint = Rlv2Helper.bpPointAfterBuy(details == null ? null : details.getJSONArray("milestones"),
+                        bp.getIntValue("point"), cost);
+                if (newPoint < 0) {
+                    return bad("购买等级超出上限（购买 " + cost + " 级）", 1);
+                }
                 int diamond = status == null ? 0 : status.getIntValue("androidDiamond");
                 if (diamond < cost) {
                     return bad("源石不足（需要 " + cost + "，剩余 " + diamond + "）", 1);
@@ -11384,8 +11391,7 @@ public class rlv2 {
                 if (status != null) {
                     status.put("androidDiamond", diamond - cost);
                 }
-                // 实测：1 颗源石换 200 bp（= 第一级 tokenNum）
-                bp.put("point", bp.getIntValue("point") + 200 * cost);
+                bp.put("point", newPoint);
             } else {
                 JSONArray req = body == null ? null : body.getJSONArray("rewards");
                 if (req == null || req.isEmpty()) {

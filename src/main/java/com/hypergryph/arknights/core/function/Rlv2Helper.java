@@ -181,4 +181,28 @@ public final class Rlv2Helper {
         }
         return t;
     }
+
+    /**
+     * 购买 {@code levels} 级后的 bp 分数：保留当前等级内的零头进度，且不超过满级分数。
+     *
+     * @param milestones 主题的 milestones（按等级升序，tokenNum = 该等级的累计分数）
+     * @return 新分数；超出最高等级或参数无效时返回 -1
+     */
+    public static int bpPointAfterBuy(JSONArray milestones, int point, int levels) {
+        if (milestones == null || levels <= 0) {
+            return -1;
+        }
+        int current = 0;
+        while (current < milestones.size()
+                && milestones.getJSONObject(current).getIntValue("tokenNum") <= point) {
+            current++;
+        }
+        if (levels > milestones.size() - current) {
+            return -1;
+        }
+        int from = current == 0 ? 0 : milestones.getJSONObject(current - 1).getIntValue("tokenNum");
+        int to = milestones.getJSONObject(current + levels - 1).getIntValue("tokenNum");
+        int max = milestones.getJSONObject(milestones.size() - 1).getIntValue("tokenNum");
+        return Math.min(point + to - from, max);
+    }
 }
