@@ -11650,12 +11650,17 @@ public class rlv2 {
             int owned = buffNode.getIntValue("pointOwned");
             int cost = buffNode.getIntValue("pointCost");
             int price = buffPrice(theme, buff, owned - cost);
-            if (!unlocked.containsKey(buff)) {
+            boolean autoNode = Rlv2Helper.isDifficultyNode(developmentDef(theme, buff));
+            if (!autoNode && !unlocked.containsKey(buff)) {
                 if (owned - cost < price) {
                     return bad("天赋点不足（需要 " + price + "，剩余 " + (owned - cost) + "）", 1);
                 }
                 unlocked.put(buff, 1);
                 buffNode.put("pointCost", cost + price);
+            }
+            Rlv2Helper.lightDifficultyNodes(theme, unlocked);
+            if (autoNode && !unlocked.containsKey(buff)) {
+                return bad("前置节点未点亮", 1);
             }
             JSONObject modified = new JSONObject(true);
             JSONObject rl = new JSONObject(true);
