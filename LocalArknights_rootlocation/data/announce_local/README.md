@@ -8,7 +8,7 @@
 ## 两种加公告方式
 
 ### 1）管理页（推荐）
-打开：`http://internal.furryproject.com:10029/announce_admin`
+打开：`http://127.0.0.1:10029/announce_admin`
 
 - 填标题、分类、日期、正文 HTML，勾选「置顶 / 弹窗」，点保存即可。
 - 已有公告可「编辑 / 删除」。
