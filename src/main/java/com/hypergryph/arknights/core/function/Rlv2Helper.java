@@ -164,6 +164,50 @@ public final class Rlv2Helper {
                 changed = true;
             }
         }
+        // 登录同步时补上漏掉的难度节点
+        for (String theme : outer.keySet()) {
+            JSONObject themeOuter = outer.getJSONObject(theme);
+            JSONObject buff = themeOuter == null ? null : themeOuter.getJSONObject("buff");
+            JSONObject unlocked = buff == null ? null : buff.getJSONObject("unlocked");
+            if (unlocked != null && lightDifficultyNodes(theme, unlocked)) {
+                changed = true;
+            }
+        }
+        return changed;
+    }
+
+    /** 局外科技树的难度节点，例如界园的《筑经》 */
+    public static boolean isDifficultyNode(JSONObject dev) {
+        return dev != null && "DIFFICULTY".equals(dev.getString("nodeType"));
+    }
+
+    /**
+     * 难度节点（nodeType=DIFFICULTY，tokenCost=0）由服务端自动点亮：客户端不会为它们单独请求 unlockBuff。
+     * frontNodeId 点亮任意一个即点亮，不扣点数。返回是否有新点亮的节点。
+     */
+    public static boolean lightDifficultyNodes(String theme, JSONObject unlocked) {
+        JSONObject table = ArknightsApplication.roguelikeTopicTable;
+        JSONObject customize = table == null ? null : table.getJSONObject("customizeData");
+        JSONObject themeData = customize == null ? null : customize.getJSONObject(theme);
+        if (themeData == null) {
+            return false;
+        }
+        // rogue_3 的树直接在 themeData 下，rogue_4~6 在 commonDevelopment 下
+        JSONObject common = themeData.getJSONObject("commonDevelopment");
+        JSONObject devs = (common == null ? themeData : common).getJSONObject("developments");
+        if (devs == null) {
+            return false;
+        }
+        boolean changed = false;
+        for (String id : devs.keySet()) {
+            JSONObject dev = devs.getJSONObject(id);
+            JSONArray front = isDifficultyNode(dev) ? dev.getJSONArray("frontNodeId") : null;
+            if (front != null && !unlocked.containsKey(id)
+                    && front.stream().anyMatch(unlocked::containsKey)) {
+                unlocked.put(id, 1);
+                changed = true;
+            }
+        }
         return changed;
     }
 
