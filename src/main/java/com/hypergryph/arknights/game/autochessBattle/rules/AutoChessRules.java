@@ -213,6 +213,11 @@ public final class AutoChessRules {
         public String bandId = "";
         /** 初始 LP（= 策略 totalHp / 房间 bandHp）；0 = 用 bands[bandId].totalHp，再缺省 24。 */
         public int bandHp = 0;
+        /**
+         * 2026-12-22：房间服 831 自选编队（自定义队伍）选中的 DIY chessId 列表（如 chess_char_6_diy1_a）。
+         * 规则商店每轮会把这些棋子优先加入该玩家商店；未选中的 DIY 不进店。
+         */
+        public List<String> diyChess = new ArrayList<>();
 
         public InitPlayer() {
         }
@@ -232,6 +237,7 @@ public final class AutoChessRules {
             p.nickname = o.getString("nickname") == null ? "" : o.getString("nickname");
             p.bandId = o.getString("bandId") == null ? "" : o.getString("bandId");
             p.bandHp = o.containsKey("bandHp") ? o.getIntValue("bandHp") : (o.containsKey("hp") ? o.getIntValue("hp") : 0);
+            p.diyChess = strList(o.getJSONArray("diyChess"));
             return p;
         }
     }
@@ -365,6 +371,15 @@ public final class AutoChessRules {
                 bandId = gd.defaultBandId();
             }
             p.bandId = bandId;
+            // 房间 831 自选编队：选中的 DIY 棋子进该玩家商店（去重、只收表里存在的）
+            p.diyChess = new ArrayList<>();
+            if (ip.diyChess != null) {
+                for (String d : ip.diyChess) {
+                    if (d != null && !d.isEmpty() && gd.chess(d) != null && !p.diyChess.contains(d)) {
+                        p.diyChess.add(d);
+                    }
+                }
+            }
             p.lp = ip.bandHp > 0 ? ip.bandHp : gd.bandHp(bandId);
             p.funds = gd.bandInitialFunds(bandId); // V3_1_1 = 0；旧赛季 band_merchant 类初始金
             p.hand = new Piece[bench];
@@ -382,6 +397,31 @@ public final class AutoChessRules {
             p.battle.round = 0;
             p.battle.reported = false;
             s.players.add(p);
+        }
+        // 2026-12-22：房间 831 选中的自定义队伍（DIY）只“加入 shop 的 character 池”——
+        // 按普通棋同规则：tier 5/6 受商店等级限制；份数按 poolCopies[mode][tier]；copy-weighted 随机出店；
+        // 不保底、不轮换、不强制上架（rollShop 无需任何 DIY 特判）。
+        java.util.List<String> diyPoolAdded = new ArrayList<>();
+        for (AutoChessPlayerState p : s.players) {
+            if (p.diyChess == null) {
+                continue;
+            }
+            for (String d : p.diyChess) {
+                if (s.pool.has(d)) {
+                    continue;
+                }
+                int cap = gd.poolCopies(modeId, d);
+                int tier = gd.tierOf(d);
+                if (cap > 0) {
+                    s.pool.addEntry(d, cap, tier);
+                    diyPoolAdded.add(d + "(T" + tier + "x" + cap + ")");
+                }
+            }
+        }
+        if (!diyPoolAdded.isEmpty()) {
+            com.hypergryph.arknights.ArknightsApplication.LOGGER.info(
+                    "[autochess][rules] 房间自选编队 DIY 加入 character 池 {}（tier 限额=shopLv；正常随机出店）",
+                    diyPoolAdded);
         }
         s.playerCount = s.players.size();
         s.sortPlayers();
@@ -411,6 +451,7 @@ public final class AutoChessRules {
             po.put("shopLevel", p.shop.level);
             po.put("upgradePrice", p.shop.upgradePrice);
             po.put("refreshPrice", p.shop.refreshPrice);
+            po.put("diyChess", new JSONArray(new ArrayList<>(p.diyChess)));
             ps.add(po);
         }
         changes.put("players", ps);
@@ -719,6 +760,15 @@ public final class AutoChessRules {
         changes.put("roundBossId", state.roundBossId);
         changes.put("roundBossHp", state.roundBossHp);
         changes.put("roundWaveTemplateId", state.roundWaveTemplateId);
+        // 2026-12-22：干员特质「进入休整期时」(SERVER_PREP_START) 加层（如 远见+3 / 自身及身前一格 +3）
+        try {
+            for (AutoChessPlayerState p : state.players) {
+                if (p != null && p.alive) {
+                    applyGarrisonEvent(p, "SERVER_PREP_START", null);
+                }
+            }
+        } catch (Exception ignore) {
+        }
         return AutoChessResult.ok("ROUND_START", "回合 " + newRound + " 开始", changes);
     }
 
@@ -767,6 +817,8 @@ public final class AutoChessRules {
             layoutChess = old.size();
         }
         List<Good> out = new ArrayList<>();
+        // 房间 831 的自定义队伍（DIY）已加入共享棋池：这里与普通棋完全同规则——
+        // 按 pool.roll(rng, shop.level) 随机出店（tier > shopLv 不会被抽到），不保底、不轮换、无特判。
         for (int i = 0; i < nChess; i++) {
             Good kept = null;
             if (keepFrozen && i < layoutChess && i < old.size()) {
@@ -1003,6 +1055,832 @@ public final class AutoChessRules {
         return out;
     }
 
+    /**
+     * 2026-12-22 真机（盟约层数永远 0 / 不涨，除非有道具）：休整期结束（进战斗前）服务端结算的层数来源。
+     * <ul>
+     *   <li>策略(band) 被动 {@code prep_finish_char_bond_add_layer}（band_takecare 华法琳·重点监护 等）：
+     *       场上每个不同等阶随机 1 名干员 → 其所属已激活盟约 +layer（数值按 skills 链的
+     *       {@code band_skill_load_by_shop_lv} 调度中心等级升级 1 / 2 / 3）；</li>
+     *   <li>盟约效果 {@code bond_activated_add_layer}（bondeffect_deput 助力）：休整期结束时
+     *       当前所有已激活盟约 +2；在场 ≥3 名不同【助力】干员改 +4。</li>
+     * </ul>
+     * 与 {@link #applyPrepEndItemEffects()} 一样由 startBattle 在推 kind4/6 之前调用一次。
+     *
+     * @return 每条 {@code {uid, bondId, add, source}}；无变化为空数组
+     */
+    public JSONArray applyPrepEndLayerEffects() {
+        JSONArray out = new JSONArray();
+        if (state == null || state.players == null) {
+            return out;
+        }
+        boolean changed = false;
+        for (AutoChessPlayerState p : state.players) {
+            if (p == null || !p.alive) {
+                continue;
+            }
+            AutoChessBonds.compute(gd, state.modeId, p);
+            java.util.List<String> activeIds = new ArrayList<>();
+            if (p.bonds != null) {
+                for (BondView bv : p.bonds) {
+                    if (bv != null && bv.isActive) {
+                        activeIds.add(bv.bondId);
+                    }
+                }
+            }
+            // ── 1) 策略被动 prep_finish_char_bond_add_layer ──
+            JSONObject band = gd.band(p.bandId);
+            int bandLayer = bandPrepFinishLayer(band, p.shop.level);
+            if (bandLayer > 0 && !activeIds.isEmpty()) {
+                Map<Integer, List<Piece>> byTier = new LinkedHashMap<>();
+                for (Piece pc : p.board.values()) {
+                    if (pc == null || !pc.isChess()) {
+                        continue;
+                    }
+                    String base = gd.baseIdOf(pc.id);
+                    JSONObject cdef = gd.chess(base);
+                    int tier = cdef == null ? 1 : Math.max(1, cdef.getIntValue("tier"));
+                    byTier.computeIfAbsent(tier, k -> new ArrayList<>()).add(pc);
+                }
+                java.util.Random rnd = new java.util.Random(0x9E3779B97F4A7C15L
+                        ^ (long) (p.uid == null ? 0 : p.uid.hashCode()) * 31L
+                        ^ (long) state.round * 1000003L);
+                for (Map.Entry<Integer, List<Piece>> en : byTier.entrySet()) {
+                    List<Piece> list = en.getValue();
+                    if (list == null || list.isEmpty()) {
+                        continue;
+                    }
+                    Piece pick = list.get(rnd.nextInt(list.size()));
+                    for (String bid : AutoChessBonds.pieceBonds(gd, pick)) {
+                        if (bid == null || !activeIds.contains(bid)) {
+                            continue;
+                        }
+                        p.layers.merge(bid, bandLayer, Integer::sum);
+                        JSONObject row = new JSONObject();
+                        row.put("uid", p.uid);
+                        row.put("bondId", bid);
+                        row.put("add", bandLayer);
+                        row.put("source", "band:" + p.bandId + ":tier" + en.getKey());
+                        out.add(row);
+                        changed = true;
+                    }
+                }
+            }
+            // ── 2) 盟约效果 bond_activated_add_layer（bondeffect_deput 助力） ──
+            if (p.bonds != null) {
+                for (BondView bv : new ArrayList<>(p.bonds)) {
+                    if (bv == null || !bv.isActive) {
+                        continue;
+                    }
+                    JSONObject bd = gd.bond(bv.bondId);
+                    String eid = bd == null ? null : bd.getString("effectId");
+                    JSONObject eff = gd.effect(eid);
+                    JSONArray buffs = eff == null ? null : eff.getJSONArray("buffs");
+                    if (buffs == null) {
+                        continue;
+                    }
+                    for (int bi = 0; bi < buffs.size(); bi++) {
+                        JSONObject buf = buffs.getJSONObject(bi);
+                        if (buf == null || !"bond_activated_add_layer".equals(buf.getString("key"))) {
+                            continue;
+                        }
+                        JSONObject bb = buf.getJSONObject("bb");
+                        JSONObject bbStr = buf.getJSONObject("bbStr");
+                        if (bb == null) {
+                            continue;
+                        }
+                        String target = bbStr == null ? null : bbStr.getString("bond");
+                        if (target != null && !target.equals(bv.bondId)) {
+                            continue;               // 只由该盟约自身激活触发（bbStr.bond == 本盟约）
+                        }
+                        int amt = bb.getIntValue("layer");
+                        int need = bb.getIntValue("count");
+                        if (need > 0 && bv.charCnt >= need && bb.getIntValue("more_layer") > 0) {
+                            amt = bb.getIntValue("more_layer");
+                        }
+                        if (amt <= 0) {
+                            continue;
+                        }
+                        for (String aid : activeIds) {
+                            p.layers.merge(aid, amt, Integer::sum);
+                            JSONObject row = new JSONObject();
+                            row.put("uid", p.uid);
+                            row.put("bondId", aid);
+                            row.put("add", amt);
+                            row.put("source", "bond_activated_add_layer:" + bv.bondId + ":" + bv.charCnt);
+                            out.add(row);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
+        if (changed) {
+            for (AutoChessPlayerState p : state.players) {
+                if (p != null) {
+                    recompute(p);
+                }
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 策略 band 的「休整期结束给盟约加层」数值（0 = 该策略没有该被动）。
+     * 取 {@code band.buffs} 里 prep_finish_char_bond_add_layer 的 bb.layer 作基础，再按 {@code band.skills}
+     * 解锁链（skills[i-1].unlockType=band_skill_load_by_shop_lv + unlockParam[0] = 升级所需调度中心等级）
+     * 取当前 shopLv 能达到的最高档效果（effectId → effects[..].buffs 的 bb.layer，如 1/2/3）。
+     */
+    private int bandPrepFinishLayer(JSONObject band, int shopLv) {
+        if (band == null) {
+            return 0;
+        }
+        int layer = 0;
+        JSONArray buffs = band.getJSONArray("buffs");
+        if (buffs != null) {
+            for (int i = 0; i < buffs.size(); i++) {
+                JSONObject b = buffs.getJSONObject(i);
+                if (b != null && "prep_finish_char_bond_add_layer".equals(b.getString("key"))) {
+                    JSONObject bb = b.getJSONObject("bb");
+                    layer = bb == null ? 0 : bb.getIntValue("layer");
+                    break;
+                }
+            }
+        }
+        JSONArray skills = band.getJSONArray("skills");
+        if (skills != null && !skills.isEmpty()) {
+            int idx = 0;
+            for (int i = 1; i < skills.size(); i++) {
+                JSONObject prev = skills.getJSONObject(i - 1);
+                if (prev == null) {
+                    break;
+                }
+                String ut = prev.getString("unlockType");
+                if (!"band_skill_load_by_shop_lv".equals(ut)) {
+                    break;
+                }
+                JSONArray up = prev.getJSONArray("unlockParam");
+                int need = -1;
+                try {
+                    if (up != null && !up.isEmpty()) {
+                        need = Integer.parseInt(String.valueOf(up.get(0)));
+                    }
+                } catch (Exception ignore) {
+                }
+                if (need > 0 && shopLv >= need) {
+                    idx = i;
+                } else {
+                    break;
+                }
+            }
+            JSONObject cur = skills.getJSONObject(idx);
+            String eid = cur == null ? null : cur.getString("effectId");
+            JSONObject eff = gd.effect(eid);
+            JSONArray eb = eff == null ? null : eff.getJSONArray("buffs");
+            if (eb != null) {
+                for (int i = 0; i < eb.size(); i++) {
+                    JSONObject b = eb.getJSONObject(i);
+                    if (b != null && "prep_finish_char_bond_add_layer".equals(b.getString("key"))) {
+                        JSONObject bb = b.getJSONObject("bb");
+                        if (bb != null && bb.getIntValue("layer") > 0) {
+                            layer = bb.getIntValue("layer");
+                        }
+                        break;
+                    }
+                }
+            }
+        }
+        return Math.max(0, layer);
+    }
+
+    /**
+     * 2026-12-22：SP 机变（331，战术决策 buff_select_*）的全局增益结算。
+     * 目前接 {@code global_special_choice_bond_addlayer}（allybuff_select_2_1..2_11：指定盟约层数 +count；
+     * 描述「若存在其他队友则他们也获得」→ 全体存活玩家一起加）。其它 allybuff_*（发装备/加钱/刷新等）仍 P1。
+     */
+    public AutoChessResult applySpecialChoiceBuff(String uid, String effectId) {
+        AutoChessPlayerState chooser = state == null ? null : state.player(uid);
+        if (chooser == null) {
+            return AutoChessResult.fail(AutoChessResult.BAD_TARGET, "未知玩家: " + uid);
+        }
+        JSONObject eff = gd.effect(effectId);
+        if (eff == null) {
+            return AutoChessResult.fail(AutoChessResult.SPECIAL_NOT_AVAILABLE, "未知机变效果: " + effectId);
+        }
+        JSONArray buffs = eff.getJSONArray("buffs");
+        JSONArray applied = new JSONArray();
+        boolean changed = false;
+        if (buffs != null) {
+            for (int i = 0; i < buffs.size(); i++) {
+                JSONObject b = buffs.getJSONObject(i);
+                if (b == null || !"global_special_choice_bond_addlayer".equals(b.getString("key"))) {
+                    continue;
+                }
+                JSONObject bb = b.getJSONObject("bb");
+                JSONObject bbStr = b.getJSONObject("bbStr");
+                int cnt = bb == null ? 0 : bb.getIntValue("count");
+                String bl = bbStr == null ? null : bbStr.getString("bond_list");
+                if (cnt <= 0 || bl == null || bl.isEmpty()) {
+                    continue;
+                }
+                for (String bid : bl.split(",")) {
+                    String bondId = bid.trim();
+                    if (bondId.isEmpty() || gd.bond(bondId) == null) {
+                        continue;
+                    }
+                    for (AutoChessPlayerState p : state.players) {
+                        if (p == null || !p.alive) {
+                            continue;
+                        }
+                        p.layers.merge(bondId, cnt, Integer::sum);
+                        JSONObject row = new JSONObject();
+                        row.put("uid", p.uid);
+                        row.put("bondId", bondId);
+                        row.put("add", cnt);
+                        row.put("source", effectId);
+                        applied.add(row);
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (changed) {
+            for (AutoChessPlayerState p : state.players) {
+                if (p != null) {
+                    recompute(p);
+                }
+            }
+        }
+        JSONObject ch = new JSONObject();
+        ch.put("uid", uid);
+        ch.put("effectId", effectId);
+        ch.put("applied", applied);
+        if (!changed) {
+            ch.put("note", "该机变效果非加层类型（服务端 P1 未实现全局效果）");
+        }
+        return changed
+                ? AutoChessResult.ok("SP_BUFF_APPLIED", "机变全局增益 +" + applied.size() + " 条层数", ch)
+                : AutoChessResult.ok("SP_CHOICE_RECORDED", "已记录机变选择（该效果 P1）", ch);
+    }
+
+    // ─────────────── 干员特质（garrisons.json）事件 → 加层 ───────────────
+    // 2026-12-22：官服「普通打也会叠层」的公式来自干员特质（garrisons.json）：
+    //   eventType  = 触发时机：SERVER_GAIN 获得时 / SERVER_PREP_START 进入休整期 / SERVER_PREP_FIN 休整期结束 /
+    //                SERVER_BATTLE_FIN 战斗结束 / SERVER_REFRESH_SHOP 刷新 / SERVER_CHESS_SOLD 售出 /
+    //                IN_BATTLE 战斗内（客户端 339 上报）
+    //   effectType = 加层方式（SERVER_ADD_BOND / SERVER_ADD_BOND_METHOD / SERVER_ADD_BOND_CHESS_ALL /
+    //                SERVER_ADD_BOND_POSITION / SERVER_ADD_ACTIVATED_BOND_BY_ALIVE_CHAR /
+    //                SERVER_GAIN_BOND_LAYER_BY_REFRESH_CNT / SERVER_ADD_BOND_ACTIVATED_MOST_LAYER /
+    //                SERVER_ADD_REFRESH_CNT_MULTIPLIER_BOND_LAYER / SERVER_ADD_BOND_BOARD_EQUIP_CHAR /
+    //                SERVER_ADD_BOND_ROUND_COIN_COST / SERVER_ADD_BOND_IN_HAND /
+    //                SERVER_ADD_BOND_POSITION_COUNT_SELL_PRICE / SERVER_ADD_BOND_BOARD_SELL_PRICE /
+    //                SERVER_ADD_BOND_UPGRADE_LAYER / SERVER_CONVERT_TEMP_BOND[_BY_BOND_CHAR]）
+    //   bb / bbStr = 参数（count / multi / max / layer / bond 列表 / add_method / dir / conditionkey…）
+    // 目前只结算「加层类」；发装备/加钱/刷新/招募等其它 SERVER_* 效果仍是 P1。
+
+    /** 全房结算某个特质事件（SERVER_PREP_FIN / SERVER_BATTLE_FIN 等）。返回触发行。 */
+    public JSONArray applyGarrisonEvent(String eventType) {
+        JSONArray out = new JSONArray();
+        if (state == null || state.players == null || eventType == null) {
+            return out;
+        }
+        for (AutoChessPlayerState p : state.players) {
+            if (p == null || !p.alive) {
+                continue;
+            }
+            JSONArray rows = applyGarrisonEvent(p, eventType, null);
+            for (int i = 0; i < rows.size(); i++) {
+                out.add(rows.getJSONArray(i));
+            }
+        }
+        return out;
+    }
+
+    /** 对单个玩家结算某特质事件；onlyOwner != null 时只触发该干员自己的特质（获得时）。 */
+    public JSONArray applyGarrisonEvent(AutoChessPlayerState p, String eventType, Piece onlyOwner) {
+        JSONArray out = new JSONArray();
+        if (p == null || !p.alive || eventType == null) {
+            return out;
+        }
+        AutoChessBonds.compute(gd, state.modeId, p);
+        List<Piece> cands = new ArrayList<>();
+        if (onlyOwner != null) {
+            cands.add(onlyOwner);
+        } else {
+            for (Piece pc : p.board.values()) {
+                if (pc != null && pc.isChess()) {
+                    cands.add(pc);
+                }
+            }
+            for (Piece pc : p.hand) {
+                if (pc != null && pc.isChess()) {
+                    cands.add(pc);
+                }
+            }
+            for (Piece pc : p.temp) {
+                if (pc != null && pc.isChess()) {
+                    cands.add(pc);
+                }
+            }
+            for (Piece pc : p.stash) {
+                if (pc != null && pc.isChess()) {
+                    cands.add(pc);
+                }
+            }
+        }
+        boolean changed = false;
+        for (Piece owner : cands) {
+            if (owner == null) {
+                continue;
+            }
+            boolean onBoard = false;
+            for (Piece pc : p.board.values()) {
+                if (pc == owner) {
+                    onBoard = true;
+                    break;
+                }
+            }
+            for (String gid : garrisonIdsOf(owner)) {
+                JSONObject g = gd.garrison(gid);
+                if (g == null || !eventType.equals(g.getString("eventType"))) {
+                    continue;
+                }
+                JSONObject bb = g.getJSONObject("bb");
+                JSONObject bbStr = g.getJSONObject("bbStr");
+                String cond = bbStr == null ? null : bbStr.getString("conditionkey");
+                if ("character_target_inboard".equals(cond) && !onBoard) {
+                    continue;           // 该特质需要干员在场上
+                }
+                String eff = g.getString("effectType");
+                if (eff == null) {
+                    continue;
+                }
+                String src = "garrison:" + gid;
+                // 描述里写「已激活的【…】」的才要求该盟约当前已激活；写「【…】层数+2」的（如 <获得时>）不看激活
+                String gdesc = g.getString("desc");
+                boolean needActive = gdesc != null && gdesc.contains("已激活");
+                int count = bb == null ? 0 : bb.getIntValue("count");
+                if ("SERVER_ADD_BOND".equals(eff)) {
+                    for (String bid : bondListOf(bbStr)) {
+                        if (!needActive || isBondActive(p, bid)) {
+                            addGarrisonLayers(p, out, bid, Math.max(0, count), src);
+                            changed = true;
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_CHESS_ALL".equals(eff)) {
+                    // 自身所属盟约 +count（无需激活）
+                    for (String bid : AutoChessBonds.pieceBonds(gd, owner)) {
+                        addGarrisonLayers(p, out, bid, Math.max(0, count), src);
+                        changed = true;
+                    }
+                } else if ("SERVER_ADD_BOND_METHOD".equals(eff)) {
+                    int multi = bb == null ? 1 : bb.getIntValue("multi");
+                    String method = bbStr == null ? null : bbStr.getString("add_method");
+                    int amt = 0;
+                    if ("shoplv".equals(method)) {
+                        amt = multi * Math.max(1, p.shop.level);
+                    } else if ("round_gain_char".equals(method)) {
+                        amt = multi * Math.max(0, p.roundGainedChess);
+                    } else if ("hand_count".equals(method)) {
+                        amt = multi * countHandChess(p);
+                    } else if ("same_row".equals(method)) {
+                        amt = multi * countSameRow(p, owner);
+                    } else if ("same_bond_diff_lv".equals(method)) {
+                        amt = multi * countSameBondDiffTier(p, owner);
+                    }
+                    int maxB = bb == null ? 0 : bb.getIntValue("max");
+                    if (maxB > 0) {
+                        amt = Math.min(amt, maxB);
+                    }
+                    if (amt > 0) {
+                        for (String bid : bondListOf(bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":" + method);
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_POSITION".equals(eff)) {
+                    // 自身 + 身前一格干员 的已激活盟约 +count
+                    int amt = Math.max(0, count);
+                    for (Piece t : new Piece[]{owner, frontPieceOf(p, owner)}) {
+                        if (t == null) {
+                            continue;
+                        }
+                        for (String bid : AutoChessBonds.pieceBonds(gd, t)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + (t == owner ? ":self" : ":front"));
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_ACTIVATED_BOND_BY_ALIVE_CHAR".equals(eff)) {
+                    // 存活我方干员数：优先用 371 SelfBattleInfoUp 最近一次的 hpRatio>0 计数，没有则回落场上干员数
+                    int alive = p.battleAliveCount >= 0 ? p.battleAliveCount : countBoardChess(p);
+                    int amt = Math.max(0, count) * alive;
+                    int maxB = bb == null ? 0 : bb.getIntValue("max_count");
+                    if (maxB > 0) {
+                        amt = Math.min(amt, maxB);
+                    }
+                    if (amt > 0) {
+                        for (String bid : garrisonBondTargets(p, owner, bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":alive" + alive);
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_GAIN_BOND_LAYER_BY_REFRESH_CNT".equals(eff)) {
+                    int need = bb == null ? 1 : Math.max(1, bb.getIntValue("refresh_cnt"));
+                    if (p.roundRefreshes == need) {
+                        int amt = bb == null ? 0 : bb.getIntValue("layer");
+                        for (String bid : bondListOf(bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src);
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_ACTIVATED_MOST_LAYER".equals(eff)) {
+                    String best = null;
+                    int bestLayers = -1;
+                    if (p.bonds != null) {
+                        for (BondView bv : p.bonds) {
+                            if (bv == null || !bv.isActive) {
+                                continue;
+                            }
+                            int ly = p.layers.getOrDefault(bv.bondId, 0);
+                            if (ly > bestLayers) {
+                                bestLayers = ly;
+                                best = bv.bondId;
+                            }
+                        }
+                    }
+                    if (best != null && count > 0) {
+                        addGarrisonLayers(p, out, best, count, src + ":most");
+                        changed = true;
+                    }
+                } else if ("SERVER_ADD_REFRESH_CNT_MULTIPLIER_BOND_LAYER".equals(eff)) {
+                    int mult = bb == null ? 0 : bb.getIntValue("multiplier");
+                    int maxL = bb == null ? 0 : bb.getIntValue("max_layer");
+                    int amt = mult * p.roundRefreshes;
+                    if (maxL > 0) {
+                        amt = Math.min(amt, maxL);
+                    }
+                    if (amt > 0) {
+                        for (String bid : bondListOf(bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":refresh" + p.roundRefreshes);
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_BOARD_EQUIP_CHAR".equals(eff)) {
+                    int equipped = 0;
+                    for (Piece pc : p.board.values()) {
+                        if (pc != null && pc.isChess() && pc.items != null && !pc.items.isEmpty()) {
+                            equipped++;
+                        }
+                    }
+                    int amt = Math.max(0, count) * equipped;
+                    if (amt > 0) {
+                        for (String bid : bondListOf(bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":equip" + equipped);
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_ROUND_COIN_COST".equals(eff)) {
+                    int layer = bb == null ? 0 : bb.getIntValue("layer");
+                    int per = bb == null ? 1 : Math.max(1, bb.getIntValue("count"));
+                    int maxL = bb == null ? 0 : bb.getIntValue("max");
+                    int amt = (p.roundSpends / per) * layer;
+                    if (maxL > 0) {
+                        amt = Math.min(amt, maxL);
+                    }
+                    if (amt > 0) {
+                        for (String bid : bondListOf(bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":spend" + p.roundSpends);
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_IN_HAND".equals(eff)) {
+                    int amt = Math.max(0, count);
+                    for (Piece pc : p.hand) {
+                        if (pc == null || !pc.isChess()) {
+                            continue;
+                        }
+                        for (String bid : AutoChessBonds.pieceBonds(gd, pc)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":hand");
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_POSITION_COUNT_SELL_PRICE".equals(eff)) {
+                    int multi = bb == null ? 1 : bb.getIntValue("multi");
+                    for (Piece t : new Piece[]{owner, frontPieceOf(p, owner)}) {
+                        if (t == null) {
+                            continue;
+                        }
+                        int price = sellPriceOf(p, t) * multi;
+                        if (price <= 0) {
+                            continue;
+                        }
+                        for (String bid : AutoChessBonds.pieceBonds(gd, t)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, price, src + ":sellprice");
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_BOARD_SELL_PRICE".equals(eff)) {
+                    int multi = bb == null ? 1 : bb.getIntValue("multi");
+                    int maxL = bb == null ? 0 : bb.getIntValue("max");
+                    int sum = 0;
+                    for (Piece pc : p.board.values()) {
+                        if (pc != null && pc.isChess()) {
+                            sum += sellPriceOf(p, pc);
+                        }
+                    }
+                    int amt = sum * multi;
+                    if (maxL > 0) {
+                        amt = Math.min(amt, maxL);
+                    }
+                    if (amt > 0) {
+                        for (String bid : bondListOf(bbStr)) {
+                            if (!needActive || isBondActive(p, bid)) {
+                                addGarrisonLayers(p, out, bid, amt, src + ":boardsellprice");
+                                changed = true;
+                            }
+                        }
+                    }
+                } else if ("SERVER_ADD_BOND_UPGRADE_LAYER".equals(eff)) {
+                    // <获得时>【谢拉格】层数+{1,2,3…}（每次触发后升级，至多 +max_count+count）
+                    String key = "gup:" + gid + ":" + owner.instId;
+                    int used = p.garrisonCounters.getOrDefault(key, 0);
+                    int base = Math.max(0, count);
+                    int delta = bb == null ? 0 : bb.getIntValue("delta_count");
+                    int maxc = bb == null ? 0 : bb.getIntValue("max_count");
+                    int amt = base;
+                    if (delta > 0) {
+                        amt = base + delta * Math.min(used, Math.max(0, maxc));
+                    }
+                    p.garrisonCounters.put(key, used + 1);
+                    if (amt > 0) {
+                        for (String bid : bondListOf(bbStr)) {
+                            addGarrisonLayers(p, out, bid, amt, src + ":upgrade" + used);
+                            changed = true;
+                        }
+                    }
+                } else if ("SERVER_CONVERT_TEMP_BOND".equals(eff)
+                        || "SERVER_CONVERT_TEMP_BOND_BY_BOND_CHAR".equals(eff)) {
+                    String bid = bbStr == null ? null : bbStr.getString("bond");
+                    if (bid == null || bid.isEmpty()) {
+                        continue;
+                    }
+                    int amt = bb == null ? 0 : bb.getIntValue("count");
+                    if ("SERVER_CONVERT_TEMP_BOND_BY_BOND_CHAR".equals(eff)) {
+                        int chCnt = 0;
+                        for (Piece pc : p.board.values()) {
+                            if (pc != null && pc.isChess()
+                                    && AutoChessBonds.pieceBonds(gd, pc).contains(bid)) {
+                                chCnt++;
+                            }
+                        }
+                        amt *= chCnt;
+                    }
+                    int tmpHave = p.tmpLayers.getOrDefault(bid, 0);
+                    int convert = Math.min(tmpHave, Math.max(0, amt));
+                    if (convert > 0) {
+                        int left = tmpHave - convert;
+                        if (left > 0) {
+                            p.tmpLayers.put(bid, left);
+                        } else {
+                            p.tmpLayers.remove(bid);
+                        }
+                        addGarrisonLayers(p, out, bid, convert, src + ":convert");
+                        changed = true;
+                    }
+                }
+            }
+        }
+        if (changed) {
+            recompute(p);
+        }
+        if ("SERVER_BATTLE_FIN".equals(eventType)) {
+            p.battleAliveCount = -1;
+        }
+        return out;
+    }
+
+    private List<String> garrisonIdsOf(Piece piece) {
+        List<String> out = new ArrayList<>();
+        if (piece == null || piece.id == null) {
+            return out;
+        }
+        JSONObject rec = gd.chess(gd.baseIdOf(piece.id));
+        if (rec == null) {
+            rec = gd.chess(piece.id);
+        }
+        JSONArray ids = rec == null ? null : rec.getJSONArray("garrisonIds");
+        if (ids != null) {
+            for (int i = 0; i < ids.size(); i++) {
+                String gid = ids.getString(i);
+                if (gid != null && !gid.isEmpty()) {
+                    out.add(gid);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 特质的目标盟约列表；bbStr.bond == "SELF" 时 = 持有者自身所属盟约。 */
+    private List<String> garrisonBondTargets(AutoChessPlayerState p, Piece owner, JSONObject bbStr) {
+        if (bbStr != null && "SELF".equals(bbStr.getString("bond"))) {
+            List<String> own = new ArrayList<>();
+            for (String b : AutoChessBonds.pieceBonds(gd, owner)) {
+                if (!own.contains(b)) {
+                    own.add(b);
+                }
+            }
+            return own;
+        }
+        return bondListOf(bbStr);
+    }
+
+    private static List<String> bondListOf(JSONObject bbStr) {
+        List<String> out = new ArrayList<>();
+        if (bbStr == null) {
+            return out;
+        }
+        String bl = bbStr.getString("bond");
+        if (bl != null) {
+            for (String b : bl.split(",")) {
+                String x = b.trim();
+                if (!x.isEmpty()) {
+                    out.add(x);
+                }
+            }
+        }
+        return out;
+    }
+
+    private boolean isBondActive(AutoChessPlayerState p, String bondId) {
+        if (bondId == null || p == null || p.bonds == null) {
+            return false;
+        }
+        for (BondView bv : p.bonds) {
+            if (bv != null && bondId.equals(bv.bondId)) {
+                return bv.isActive;
+            }
+        }
+        return false;
+    }
+
+    private void addGarrisonLayers(AutoChessPlayerState p, JSONArray out, String bondId, int add, String source) {
+        if (bondId == null || add <= 0) {
+            return;
+        }
+        p.layers.merge(bondId, add, Integer::sum);
+        JSONObject row = new JSONObject();
+        row.put("uid", p.uid);
+        row.put("bondId", bondId);
+        row.put("add", add);
+        row.put("source", source);
+        out.add(row);
+    }
+
+    private int sellPriceOf(AutoChessPlayerState p, Piece piece) {
+        if (piece == null) {
+            return 0;
+        }
+        if (piece.soldPrice >= 0) {
+            return piece.soldPrice;
+        }
+        try {
+            return gd.sellPrice(state.modeId, gd.baseIdOf(piece.id));
+        } catch (Exception e) {
+            return 0;
+        }
+    }
+
+    private int countBoardChess(AutoChessPlayerState p) {
+        int n = 0;
+        for (Piece pc : p.board.values()) {
+            if (pc != null && pc.isChess()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private int countHandChess(AutoChessPlayerState p) {
+        int n = 0;
+        for (Piece pc : p.hand) {
+            if (pc != null && pc.isChess()) {
+                n++;
+            }
+        }
+        return n;
+    }
+
+    private int countSameRow(AutoChessPlayerState p, Piece owner) {
+        if (owner == null) {
+            return 0;
+        }
+        int row = Integer.MIN_VALUE;
+        for (Map.Entry<String, Piece> en : p.board.entrySet()) {
+            if (en.getValue() == owner) {
+                try {
+                    int[] rc = AutoChessPositions.parseTileKey(en.getKey());
+                    row = rc[0];
+                } catch (Exception ignore) {
+                }
+                break;
+            }
+        }
+        if (row == Integer.MIN_VALUE) {
+            return 0;
+        }
+        int n = 0;
+        for (Map.Entry<String, Piece> en : p.board.entrySet()) {
+            if (en.getValue() != null && en.getValue().isChess()) {
+                try {
+                    int[] rc = AutoChessPositions.parseTileKey(en.getKey());
+                    if (rc[0] == row) {
+                        n++;
+                    }
+                } catch (Exception ignore) {
+                }
+            }
+        }
+        return n;
+    }
+
+    /** 与 owner 有相同盟约、但等阶不同的其他干员数（add_method=same_bond_diff_lv）。 */
+    private int countSameBondDiffTier(AutoChessPlayerState p, Piece owner) {
+        if (owner == null) {
+            return 0;
+        }
+        List<String> mine = AutoChessBonds.pieceBonds(gd, owner);
+        JSONObject myDef = gd.chess(gd.baseIdOf(owner.id));
+        int myTier = myDef == null ? 0 : myDef.getIntValue("tier");
+        int n = 0;
+        for (Piece pc : p.board.values()) {
+            if (pc == null || !pc.isChess() || pc == owner) {
+                continue;
+            }
+            JSONObject def = gd.chess(gd.baseIdOf(pc.id));
+            int tier = def == null ? 0 : def.getIntValue("tier");
+            if (tier == myTier) {
+                continue;
+            }
+            for (String b : AutoChessBonds.pieceBonds(gd, pc)) {
+                if (mine.contains(b)) {
+                    n++;
+                    break;
+                }
+            }
+        }
+        return n;
+    }
+
+    /** 身前一格（按 owner.dir）的干员；没有/不是干员返回 null。 */
+    private Piece frontPieceOf(AutoChessPlayerState p, Piece owner) {
+        if (p == null || owner == null) {
+            return null;
+        }
+        for (Map.Entry<String, Piece> en : p.board.entrySet()) {
+            if (en.getValue() != owner) {
+                continue;
+            }
+            int[] rc;
+            try {
+                rc = AutoChessPositions.parseTileKey(en.getKey());
+            } catch (Exception e) {
+                return null;
+            }
+            int dir = AutoChessPositions.normDir(owner.dir);
+            int r = rc[0];
+            int c = rc[1];
+            if (dir == AutoChessPositions.DIR_UP) {
+                r -= 1;
+            } else if (dir == AutoChessPositions.DIR_RIGHT) {
+                c += 1;
+            } else if (dir == AutoChessPositions.DIR_DOWN) {
+                r += 1;
+            } else if (dir == AutoChessPositions.DIR_LEFT) {
+                c -= 1;
+            }
+            Piece front = p.board.get(AutoChessPositions.tileKey(r, c));
+            return front != null && front.isChess() ? front : null;
+        }
+        return null;
+    }
+
     public AutoChessResult refresh(String uid) {
         AutoChessPlayerState p = state == null ? null : state.player(uid);
         AutoChessResult g = gatePrep(p);
@@ -1025,6 +1903,11 @@ public final class AutoChessRules {
         state.rngShopState = rng.getState();
         p.refreshes++;
         p.roundRefreshes++;
+        // 2026-12-22：干员特质「刷新时」(SERVER_REFRESH_SHOP) 加层（如本回合首次刷新，莱塔尼亚/叙拉古 +3）
+        try {
+            applyGarrisonEvent(p, "SERVER_REFRESH_SHOP", null);
+        } catch (Exception ignore) {
+        }
         JSONObject ch = new JSONObject();
         ch.put("uid", p.uid);
         ch.put("free", free);
@@ -1327,6 +2210,38 @@ public final class AutoChessRules {
     }
 
     /**
+     * 327 条目归并：过滤 TOKEN(3)（召唤物；本引擎不建模），同 instId 的 CHAR(0)/EQUIP(1/2) 按实体 kind 选匹配项。
+     * 用于修复带召唤物干员 327 同时报 CHAR+TOKEN 同 instId 被 `duplicate instId` 拒绝的问题。
+     */
+    private static List<PosUnit> dedupePositionUnits(AutoChessPlayerState p, List<PosUnit> raw) {
+        java.util.LinkedHashMap<Integer, PosUnit> best = new java.util.LinkedHashMap<>();
+        if (raw == null) {
+            return new ArrayList<>();
+        }
+        for (PosUnit u : raw) {
+            if (u == null || u.chessType == 3) {
+                continue;
+            }
+            Loc loc = p == null ? null : p.find(u.instId);
+            int want = u.chessType;
+            if (loc != null && loc.piece != null) {
+                if ("chess".equals(loc.piece.kind)) {
+                    want = 0;
+                } else if ("item".equals(loc.piece.kind)) {
+                    want = (u.chessType == 2) ? 2 : 1;
+                }
+            }
+            PosUnit old = best.get(u.instId);
+            if (old == null) {
+                best.put(u.instId, u);
+            } else if (old.chessType != want && u.chessType == want) {
+                best.put(u.instId, u);
+            }
+        }
+        return new ArrayList<>(best.values());
+    }
+
+    /**
      * 布阵 / 换位（327，{@code ChangePositionUp}）：按 327 的 PosUnit 列表批量更新位置。
      * 语义：列表内的单位移动到指定位置（棋盘格 / 手牌槽），未列出的单位保持原位。
      * 校验：instId 归属、棋盘格在己方半场（普通回合按 stages 部署图校验位类；Boss 回合只校验范围）、
@@ -1346,6 +2261,10 @@ public final class AutoChessRules {
         if (err != null) {
             return AutoChessResult.fail(AutoChessResult.INVALID_POSITION, err);
         }
+        // 2026-12-22：真机「有些干员放不上去」——带召唤物（TOKEN, chessType=3）的干员，客户端 327 会在同一
+        // instId 上同时报 CHAR(0) 新站位 + TOKEN(3) 位置（如 h0）；旧逻辑 duplicate instId 直接拒绝。
+        // 规则引擎不建模 TOKEN → 过滤 TOKEN，并按实体 kind 合并同 instId 的 CHAR/EQUIP 条目（用匹配项）。
+        units = dedupePositionUnits(p, units);
         boolean equipHand = gd.equipHand();
         int bench = p.hand.length;
         int tempSize = p.temp.length;
@@ -2130,9 +3049,176 @@ public final class AutoChessRules {
 
     // ── 羁绊 / 视图 ──────────────────────────────────────────────────────────
 
-    /** 重算玩家羁绊（写回 player.bonds，全部 26 条）。 */
+    /** 重算玩家羁绊（写回 player.bonds，全部 26 条），顺带检查层数里程碑（幂等）。 */
     public void recompute(AutoChessPlayerState p) {
         AutoChessBonds.compute(gd, state.modeId, p);
+        try {
+            applyLayerMilestones(p);
+        } catch (Exception ignore) {
+        }
+    }
+
+    /**
+     * 2026-12-22：层数里程碑（bonds.json → layerMilestones）。
+     * <ul>
+     *   <li>every：每 layer 层触发一次（已触发次数 = floor(layers / layer)，记在 layerMilestoneDone）</li>
+     *   <li>reach / first：达到 layer 层触发一次</li>
+     * </ul>
+     * 已实现效果：{@code bond_layer_added_reward_equip}（按 choices.pools[pool] 发装备：维多利亚每 25 层→维式重锤、
+     * 谢拉格每 100 层→不融冰）、{@code bond_layer_gain_coin}（远见每 10 层→+2 资金）；
+     * 其余（env_gbuff_new / bond_goods_disc_tier2 / bond_layer_shop_same_tier / bond_layer_char_garrison_bonus）
+     * 只记入 lastLayerMilestones 供日志查看（P1）。
+     */
+    public void applyLayerMilestones(AutoChessPlayerState p) {
+        if (p == null || p.layers == null || p.layers.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, Integer> en : new ArrayList<>(p.layers.entrySet())) {
+            String bondId = en.getKey();
+            int have = en.getValue() == null ? 0 : en.getValue();
+            if (have <= 0) {
+                continue;
+            }
+            JSONObject bond = gd.bond(bondId);
+            JSONArray ms = bond == null ? null : bond.getJSONArray("layerMilestones");
+            if (ms == null || ms.isEmpty()) {
+                continue;
+            }
+            for (int i = 0; i < ms.size(); i++) {
+                JSONObject m = ms.getJSONObject(i);
+                if (m == null) {
+                    continue;
+                }
+                int layer = Math.max(1, m.getIntValue("layer"));
+                String mode = m.getString("mode") == null ? "reach" : m.getString("mode");
+                String effect = m.getString("effect");
+                String key = bondId + "#" + i;
+                int done = p.layerMilestoneDone.getOrDefault(key, 0);
+                int trig = 0;
+                if ("every".equals(mode)) {
+                    int total = have / layer;
+                    if (total > done) {
+                        trig = total - done;
+                        p.layerMilestoneDone.put(key, total);
+                    }
+                } else if (have >= layer && done < 1) {
+                    trig = 1;
+                    p.layerMilestoneDone.put(key, 1);
+                }
+                if (trig <= 0 || effect == null) {
+                    continue;
+                }
+                JSONArray rows = applyLayerMilestoneEffect(p, bondId, effect, trig);
+                for (int k = 0; k < rows.size(); k++) {
+                    p.lastLayerMilestones.add(rows.getJSONObject(k));
+                }
+            }
+        }
+    }
+
+    private JSONArray applyLayerMilestoneEffect(AutoChessPlayerState p, String bondId, String effect, int trig) {
+        JSONArray rows = new JSONArray();
+        JSONObject bond = gd.bond(bondId);
+        String effectId = bond == null ? null : bond.getString("effectId");
+        JSONObject eff = gd.effect(effectId);
+        JSONArray buffs = eff == null ? null : eff.getJSONArray("buffs");
+        JSONObject buff = null;
+        if (buffs != null) {
+            for (int i = 0; i < buffs.size(); i++) {
+                JSONObject b = buffs.getJSONObject(i);
+                if (b != null && effect.equals(b.getString("key"))) {
+                    buff = b;
+                    break;
+                }
+            }
+        }
+        JSONObject bb = buff == null ? null : buff.getJSONObject("bb");
+        JSONObject bbStr = buff == null ? null : buff.getJSONObject("bbStr");
+        int countPer = bb == null ? 1 : Math.max(1, bb.getIntValue("count"));
+        if ("bond_layer_added_reward_equip".equals(effect)) {
+            String poolId = bbStr == null ? null : bbStr.getString("pool");
+            JSONObject choiceRoot = gd.choices();
+            JSONObject pools = choiceRoot == null ? null : choiceRoot.getJSONObject("pools");
+            JSONObject pool = pools == null || poolId == null ? null : pools.getJSONObject(poolId);
+            if (pool != null) {
+                java.util.Random rnd = new java.util.Random(0x51A9EEDL
+                        ^ (long) (p.uid == null ? 0 : p.uid.hashCode()) * 31L
+                        ^ (long) state.round * 7919L
+                        ^ (long) bondId.hashCode());
+                for (int t = 0; t < trig * countPer; t++) {
+                    String itemId = pickFromPool(pool, rnd);
+                    if (itemId == null) {
+                        break;
+                    }
+                    Piece owned = acquireItem(p, itemId, "layer_milestone:" + bondId, false);
+                    if (owned == null) {
+                        continue;
+                    }
+                    JSONObject row = new JSONObject();
+                    row.put("uid", p.uid);
+                    row.put("bondId", bondId);
+                    row.put("effect", effect);
+                    row.put("item", itemId);
+                    row.put("instId", owned.instId);
+                    rows.add(row);
+                }
+            }
+        } else if ("bond_layer_gain_coin".equals(effect)) {
+            int add = countPer * trig;
+            p.funds += add;
+            p.fundsGained += add;
+            JSONObject row = new JSONObject();
+            row.put("uid", p.uid);
+            row.put("bondId", bondId);
+            row.put("effect", effect);
+            row.put("addFunds", add);
+            rows.add(row);
+        } else {
+            JSONObject row = new JSONObject();
+            row.put("uid", p.uid);
+            row.put("bondId", bondId);
+            row.put("effect", effect);
+            row.put("trig", trig);
+            row.put("note", "milestone effect 服务端 P1（未结算）");
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    /** 从 choices.pools.<pool> 抽一个装备 id：items / weighted。 */
+    private String pickFromPool(JSONObject pool, java.util.Random rnd) {
+        if (pool == null) {
+            return null;
+        }
+        JSONArray items = pool.getJSONArray("items");
+        if (items != null && !items.isEmpty()) {
+            return items.getString(rnd.nextInt(items.size()));
+        }
+        JSONArray w = pool.getJSONArray("weighted");
+        if (w != null && !w.isEmpty()) {
+            int total = 0;
+            for (int i = 0; i < w.size(); i++) {
+                JSONArray pair = w.getJSONArray(i);
+                if (pair != null && pair.size() >= 2) {
+                    total += Math.max(0, pair.getIntValue(1));
+                }
+            }
+            if (total <= 0) {
+                return null;
+            }
+            int r = rnd.nextInt(total);
+            for (int i = 0; i < w.size(); i++) {
+                JSONArray pair = w.getJSONArray(i);
+                if (pair == null || pair.size() < 2) {
+                    continue;
+                }
+                r -= Math.max(0, pair.getIntValue(1));
+                if (r < 0) {
+                    return pair.getString(0);
+                }
+            }
+        }
+        return null;
     }
 
     /** 该玩家当前盟约（模式生效的条数：funny 18 / normal 26）。 */
@@ -2323,6 +3409,11 @@ public final class AutoChessRules {
             a.lastHpCost = a.battle.hpCost;
             a.lastHpLoss = a.battle.hpCost;
             a.lastLeakLoss = a.battle.leakLoss;
+            if (a == p) {
+                // 本回合上报者有漏怪（含被协战救回）→ 完美连胜清零（与普通回合一致）
+                a.battle.leaked = a.battle.leaked || report.leaked
+                        || !report.escapedIds.isEmpty() || !report.escapedTokenIds.isEmpty();
+            }
         }
         // Boss 血池
         int beforeHp = state.roundBossHpRemaining;
@@ -2396,6 +3487,9 @@ public final class AutoChessRules {
         b.killedCount = kills;
         b.bossHp = -1;
         b.perfect = perfect;
+        // 漏怪标志（含被联防救回：counted=0 但自己战斗有漏怪）
+        b.leaked = counted > 0 || (report != null && (report.leaked
+                || !report.escapedIds.isEmpty() || !report.escapedTokenIds.isEmpty()));
         b.source = source == null ? "" : source;
         p.battle = b;
         p.lastHpCost = total;
@@ -2403,8 +3497,10 @@ public final class AutoChessRules {
         p.lastHpLoss = total;
     }
 
-    private void applyStreak(AutoChessPlayerState p, int counted, int leakLoss, int totalLoss, boolean perfect) {
-        if (totalLoss > 0 || counted > 0) {
+    private void applyStreak(AutoChessPlayerState p, int counted, int leakLoss, int totalLoss, boolean perfect,
+                             boolean leaked) {
+        // 2026-12-22 真机：漏怪就要断完美连胜 —— 即使联防/协战把漏的怪全杀了（counted=0、hpCost=0）也算断。
+        if (totalLoss > 0 || counted > 0 || leaked) {
             p.winStreak = 0;
             p.perfectStreak = 0;
             p.loseStreak++;
@@ -2495,7 +3591,7 @@ public final class AutoChessRules {
                 autoSettleBattle(p, round);
             }
             boolean perfect = p.battle.perfect;
-            applyStreak(p, p.battle.counted, p.battle.leakLoss, p.battle.hpCost, perfect);
+            applyStreak(p, p.battle.counted, p.battle.leakLoss, p.battle.hpCost, perfect, p.battle.leaked);
             p.lastHpCost = p.battle.hpCost;
             p.lastHpLoss = p.battle.hpCost;
             p.lastLeakLoss = p.battle.leakLoss;
@@ -3452,6 +4548,11 @@ public final class AutoChessRules {
             owned = elite;
         } else {
             p.stow(gd, piece, true);
+        }
+        // 2026-12-22：干员特质「获得时」(SERVER_GAIN) 加层（如 <获得时>【炎】【坚守】层数+2）
+        try {
+            applyGarrisonEvent(p, "SERVER_GAIN", owned);
+        } catch (Exception ignore) {
         }
         return owned;
     }

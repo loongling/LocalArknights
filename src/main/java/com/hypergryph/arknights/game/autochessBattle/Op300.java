@@ -54,7 +54,7 @@ import java.nio.charset.StandardCharsets;
  * <p>表的版本：回放对应 {@code V3_1}（§34.194：{@code chess_char_4_21_a → char_609_acguad}
  * 只在 V3_1 成立）。V3_1_1 的 identifier 有重排（如 208 变成别的棋子），不要用。
  */
-final class Op300 {
+public final class Op300 {
 
     /** 曾经误当成「magic」的常量 —— 其实是某局抓包里的 {@code stageSeed}（每局随机），仅作文档保留。 */
     static final int SEED_SAMPLE = (int) 0x908d6aeeL;
@@ -220,7 +220,8 @@ final class Op300 {
                     : chessPoolOf(p == null ? java.util.Set.of() : p.ownedCharIds);
             out.writeShort(pool.size());           // squad 条数（= nChess）
             for (String chessId : pool) {
-                writeChessEntry(out, chessId, buildOf(acct, chessId));
+                writeChessEntry(out, chessId, buildOf(acct, chessId),
+                        p == null ? null : p.diySquad.get(chessId));
             }
             // ── profile：bandId + PlayerCardInfo + autoChessSkin + bannedUnits ──
             // 官方 7 串：band, nick, nickNumber, avatarType, avatarId, secretary, secretarySkinId
@@ -259,7 +260,9 @@ final class Op300 {
             out.writeInt(acct.level);              // level（i32；官方 111/89/15/18 = 账号等级）
             writeStr(out, acct.nameCardSkin);      // nameCardSkin（账号 nameCardStyle.skin.selected）
             out.writeByte(0);                      // nameCardSkinTmpl（u8；官方 4 人全 0）
-            writeStr(out, "ac_n_initial");         // autoChessSkin（官方 P2/P3；P0/P1 是 ac_n_iron，来源未知）
+            // autoChessSkin：各玩家自己的 autochessPerm.skinSelect（官方 P0/P1=ac_n_iron、P2/P3=ac_n_initial
+            // 即各自选择的终端主题；2026-12-22 起不再写死 ac_n_initial）
+            writeStr(out, acct.autoChessSkin);
             writeBannedUnits(out, pool, bans, acct);
             com.hypergryph.arknights.ArknightsApplication.LOGGER.info(
                     "[autochess][battle] profile[" + k + "] band=" + band
@@ -268,6 +271,7 @@ final class Op300 {
                             + " avType=" + avType + " av=" + av
                             + " sec=" + sec + " skin=" + skin
                             + " level=" + acct.level + " bg=" + acct.nameCardSkin
+                            + " acSkin=" + acct.autoChessSkin
                             + " squad=" + pool.size() + " bannedBonds=" + bans.size());
         }
         // 8. sceneDetail（AutoChessBattleSceneStatus）：注入优先，其次 auto，off 不写
@@ -581,12 +585,19 @@ final class Op300 {
     static final class Acct {
         int level;
         String nameCardSkin = "nc_rhodes_default";
+        /** 卫戍协议终端主题（autochessPerm.skinSelect；缺省 ac_n_initial），写入 op300 profile.autoChessSkin */
+        String autoChessSkin = "ac_n_initial";
         java.util.Map<String, Build> chars = new java.util.HashMap<>();
     }
 
     private static final java.util.concurrent.ConcurrentHashMap<Long, Object[]> ACCT_CACHE =
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final long ACCT_TTL_MS = 120_000L;
+
+    /** chooseSkin 后立刻失效该账号的 Op300 缓存（否则最多 120s 仍旧主题）。 */
+    public static void invalidateAccount(long uid) {
+        ACCT_CACHE.remove(uid);
+    }
 
     /** 读该玩家存档里的等级/名片皮肤/干员练度；uids 无效或存档不可读时返回空对象（不抛）。 */
     static Acct accountOf(AutoChessBattleContext.Player p) {
@@ -621,6 +632,12 @@ final class Op300 {
                 if (sel != null && !sel.isEmpty()) {
                     a.nameCardSkin = sel;
                 }
+            }
+            // 卫戍协议终端主题：autochessPerm.skinSelect（未选/缺失回退 ac_n_initial）
+            JSONObject acp = user.getJSONObject("autochessPerm");
+            String acSkin = acp == null ? null : acp.getString("skinSelect");
+            if (acSkin != null && !acSkin.isEmpty()) {
+                a.autoChessSkin = acSkin;
             }
             JSONObject troop = user.getJSONObject("troop");
             JSONObject chars = troop == null ? null : troop.getJSONObject("chars");
@@ -701,6 +718,41 @@ final class Op300 {
      * </ul>
      */
     static void writeChessEntry(ByteBuf out, String chessId, Build build) {
+        writeChessEntry(out, chessId, build, null);
+    }
+
+    /**
+     * 写一条 squad slot；{@code diy} 为账号 chessSquad 的 type=3 DIY 条目时按 DIY 写：
+     * type=3、charId=diyChar、cultivateEffect/skillIndex/currentEquip/skin/potentialRank 取编队条目
+     * （房间 831 选中的自定义队伍，官方 300 的 squad 里 DIY 正是这样出现）。
+     */
+    static void writeChessEntry(ByteBuf out, String chessId, Build build, JSONObject diy) {
+        if (diy != null && diy.getIntValue("type") == 3) {
+            String charId = nz(diy.getString("charId"));
+            String equip = nz(diy.getString("currentEquip"));
+            String skin = nz(diy.getString("skin"));
+            if (skin.isEmpty() && !charId.isEmpty()) {
+                skin = charId + "#2";
+            }
+            String cultivate = nz(diy.getString("cultivateEffect"));
+            if (cultivate.isEmpty()) {
+                cultivate = "aceffect_char_1";
+            }
+            int skill = clamp(diy.getIntValue("skillIndex"), 0, 65535);
+            writeStr(out, chessId);
+            writeStr(out, charId);
+            writeStr(out, "");                         // tmplId
+            writeStr(out, cultivate);
+            writeStr(out, equip);
+            writeStr(out, skin);
+            out.writeByte(3);                          // type = DIY
+            out.writeByte(clamp(diy.getIntValue("potentialRank"), 0, 255));
+            out.writeByte(skill & 0xFF);               // skillIndex 低字节
+            out.writeByte((skill >> 8) & 0xFF);         // skillIndex 高字节
+            out.writeByte(0);                          // nb = bondList 空（DIY 先按空；角色数据由客户端解析）
+            out.writeByte(0);                          // isBanned
+            return;
+        }
         JSONObject e = shopChessTable().getJSONObject(chessId);
         String charId = e == null ? "" : nz(e.getString("charId"));
         String tmplId = e == null ? "" : nz(e.getString("tmplId"));
@@ -1475,9 +1527,45 @@ final class Op300 {
         return tableOf("charShopChessDatas");
     }
 
+    /**
+     * 2026-12-22：卫戍协议编队 HTTP（autoChessPerm）用——chessId → charShopChessDatas 表项。
+     * 字段：charId（助战版）/ defaultSkillIndex / defaultUniEquipId；backupCharId / backupCharSkillIndex /
+     * backupCharUniEquipId / backupCharPotRank（移除助战后的自有版）。
+     */
+    public static JSONObject autoChessShopEntry(String chessId) {
+        return chessId == null ? null : shopChessTable().getJSONObject(chessId);
+    }
+
     /** chessId → {identifier, isGolden, bondIds, …} */
     static JSONObject chessDataTable() {
         return tableOf("charChessDataDict");
+    }
+
+    private static volatile java.util.Map<Integer, String> IDENT_TO_CHESS = null;
+
+    /**
+     * 2026-12-22：房间服 831 自选编队（DIY）identifier → chessId（charChessDataDict 反查；V3_1_1）。
+     * 例如 294 → chess_char_6_diy1_a、288 → chess_char_5_diy1_a；找不到返回 null。
+     */
+    public static String chessIdOfIdentifier(int identifier) {
+        java.util.Map<Integer, String> map = IDENT_TO_CHESS;
+        if (map == null) {
+            synchronized (Op300.class) {
+                map = IDENT_TO_CHESS;
+                if (map == null) {
+                    map = new java.util.HashMap<>();
+                    JSONObject cd = chessDataTable();
+                    for (String cid : cd.keySet()) {
+                        JSONObject e = cd.getJSONObject(cid);
+                        if (e != null && e.get("identifier") instanceof Number) {
+                            map.putIfAbsent(e.getIntValue("identifier"), cid);
+                        }
+                    }
+                    IDENT_TO_CHESS = map;
+                }
+            }
+        }
+        return map.get(identifier);
     }
 
     /** 敌人分类 → 敌人 id 列表（9 类；enemyType 的 1-based 序号见 specialEnemyRandomTypeDict） */

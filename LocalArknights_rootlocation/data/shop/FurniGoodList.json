@@ -12151,6 +12151,118 @@
       "end": 1796500799,
       "count": -1,
       "sequence": 321
+    },
+    {
+      "goodId": "shipRoom_1",
+      "furniId": "furni_shipRoom_bed_01",
+      "shopDisplay": 0,
+      "displayName": "船舱木制板床",
+      "priceCoin": 845,
+      "priceDia": 4,
+      "discount": 0,
+      "originPriceCoin": 845,
+      "originPriceDia": 4,
+      "end": -1,
+      "count": 1,
+      "sequence": 0
+    },
+    {
+      "goodId": "shipRoom_2",
+      "furniId": "furni_shipRoom_box_01",
+      "shopDisplay": 0,
+      "displayName": "盐船物资箱",
+      "priceCoin": 460,
+      "priceDia": 2,
+      "discount": 0,
+      "originPriceCoin": 460,
+      "originPriceDia": 2,
+      "end": -1,
+      "count": 1,
+      "sequence": 0
+    },
+    {
+      "goodId": "shipRoom_3",
+      "furniId": "furni_shipRoom_lampshelf_01",
+      "shopDisplay": 0,
+      "displayName": "盐鳞肋骨灯架",
+      "priceCoin": 355,
+      "priceDia": 2,
+      "discount": 0,
+      "originPriceCoin": 355,
+      "originPriceDia": 2,
+      "end": -1,
+      "count": 1,
+      "sequence": 0
+    },
+    {
+      "goodId": "shipRoom_4",
+      "furniId": "furni_shipRoom_oldladder_01",
+      "shopDisplay": 0,
+      "displayName": "半架悬梯",
+      "priceCoin": 145,
+      "priceDia": 1,
+      "discount": 0,
+      "originPriceCoin": 145,
+      "originPriceDia": 1,
+      "end": -1,
+      "count": 1,
+      "sequence": 0
+    },
+    {
+      "goodId": "cloudRestaurant_1",
+      "furniId": "furni_cloudRestaurant_ceiling_01",
+      "shopDisplay": 1,
+      "displayName": "“食神尊驾”",
+      "priceCoin": 245,
+      "priceDia": 1,
+      "discount": 0,
+      "originPriceCoin": 245,
+      "originPriceDia": 1,
+      "end": 1798574399,
+      "count": 1,
+      "sequence": 401
+    },
+    {
+      "goodId": "cloudRestaurant_2",
+      "furniId": "furni_cloudRestaurant_table_01",
+      "shopDisplay": 1,
+      "displayName": "“未来风向”边桌",
+      "priceCoin": 300,
+      "priceDia": 2,
+      "discount": 0,
+      "originPriceCoin": 300,
+      "originPriceDia": 2,
+      "end": 1798574399,
+      "count": 1,
+      "sequence": 402
+    },
+    {
+      "goodId": "cloudRestaurant_3",
+      "furniId": "furni_cloudRestaurant_plant_01",
+      "shopDisplay": 1,
+      "displayName": "待浮空种植单元",
+      "priceCoin": 655,
+      "priceDia": 3,
+      "discount": 0,
+      "originPriceCoin": 655,
+      "originPriceDia": 3,
+      "end": 1798574399,
+      "count": 1,
+      "sequence": 403
+    },
+    {
+      "goodId": "cloudRestaurant_4",
+      "furniId": "furni_cloudRestaurant_sofa_01",
+      "shopDisplay": 1,
+      "displayName": "无重力海绵沙发",
+      "priceCoin": 370,
+      "priceDia": 2,
+      "discount": 0,
+      "originPriceCoin": 370,
+      "originPriceDia": 2,
+      "end": 1798574399,
+      "count": 1,
+      "sequence": 404
     }
   ],
   "groups": [
@@ -23274,6 +23386,323 @@
         },
         {
           "picId": "mfsRoom_2026_6",
+          "index": 5
+        }
+      ]
+    },
+    {
+      "packageId": "shipRoom_2024",
+      "icon": "icon_furngroup_shipRoom_2024",
+      "name": "“宝宝摇篮”号船舱",
+      "description": "根据棘刺的描述复现的“宝宝摇篮”号船舱内景。盐漠虽然一片苍白了无生机，但船舱内的生活总是多彩有趣的。",
+      "sequence": 754,
+      "saleBegin": 1797969600,
+      "saleEnd": -1,
+      "decoration": 5000,
+      "goodList": [
+        {
+          "goodId": "shipRoom_1",
+          "count": 1,
+          "set": "船舱休息区",
+          "sequence": 1
+        },
+        {
+          "goodId": "shipRoom_2",
+          "count": 1,
+          "set": "船舱休息区",
+          "sequence": 1
+        },
+        {
+          "goodId": "shipRoom_3",
+          "count": 1,
+          "set": "船舱休息区",
+          "sequence": 1
+        },
+        {
+          "goodId": "shipRoom_4",
+          "count": 1,
+          "set": "船舱生活区",
+          "sequence": 2
+        }
+      ],
+      "eventGoodList": [
+        {
+          "name": "网格地毯",
+          "count": 1,
+          "furniId": "furni_shipRoom_gridcarpet_01",
+          "set": "船舱休息区",
+          "sequence": 1
+        },
+        {
+          "name": "盐鳞皮置物架",
+          "count": 1,
+          "furniId": "furni_shipRoom_shelf_01",
+          "set": "船舱生活区",
+          "sequence": 2
+        },
+        {
+          "name": "鳞骨酒桶椅",
+          "count": 1,
+          "furniId": "furni_shipRoom_leftchair_01",
+          "set": "船长会客区",
+          "sequence": 3
+        },
+        {
+          "name": "坚固酒桶椅组",
+          "count": 2,
+          "furniId": "furni_shipRoom_rightchair_01",
+          "set": "船长会客区",
+          "sequence": 3
+        },
+        {
+          "name": "船长会客桌",
+          "count": 1,
+          "furniId": "furni_shipRoom_table_01",
+          "set": "船长会客区",
+          "sequence": 3
+        },
+        {
+          "name": "盐鳞皮挂兜",
+          "count": 1,
+          "furniId": "furni_shipRoom_canvas_01",
+          "set": "船员瞭望区",
+          "sequence": 4
+        },
+        {
+          "name": "盐鳞骨大吊灯",
+          "count": 1,
+          "furniId": "furni_shipRoom_bonelamp_01",
+          "set": "船长会客区",
+          "sequence": 3
+        },
+        {
+          "name": "盐鳞脊椎蜡烛吊架",
+          "count": 1,
+          "furniId": "furni_shipRoom_candle_01",
+          "set": "船员瞭望区",
+          "sequence": 4
+        },
+        {
+          "name": "船形置物柜",
+          "count": 1,
+          "furniId": "furni_shipRoom_shipshelf_01",
+          "set": "船员瞭望区",
+          "sequence": 4
+        },
+        {
+          "name": "花纹厚毯",
+          "count": 1,
+          "furniId": "furni_shipRoom_carpet_01",
+          "set": "船长会客区",
+          "sequence": 3
+        },
+        {
+          "name": "船舱阶梯",
+          "count": 1,
+          "furniId": "furni_shipRoom_ladder_01",
+          "set": "船员瞭望区",
+          "sequence": 4
+        },
+        {
+          "name": "苍白海风光",
+          "count": 1,
+          "furniId": "furni_shipRoom_wallpaper_01",
+          "set": "船舱生活区",
+          "sequence": 2
+        },
+        {
+          "name": "木质船舱地板",
+          "count": 1,
+          "furniId": "furni_shipRoom_floor_01",
+          "set": "船舱生活区",
+          "sequence": 2
+        }
+      ],
+      "imageList": [
+        {
+          "picId": "shipRoom_2024_1",
+          "index": 0
+        },
+        {
+          "picId": "shipRoom_2024_2",
+          "index": 1
+        },
+        {
+          "picId": "shipRoom_2024_3",
+          "index": 2
+        },
+        {
+          "picId": "shipRoom_2024_4",
+          "index": 3
+        },
+        {
+          "picId": "shipRoom_2024_5",
+          "index": 4
+        },
+        {
+          "picId": "shipRoom_2024_6",
+          "index": 5
+        }
+      ]
+    },
+    {
+      "packageId": "cloudRestaurant_2025",
+      "icon": "icon_furngroup_cloudRestaurant_2025",
+      "name": "天空生活体验舱",
+      "description": "根据哥伦比亚“螺旋桨天堂”浮空实验舱复刻的房间。最尖端的装置往往拥有别出心裁的外形，请不要擅自揣测它们的用途。参观者务必仔细阅读门口派发的说明手册，若因操作不当造成安全事故，请自行——或让您的保险公司负责。",
+      "sequence": 400,
+      "saleBegin": 1797364800,
+      "saleEnd": 1798574399,
+      "decoration": 5000,
+      "goodList": [
+        {
+          "goodId": "cloudRestaurant_1",
+          "count": 1,
+          "set": "浮空生活区",
+          "sequence": 1
+        },
+        {
+          "goodId": "cloudRestaurant_2",
+          "count": 1,
+          "set": "浮空生活区",
+          "sequence": 1
+        },
+        {
+          "goodId": "cloudRestaurant_3",
+          "count": 1,
+          "set": "浮空生活区",
+          "sequence": 1
+        },
+        {
+          "goodId": "cloudRestaurant_4",
+          "count": 1,
+          "set": "浮空生活区",
+          "sequence": 1
+        }
+      ],
+      "eventGoodList": [
+        {
+          "name": "“飞天花生”",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_shelf_01",
+          "set": "展览体验区",
+          "sequence": 4
+        },
+        {
+          "name": "抗/导辐射遮阳帘",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_curtain_01",
+          "set": "展览体验区",
+          "sequence": 4
+        },
+        {
+          "name": "精品果蔬矩阵",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_plant_02",
+          "set": "未来餐饮区",
+          "sequence": 2
+        },
+        {
+          "name": "投影仪式望远镜",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_ceilingLight_01",
+          "set": "先驱会客区",
+          "sequence": 3
+        },
+        {
+          "name": "飞空艇餐桌",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_table_02",
+          "set": "未来餐饮区",
+          "sequence": 2
+        },
+        {
+          "name": "打蛋器停机坪",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_shelf_02",
+          "set": "先驱会客区",
+          "sequence": 3
+        },
+        {
+          "name": "“怪圈”",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_carpet_01",
+          "set": "未来餐饮区",
+          "sequence": 2
+        },
+        {
+          "name": "“立体主义”吊钟",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_clock_01",
+          "set": "先驱会客区",
+          "sequence": 3
+        },
+        {
+          "name": "朴素备餐吧台",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_bar_01",
+          "set": "未来餐饮区",
+          "sequence": 2
+        },
+        {
+          "name": "“各退一步”",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_shelf_03",
+          "set": "先驱会客区",
+          "sequence": 3
+        },
+        {
+          "name": "“送餐的车”",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_diners_01",
+          "set": "未来餐饮区",
+          "sequence": 2
+        },
+        {
+          "name": "行星转椅",
+          "count": 2,
+          "furniId": "furni_cloudRestaurant_stool_01",
+          "set": "未来餐饮区",
+          "sequence": 2
+        },
+        {
+          "name": "“真的天空”",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_wallpaper_01",
+          "set": "展览体验区",
+          "sequence": 4
+        },
+        {
+          "name": "你还看地板？",
+          "count": 1,
+          "furniId": "furni_cloudRestaurant_floor_01",
+          "set": "展览体验区",
+          "sequence": 4
+        }
+      ],
+      "imageList": [
+        {
+          "picId": "cloudRestaurant_2025_1",
+          "index": 0
+        },
+        {
+          "picId": "cloudRestaurant_2025_2",
+          "index": 1
+        },
+        {
+          "picId": "cloudRestaurant_2025_3",
+          "index": 2
+        },
+        {
+          "picId": "cloudRestaurant_2025_4",
+          "index": 3
+        },
+        {
+          "picId": "cloudRestaurant_2025_5",
+          "index": 4
+        },
+        {
+          "picId": "cloudRestaurant_2025_6",
           "index": 5
         }
       ]

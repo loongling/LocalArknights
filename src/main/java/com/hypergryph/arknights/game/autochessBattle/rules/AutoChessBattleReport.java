@@ -50,6 +50,8 @@ public final class AutoChessBattleReport {
     public boolean bossDefeated = false;
     /** 完美作战覆盖（null = 按 counted==0 && loss==0 推导）。 */
     public Boolean perfect;
+    /** 本回合自己战斗有漏怪（即使之后被联防/协战救回 killed 完，完美连胜也要清零）。 */
+    public boolean leaked = false;
     /** 来源："311"（自战）| "313"（协防）| "manual"。 */
     public String source = "311";
 
@@ -76,6 +78,7 @@ public final class AutoChessBattleReport {
         if (perfect != null) {
             o.put("perfect", perfect);
         }
+        o.put("leaked", leaked);
         o.put("source", source);
         return o;
     }
@@ -98,6 +101,7 @@ public final class AutoChessBattleReport {
         r.bossDamage = o.getIntValue("bossDamage");
         r.bossDefeated = o.getBooleanValue("bossDefeated");
         r.perfect = o.containsKey("perfect") ? o.getBooleanValue("perfect") : null;
+        r.leaked = o.getBooleanValue("leaked");
         r.source = o.getString("source") == null ? "311" : o.getString("source");
         return r;
     }

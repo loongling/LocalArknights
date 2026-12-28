@@ -936,6 +936,41 @@ public class processArray {
                     return user;
                 }
             }
+            // 2026-12-28：T==3 中未归位的券类（VOUCHER_MGACHA 兔兔礼品盒 / VOUCHER_CGACHA / LIMITED_TKT_GACHA_10 等）
+            // 原先 resolveTKT 返回 -1 → 整段无分支，奖励静默丢失（act10switch 50W 的 randomMaterial_amiya×2 就是它）。
+            // 按官方 consumable 券位形状落账：{count, ts:-1}；同 itemId 已有槽位则叠加 count。
+            if (TKT < 0) {
+                JSONObject bucket = consumable.getJSONObject(id);
+                if (bucket == null) {
+                    bucket = new JSONObject(true);
+                    consumable.put(id, bucket);
+                }
+                JSONObject exist = null;
+                int maxInst = 0;
+                for (String k : bucket.keySet()) {
+                    try {
+                        maxInst = Math.max(maxInst, Integer.parseInt(k));
+                    } catch (NumberFormatException ignored) {
+                    }
+                    JSONObject s = bucket.getJSONObject(k);
+                    if (s != null && exist == null) {
+                        exist = s;
+                    }
+                }
+                if (exist != null) {
+                    exist.put("count", exist.getIntValue("count") + count);
+                    if (!exist.containsKey("ts")) {
+                        exist.put("ts", -1L);
+                    }
+                } else {
+                    JSONObject slot = new JSONObject(true);
+                    slot.put("count", count);
+                    slot.put("ts", -1L);
+                    bucket.put(String.valueOf(maxInst + 1), slot);
+                }
+                user.getJSONObject("consumable").put(id, bucket);
+                return user;
+            }
         }
         else if(T == 5) {
             boolean timeLimited = "AP_SUPPLY".equalsIgnoreCase(type == null ? "" : type.trim())

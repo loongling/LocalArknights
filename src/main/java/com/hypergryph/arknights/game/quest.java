@@ -2788,6 +2788,83 @@ public class quest {
         return entry;
     }
 
+    /**
+     * 2026-12-22：卫戍协议编队（autoChessPerm/getFriendCharAssistList）用的助战条目。
+     * 结构与 {@link #buildAssistEntry} 相同，但按 {@code charId} 匹配助战干员（不是按职业）；
+     * 该玩家助战列表里没有这个干员返回 null。
+     */
+    public static JSONObject buildAssistEntryForChar(String uidStr, String aliasName, JSONObject status,
+                                                     JSONObject chars, JSONArray slots, String wantCharId,
+                                                     boolean isFriend) {
+        if (chars == null || slots == null || slots.isEmpty() || wantCharId == null) {
+            return null;
+        }
+        JSONArray assistCharList = new JSONArray();
+        int slotIndex = -1;
+        JSONObject matchedChar = null;
+        for (int i = 0; i < slots.size(); i++) {
+            JSONObject slot = slots.getJSONObject(i);
+            if (slot == null) {
+                continue;
+            }
+            String instId = slot.getString("charInstId");
+            JSONObject owned = instId == null ? null : chars.getJSONObject(instId);
+            if (owned == null) {
+                continue;
+            }
+            JSONObject assistChar = new JSONObject(true);
+            for (String k : new String[]{"charId", "skills", "mainSkillLvl", "evolvePhase", "favorPoint",
+                    "potentialRank", "level", "crisisRecord", "crisisV2Record", "currentEquip", "equip",
+                    "tmpl", "currentTmpl"}) {
+                if (owned.containsKey(k)) {
+                    assistChar.put(k, owned.get(k));
+                }
+            }
+            String skin = owned.getString("skin");
+            if (skin == null || skin.isEmpty()) {
+                skin = owned.getString("charId") + "#1";
+            }
+            assistChar.put("skinId", skin);
+            assistChar.put("skillIndex", Math.max(0, slot.getIntValue("skillIndex")));
+            String equip = slot.getString("currentEquip");
+            if (equip != null && !equip.isEmpty()) {
+                assistChar.put("currentEquip", equip);
+            }
+            if (!assistChar.containsKey("crisisRecord") || assistChar.get("crisisRecord") == null) {
+                assistChar.put("crisisRecord", new JSONObject(true));
+            }
+            if (!assistChar.containsKey("crisisV2Record") || assistChar.get("crisisV2Record") == null) {
+                assistChar.put("crisisV2Record", new JSONObject(true));
+            }
+            assistCharList.add(assistChar);
+            if (slotIndex < 0 && wantCharId.equals(owned.getString("charId"))) {
+                slotIndex = i;
+                matchedChar = assistChar;
+            }
+        }
+        if (slotIndex < 0 || matchedChar == null) {
+            return null;
+        }
+        JSONObject entry = new JSONObject(true);
+        entry.put("uid", uidStr);
+        entry.put("aliasName", aliasName == null ? "" : aliasName);
+        entry.put("nickName", status == null ? "" : status.getString("nickName"));
+        entry.put("nickNumber", status == null ? "" : status.getString("nickNumber"));
+        entry.put("level", status == null ? 1 : status.getIntValue("level"));
+        entry.put("avatarId", status == null ? "0" : status.getString("avatarId"));
+        entry.put("avatar", status == null ? null : status.getJSONObject("avatar"));
+        entry.put("lastOnlineTime", status == null ? 0 : status.getLongValue("lastOnlineTs"));
+        entry.put("assistCharList", assistCharList);
+        entry.put("powerScore", estimatePowerScore(matchedChar));
+        entry.put("isFriend", isFriend);
+        entry.put("canRequestFriend", !isFriend);
+        entry.put("assistSlotIndex", slotIndex);
+        entry.put("secretary", status == null ? null : status.getString("secretary"));
+        entry.put("secretarySkinId", status == null ? null : status.getString("secretarySkinId"));
+        entry.put("secretarySkinSp", status != null && status.getBooleanValue("secretarySkinSp"));
+        return entry;
+    }
+
     @PostMapping(
             value = {"/getAssistList"},
             produces = {"application/json;charset=UTF-8"}

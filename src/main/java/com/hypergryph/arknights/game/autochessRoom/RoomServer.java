@@ -343,7 +343,8 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         } catch (Exception ignore) {
                         }
                         ArknightsApplication.LOGGER.info("[autochess][room] 833 取消准备 uid=" + uid);
-                        pushToRoom(roomId);
+                        // 官服实测（004 帧 885/886）：取消准备走 804 type=0，不推 802
+                        pushEvent(roomId, 0, 0, uid);
                     }
                     case 802 -> {   // 非房主在阶段内用 802 发「确认」（房主用 807）
                         int st = 1;
@@ -514,8 +515,8 @@ public class RoomServer implements InitializingBean, DisposableBean {
                             // 之前这里直接 return，导致「已就位」永远不刷新
                             // （客户端靠 804 的 N/M 计数，进来时若库里已经是 ready=1 就一条都不发）
                             if (rdy) {
+                                // 只重发 804 事件；不要推 802 快照（会把客户端的 N/M 计数冲回 0）
                                 pushEvent(roomId, 1, 0, uid);
-                                pushToRoom(roomId);
                             }
                             return;
                         }
@@ -538,10 +539,17 @@ public class RoomServer implements InitializingBean, DisposableBean {
                         } catch (Exception e) {
                             ArknightsApplication.LOGGER.warn("[autochess][room] 统计准备情况失败", e);
                         }
-                        if (totalCount > 0 && readyCount >= totalCount) {
-                            // 官服实测时序（抓包 4 人局）：
-                            //   802(state=5) 之后 → 804 type=6 × 每个成员一条
-                            //   所以 type=6 的意思是「禁用盟约阶段开始」，不是「全员准备完成」
+                        boolean allReady = (totalCount > 0 && readyCount >= totalCount);
+                        // 官服实测（2612211300-1797829255 帧 22-26；2611171848-1794912497 帧 17-31）：
+                        //   有人准备但未齐 → 只发 804 type=1（不发 802 快照！）
+                        //   全员齐 → 先 804 type=1（最后一人），再 802 state=5
+                        // 之前每次准备都 pushToRoom(802)：客户端收到 802 快照会把「已就位 N/M」
+                        // 归零（服务端仍认为已准备）→ 第一个人点准备后又变回「待准备」，
+                        // 再点一次连第二个人的准备显示也掉了。
+                        if (rdy) {
+                            pushEvent(roomId, 1, 0, uid);
+                        }
+                        if (allReady) {
                             try {
                                 com.hypergryph.arknights.core.dao.autochessRoomDao.updateState(roomId, 5);
                                 clearReady(roomId);
@@ -549,21 +557,9 @@ public class RoomServer implements InitializingBean, DisposableBean {
                             }
                             ArknightsApplication.LOGGER.info("[autochess][room] 全员准备完毕 → state=5（禁用盟约阶段） team=" + roomId);
                             pushToRoom(roomId);      // 802(state=5)
-                            // 注意：这里【不能】批量发 804 type=6。
-                            // 官服 type=6 是「某成员本阶段已就位」，只有该成员确认时才发；
-                            // 批量发会让客户端一进 1/3 就显示"全部已就位"并且点不了准备。
                             final String team5 = roomId;
                             ctx.executor().schedule(() -> advanceIf(team5, 5, 6, "禁用阶段倒计时"), 180000, java.util.concurrent.TimeUnit.MILLISECONDS);
                             ctx.executor().schedule(() -> advanceIf(team5, 6, 10, "策略阶段兜底"), 300000, java.util.concurrent.TimeUnit.MILLISECONDS);
-                        }
-                        // 顺序很重要：官服是先推 802 快照，再发 804 事件。
-                        // 反过来的话客户端会先用旧快照覆盖掉事件里的 N/M。
-                        boolean allReady = (totalCount > 0 && readyCount >= totalCount);
-                        if (!allReady) {
-                            pushToRoom(roomId);
-                            if (rdy) {
-                                pushEvent(roomId, 1, 0, uid);
-                            }
                         }
                     }
                     case AutoChessProtocol.START, AutoChessProtocol.IDLE_ACTION,
@@ -638,11 +634,16 @@ public class RoomServer implements InitializingBean, DisposableBean {
                                         // 官方 237：单人 831 之后先回 832，再 804/state7/state8/618；
                                         // state=10 快照已在选策略时推过，这里不再重复推
                                         soloGo = true;
+                                    } else if (st83 == 10) {
+                                        // 官服实测（2612211300-1797829255 016 帧 37/39/40）：
+                                        //   831 之后只回 832 + 广播 804 type=12（阶段确认事件），
+                                        //   不推 802 快照；全员确认后才推 802(state=8)。
+                                        // 旧实现每次 831（客户端会 ~2s 重发）都 pushToRoom(802)，
+                                        // 客户端收到快照把「已就位 N/M」归零 → 3/3 编队阶段计数被冲掉。
+                                        confirmPhase(roomId, uid, 10);
                                     } else {
+                                        // 非 state=10 的 831（其它阶段带编队提交）沿用快照刷新
                                         pushToRoom(roomId);
-                                        if (st83 == 10) {
-                                            confirmPhase(roomId, uid, 10);
-                                        }
                                     }
                                 }
                             } catch (Exception e) {
@@ -1485,6 +1486,15 @@ public class RoomServer implements InitializingBean, DisposableBean {
             new java.util.concurrent.ConcurrentHashMap<>();
 
     static String diyKey(String teamId, String uid) { return teamId + ":" + uid; }
+
+    /**
+     * 房间服 831「自选编队」选中的 DIY 棋子 identifier 列表（副本；未选返回空数组）。
+     * 供对局服登记上下文时写入 Player.diyChessIdentifiers / rules 商店池。
+     */
+    public static int[] diyChessIdentifiers(String teamId, long uid) {
+        int[] v = DIY_CHESS.get(diyKey(teamId, String.valueOf(uid)));
+        return v == null ? new int[0] : v.clone();
+    }
 
     /** 官服 603 之后回的 op=6：u32 0 + u32 ts + u32 0 + u16 0 */
     static ByteBuf sixPayload() {

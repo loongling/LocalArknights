@@ -58,11 +58,20 @@ public final class AutoChessBattleContext {
         public int connectState = 1;
         /** 2026-12-21：主动退出多人对局（105/603/quit），不再参与后续准备/战斗/协战/结算 */
         public boolean quit = false;
+        /** 完美连胜（连续 0 漏怪回合数）—— 310/302 玩家块 r7（「完美连胜{0}」左侧提示） */
+        public int perfectStreak = 0;
+        /** 已完成回合数（= 规则 state.round - 1）—— 玩家块 r8（官方抓包逐回合 +1，全房间同值） */
+        public int roundsDone = 0;
 
         /** 该玩家拥有的干员 id 集合（棋子池来源，register 时从存档填充） */
         public java.util.Set<String> ownedCharIds = new java.util.HashSet<>();
         /** 本玩家实际可用的棋子池：账号已拥有干员对应的棋子 ∩ 账号官方 chessSquad（若无 squad 则仅按拥有） */
         public final java.util.Set<String> allowedChess = new java.util.HashSet<>();
+        /** 房间服 831 选中的自定义队伍（DIY chessId 列表，仅含账号 chessSquad 里 type=3 的条目） */
+        public final List<String> diyChessIds = new ArrayList<>();
+        /** 房间选中的 DIY chessId → 账号 chessSquad[type=3] 条目（charId/skin/skillIndex/currentEquip/cultivateEffect） */
+        public final java.util.Map<String, com.alibaba.fastjson.JSONObject> diySquad =
+                new java.util.LinkedHashMap<>();
     }
 
     /** 一局的对战上下文 */
@@ -212,6 +221,7 @@ public final class AutoChessBattleContext {
                     // 盟约决定初始血量
                     p.hp = com.hypergryph.arknights.game.autochessBattle.Op300.bandHp(p.bandId);
                     fillOwnedChars(p);
+                    fillDiySelection(teamId, p);
                     ctx.players.add(p);
                 }
             }
@@ -284,16 +294,76 @@ public final class AutoChessBattleContext {
             com.alibaba.fastjson.JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
             com.alibaba.fastjson.JSONObject squad = season == null ? null : season.getJSONObject("chessSquad");
             int squadN = squad == null ? 0 : squad.size();
-            if (squad != null && !squad.isEmpty()) {
-                p.allowedChess.addAll(Op300.chessPoolOfAllowed(squad.keySet()));
-            } else {
+            // 普通棋子走账号 chessSquad；type=3 DIY 槽位不在这里进池 —— 只认房间服 831 选中的自定义队伍
+            // （fillDiySelection 把选中的 DIY 加进 allowedChess / diySquad；与官方 300 squad 只含已选 DIY 一致）
+            java.util.Set<String> nonDiy = new java.util.HashSet<>();
+            if (squad != null) {
+                for (String k : squad.keySet()) {
+                    com.alibaba.fastjson.JSONObject e = squad.getJSONObject(k);
+                    if (e != null && e.getIntValue("type") == 3) {
+                        continue;
+                    }
+                    nonDiy.add(k);
+                }
+            }
+            if (!nonDiy.isEmpty()) {
+                p.allowedChess.addAll(Op300.chessPoolOfAllowed(nonDiy));
+            } else if (squad == null || squad.isEmpty()) {
                 p.allowedChess.addAll(Op300.chessPoolOf(p.ownedCharIds));
             }
-            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家 {} 拥有干员 {} 个，官方 chessSquad {} 条，可用棋子池 {} 枚",
-                    p.uidStr, p.ownedCharIds.size(), squadN, p.allowedChess.size());
+            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家 {} 拥有干员 {} 个，官方 chessSquad {} 条（非 DIY {} 条），可用棋子池 {} 枚",
+                    p.uidStr, p.ownedCharIds.size(), squadN, nonDiy.size(), p.allowedChess.size());
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("[autochess][battle] 读取玩家干员失败 uid="
                     + p.uidStr + ": " + e);
+        }
+    }
+
+    /**
+     * 房间服 831「自选编队」→ 对局上下文：把该玩家选中的 DIY 棋子 identifier 反查成 chessId，
+     * 从账号 chessSquad 取 type=3 条目放进 diySquad，并加入 allowedChess（300 squad / 规则商店白名单）。
+     * 未选中的 DIY 槽位不进 allowedChess（只认房间选择；无 831 选择时 = 不带 DIY）。
+     */
+    private static void fillDiySelection(String teamId, Player p) {
+        if (p == null || teamId == null) {
+            return;
+        }
+        try {
+            int[] ids = com.hypergryph.arknights.game.autochessRoom.RoomServer.diyChessIdentifiers(teamId, p.uid);
+            if (ids == null || ids.length == 0) {
+                return;
+            }
+            String json = com.hypergryph.arknights.core.dao.userDao.queryUserJsonByUid(p.uid);
+            if (json == null || json.isEmpty()) {
+                return;
+            }
+            com.alibaba.fastjson.JSONObject user = com.alibaba.fastjson.JSON.parseObject(json);
+            com.alibaba.fastjson.JSONObject ap = user == null ? null : user.getJSONObject("autochessPerm");
+            com.alibaba.fastjson.JSONObject seasons = ap == null ? null : ap.getJSONObject("seasons");
+            com.alibaba.fastjson.JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
+            com.alibaba.fastjson.JSONObject squad = season == null ? null : season.getJSONObject("chessSquad");
+            java.util.List<Integer> resolvedIds = new java.util.ArrayList<>();
+            for (int id : ids) {
+                String chessId = Op300.chessIdOfIdentifier(id);
+                if (chessId == null) {
+                    continue;
+                }
+                com.alibaba.fastjson.JSONObject e = squad == null ? null : squad.getJSONObject(chessId);
+                if (e == null || e.getIntValue("type") != 3) {
+                    continue;                       // 只认账号 chessSquad 里真实配置的 type=3 DIY
+                }
+                if (!p.diyChessIds.contains(chessId)) {
+                    p.diyChessIds.add(chessId);
+                    p.diySquad.put(chessId, e);
+                    p.allowedChess.add(chessId);
+                    resolvedIds.add(id);
+                }
+            }
+            ArknightsApplication.LOGGER.info("[autochess][battle] 玩家 {} 房间 831 自选编队：identifiers={} → DIY {} 枚 {}（diySquad={}）",
+                    p.uidStr, ids.length, p.diyChessIds.size(), p.diyChessIds, p.diySquad.keySet());
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autochess][battle] 读取房间自选编队失败 uid="
+                    + (p == null ? null : p.uidStr) + ": " + e);
         }
     }
 
@@ -364,6 +434,27 @@ public final class AutoChessBattleContext {
                 p.hp = Math.max(0, ps.lp);
                 p.dead = !ps.alive;
                 fillOwnedChars(p);
+                // 快照里的房间 831 自选 DIY 队伍（重连重建上下文时继续进 300 squad）
+                if (ps.diyChess != null && !ps.diyChess.isEmpty()) {
+                    try {
+                        String json = com.hypergryph.arknights.core.dao.userDao.queryUserJsonByUid(p.uid);
+                        com.alibaba.fastjson.JSONObject user = json == null || json.isEmpty() ? null
+                                : com.alibaba.fastjson.JSON.parseObject(json);
+                        com.alibaba.fastjson.JSONObject ap = user == null ? null : user.getJSONObject("autochessPerm");
+                        com.alibaba.fastjson.JSONObject seasons = ap == null ? null : ap.getJSONObject("seasons");
+                        com.alibaba.fastjson.JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
+                        com.alibaba.fastjson.JSONObject squad = season == null ? null : season.getJSONObject("chessSquad");
+                        for (String chessId : ps.diyChess) {
+                            com.alibaba.fastjson.JSONObject e = squad == null || chessId == null ? null : squad.getJSONObject(chessId);
+                            if (e != null && e.getIntValue("type") == 3 && !p.diyChessIds.contains(chessId)) {
+                                p.diyChessIds.add(chessId);
+                                p.diySquad.put(chessId, e);
+                                p.allowedChess.add(chessId);
+                            }
+                        }
+                    } catch (Exception ignore) {
+                    }
+                }
                 ctx.players.add(p);
             }
             BY_TEAM.put(sceneId, ctx);

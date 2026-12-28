@@ -11377,15 +11377,49 @@ public class rlv2 {
                 if (cost <= 0) {
                     cost = 1;
                 }
+                JSONArray ms = themeDetails(theme).getJSONArray("milestone");
+                if (ms == null || ms.size() == 0) {
+                    return bad("Invalid Level", 1);
+                }
+
+                int NP = bp.getIntValue("point");
+                int now = 0;
+                while (now < ms.size() && ms.getJSONObject(now).getIntValue("tokenNum") <= NP) {
+                    now++;
+                }
+
+                if (now >= ms.size()) {
+                    return bad("Invalid Level", 1);
+                }
+
+                int nowPoint = now == 0 ? 0 : ms.getJSONObject(now - 1).getIntValue("tokenNum");
+
+                int targetIdx = now + cost - 1;
+                if (targetIdx >= ms.size()) {
+                    return bad("Invalid Level", 1);
+                }
+                int targetPoint = ms.getJSONObject(targetIdx).getIntValue("tokenNum");
+
+                int MaxPoint = ms.getJSONObject(ms.size() - 1).getIntValue("tokenNum");
+                int newPoint = NP + (targetPoint - nowPoint);
+
+                if (MaxPoint <= newPoint && newPoint < MaxPoint + 400) {
+                    newPoint = MaxPoint;
+                }
+
+                if (newPoint >= MaxPoint + 400){
+                    return bad("Invalid Level", 1);
+                }
+
                 int diamond = status == null ? 0 : status.getIntValue("androidDiamond");
                 if (diamond < cost) {
-                    return bad("源石不足（需要 " + cost + "，剩余 " + diamond + "）", 1);
+                    return bad("石不足（需要 " + cost + "，剩余 " + diamond + "）", 1);
                 }
                 if (status != null) {
                     status.put("androidDiamond", diamond - cost);
+                    status.put("iosDiamond", diamond - cost);
                 }
-                // 实测：1 颗源石换 200 bp（= 第一级 tokenNum）
-                bp.put("point", bp.getIntValue("point") + 200 * cost);
+                bp.put("point", newPoint);
             } else {
                 JSONArray req = body == null ? null : body.getJSONArray("rewards");
                 if (req == null || req.isEmpty()) {

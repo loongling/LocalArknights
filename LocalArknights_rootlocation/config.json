@@ -1,6 +1,6 @@
 {
   "server": {
-    "url": "http://internal.furryproject.com",
+    "url": "http://10.100.193.62",
     "ip": "10.100.193.62",
     "http": 10029,
     "https": 36650,
@@ -37,7 +37,7 @@
     "doubleUpCnt1": 150,
     "doubleUpCnt2": 300,
     "singleUpCnt": 150,
-    "force6StarPercent": 1
+    "force6StarPercent": null
   },
   "yostar": {
     "mailer": {
@@ -93,15 +93,15 @@
   },
   "version": {
     "Android": {
-      "resVersion": "26-12-16-16-43-14-34448931",
+      "resVersion": "26-12-23-16-37-55-81331393",
       "clientVersion": "2.8.01"
     },
     "ios": {
-      "resVersion": "26-12-16-16-32-28-84850401",
+      "resVersion": "26-12-23-16-26-22-02159013",
       "clientVersion": "2.8.01"
     },
     "Windows": {
-      "resVersion": "26-12-16-17-03-02-23582173",
+      "resVersion": "26-12-23-16-38-06-15908684",
       "clientVersion": "2.8.01"
     },
     "global_Android": {
@@ -121,9 +121,9 @@
     "enableRedirect": false,
     "cdnBase": "https://ak.hycdn.cn/assetbundle/official",
     "redirectUrl": {
-      "Android": "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-12-16-16-43-14-34448931",
-      "Windows": "https://ak.hycdn.cn/assetbundle/official/Windows/assets/26-12-16-17-03-02-23582173",
-      "ios": "https://ak.hycdn.cn/assetbundle/official/IOS/assets/26-12-16-16-32-28-84850401",
+      "Android": "https://ak.hycdn.cn/assetbundle/official/Android/assets/26-12-23-16-37-55-81331393",
+      "Windows": "https://ak.hycdn.cn/assetbundle/official/Windows/assets/26-12-23-16-38-06-15908684",
+      "ios": "https://ak.hycdn.cn/assetbundle/official/IOS/assets/26-12-23-16-26-22-02159013",
       "global_And": "https://ark-us-static-online.yo-star.com/assetbundle/official/Android/assets/26-10-26-10-03-17_824ce7",
       "global_Win": "",
       "global_IOS": ""

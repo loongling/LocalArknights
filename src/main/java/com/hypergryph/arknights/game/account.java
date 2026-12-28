@@ -111,12 +111,30 @@ public class account {
             try {
                 List<Account> fresh = userDao.queryAccountBySecret(secret);
                 JSONObject loginUserData = JSONObject.parseObject(fresh.get(0).getUser());
+                boolean loginChanged = false;
                 if (resetIfNeeded(loginUserData)) {
-                    userDao.setUserData(uid, loginUserData);
+                    loginChanged = true;
                     LOGGER.info("[login] uid={} 周/月礼包商店已按周期重置", uid);
                 }
+                // 2026-12-28：旧号登录时用默认用户文件补新活动（只加不删；新号模板已全 → total=0）
+                try {
+                    JSONObject mergeRep = activityTemplateSync.mergeFromDefault(loginUserData);
+                    int added = mergeRep.getIntValue("total");
+                    if (added > 0) {
+                        loginChanged = true;
+                        LOGGER.info("[login] uid={} 新活动自愈（来自默认用户文件）：activity+{} stages+{} missionGroups+{} missions+{} tshop+{}（详情 {}）",
+                                uid, mergeRep.getIntValue("activity"), mergeRep.getIntValue("stages"),
+                                mergeRep.getIntValue("missionGroups"), mergeRep.getIntValue("missions"),
+                                mergeRep.getIntValue("tshop"), mergeRep.getJSONArray("details"));
+                    }
+                } catch (Exception me) {
+                    LOGGER.warn("[login] 新活动自愈失败: {}", me.toString());
+                }
+                if (loginChanged) {
+                    userDao.setUserData(uid, loginUserData);
+                }
             } catch (Exception e) {
-                LOGGER.warn("[login] 周/月礼包商店重置失败: {}", e.toString());
+                LOGGER.warn("[login] 周/月礼包商店重置/新活动自愈失败: {}", e.toString());
             }
             //ArknightsApplication.addSecretForIP(clientIp, secret);
             Map<String, Object> data = new LinkedHashMap<>();
@@ -565,14 +583,21 @@ public class account {
                             .syncSeason(UserSyncData, ts);
                     // 记录修复区块/足迹节点自愈（按 retro_table 补 block{locked:1,open:1} 与 trail）
                     int retroBlockFixed = com.hypergryph.arknights.game.retro.syncRetroBlocks(UserSyncData);
+                    // 全活动「第一关」解锁自愈：补 dungeon.stages[活动第一关]（retro 区块解锁后进入剧情提示未解锁）
+                    int activityFirstStageFixed = com.hypergryph.arknights.game.activityFirstStages
+                            .repair(UserSyncData);
+                    // 卫戍协议终端主题：只按 inventory 补发主题（inv 有 ac_n_iron 才进 skins；不自动送），skinSelect 归一
+                    int autochessSkinFixed = com.hypergryph.arknights.game.autoChessPerm
+                            .syncAutochessSkins(UserSyncData);
                     // 异格任务状态自愈（0 UNCOMPLETE → 1 FULLFILLED，条件达成后客户端才出现「领取」）
                     int spCharMissionFixed = com.hypergryph.arknights.game.charBuild
                             .syncSpCharMissionStates(UserSyncData);
                     if (ckChanged || creditChanged || actChanged || consumableChanged || towerChanged
-                            || retroBlockFixed > 0 || spCharMissionFixed > 0) {
-                        LOGGER.info("[syncData] uid={} 自愈：签到组={} 信用结算={} ACT9D0/tshop={} 过期消耗品={} 保全赛季={} 记录修复区块={} 异格任务={}",
+                            || retroBlockFixed > 0 || activityFirstStageFixed > 0
+                            || autochessSkinFixed > 0 || spCharMissionFixed > 0) {
+                        LOGGER.info("[syncData] uid={} 自愈：签到组={} 信用结算={} ACT9D0/tshop={} 过期消耗品={} 保全赛季={} 记录修复区块={} 活动第一关={} 卫戍皮肤={} 异格任务={}",
                                 uid, ckChanged, creditChanged, actChanged, consumableChanged, towerChanged,
-                                retroBlockFixed, spCharMissionFixed);
+                                retroBlockFixed, activityFirstStageFixed, autochessSkinFixed, spCharMissionFixed);
                     }
                 } catch (Exception e) {
                     LOGGER.warn("[syncData] 签到/信用/活动/消耗品自愈失败: " + e.toString());
@@ -1170,11 +1195,19 @@ public class account {
                             boolean dailyReset = applyDailyReset(UserSyncData, syncNow);
                             // 记录修复区块/足迹节点自愈（幂等）
                             int retroBlockFixed = com.hypergryph.arknights.game.retro.syncRetroBlocks(UserSyncData);
+                            // 全活动第一关解锁自愈（幂等；60s 轮询也补，无需等重新登录）
+                            int activityFirstStageFixed = com.hypergryph.arknights.game.activityFirstStages
+                                    .repair(UserSyncData);
+                            // 卫戍协议终端主题自愈（只按 inventory 补发；已有主题保留；幂等）
+                            int autochessSkinFixed = com.hypergryph.arknights.game.autoChessPerm
+                                    .syncAutochessSkins(UserSyncData);
                             if (ckGroupChanged || creditChanged || actChanged || consumableChanged
-                                    || towerChanged || dailyReset || retroBlockFixed > 0) {
-                                LOGGER.info("[syncStatus] uid={} 自愈：签到组={} 信用结算={} ACT9D0/tshop={} 过期消耗品={} 保全赛季={} 每日重置={} 记录修复区块={}",
+                                    || towerChanged || dailyReset || retroBlockFixed > 0
+                                    || activityFirstStageFixed > 0 || autochessSkinFixed > 0) {
+                                LOGGER.info("[syncStatus] uid={} 自愈：签到组={} 信用结算={} ACT9D0/tshop={} 过期消耗品={} 保全赛季={} 每日重置={} 记录修复区块={} 活动第一关={} 卫戍皮肤={}",
                                         uid, ckGroupChanged, creditChanged, actChanged, consumableChanged,
-                                        towerChanged, dailyReset, retroBlockFixed);
+                                        towerChanged, dailyReset, retroBlockFixed, activityFirstStageFixed,
+                                        autochessSkinFixed);
                             }
                         } catch (Exception e) {
                             LOGGER.warn("[syncStatus] 签到/信用/活动/消耗品自愈失败: " + e.toString());

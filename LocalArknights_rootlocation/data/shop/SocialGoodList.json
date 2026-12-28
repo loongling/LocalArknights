@@ -1791,6 +1791,146 @@
         "count": 20,
         "type": "MATERIAL"
       }
+    },
+    {
+      "goodId": "SOCIAL20261228_char_187_ccheal",
+      "displayName": "嘉维尔",
+      "originPrice": 120,
+      "price": 120,
+      "discount": 0,
+      "slotId": 1,
+      "availCount": 1,
+      "item": {
+        "id": "char_187_ccheal",
+        "count": 1,
+        "type": "CHAR"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_speed_1_2",
+      "displayName": "加急许可",
+      "originPrice": 160,
+      "price": 40,
+      "discount": 0.75,
+      "slotId": 2,
+      "availCount": 1,
+      "item": {
+        "id": "7002",
+        "count": 1,
+        "type": "TKT_INST_FIN"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_exp_2_3",
+      "displayName": "基础作战记录",
+      "originPrice": 100,
+      "price": 50,
+      "discount": 0.5,
+      "slotId": 3,
+      "availCount": 1,
+      "item": {
+        "id": "2001",
+        "count": 9,
+        "type": "CARD_EXP"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_complexcoin_2_4",
+      "displayName": "家具零件",
+      "originPrice": 160,
+      "price": 80,
+      "discount": 0.5,
+      "slotId": 4,
+      "availCount": 1,
+      "item": {
+        "id": "3401",
+        "count": 20,
+        "type": "MATERIAL"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_complexcoin_2_5",
+      "displayName": "家具零件",
+      "originPrice": 160,
+      "price": 80,
+      "discount": 0.5,
+      "slotId": 5,
+      "availCount": 1,
+      "item": {
+        "id": "3401",
+        "count": 20,
+        "type": "MATERIAL"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_goods_18_6",
+      "displayName": "破损装置",
+      "originPrice": 160,
+      "price": 160,
+      "discount": 0,
+      "slotId": 6,
+      "availCount": 1,
+      "item": {
+        "id": "30061",
+        "count": 2,
+        "type": "MATERIAL"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_goods_24_7",
+      "displayName": "赤金",
+      "originPrice": 160,
+      "price": 160,
+      "discount": 0,
+      "slotId": 7,
+      "availCount": 1,
+      "item": {
+        "id": "3003",
+        "count": 6,
+        "type": "MATERIAL"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_goods_15_8",
+      "displayName": "双酮",
+      "originPrice": 120,
+      "price": 120,
+      "discount": 0,
+      "slotId": 8,
+      "availCount": 1,
+      "item": {
+        "id": "30051",
+        "count": 2,
+        "type": "MATERIAL"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T2_goods_12_9",
+      "displayName": "异铁",
+      "originPrice": 240,
+      "price": 240,
+      "discount": 0,
+      "slotId": 9,
+      "availCount": 1,
+      "item": {
+        "id": "30042",
+        "count": 2,
+        "type": "MATERIAL"
+      }
+    },
+    {
+      "goodId": "SOCIAL20261228_T1_gold_3_10",
+      "displayName": "龙门币",
+      "originPrice": 100,
+      "price": 100,
+      "discount": 0,
+      "slotId": 10,
+      "availCount": 1,
+      "item": {
+        "id": "4001",
+        "count": 1800,
+        "type": "GOLD"
+      }
     }
   ],
   "charPurchase": {

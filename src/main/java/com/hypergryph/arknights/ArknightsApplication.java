@@ -1450,6 +1450,24 @@ public class ArknightsApplication {
         } catch (Exception e) {
             LOGGER.warn("[newUser] 记录修复区块同步失败: {}", e.toString());
         }
+        // 全活动第一关（dungeon.stages 补建；模板已有也走一遍，防止模板/表更新后漏项）
+        try {
+            int fs = com.hypergryph.arknights.game.activityFirstStages.repair(userData);
+            if (fs > 0) {
+                LOGGER.info("[newUser] 补建全活动第一关 {} 个", fs);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("[newUser] 全活动第一关补建失败: {}", e.toString());
+        }
+        // 卫戍协议终端主题（非限时主题补进 autochessPerm.skins）
+        try {
+            int acs = com.hypergryph.arknights.game.autoChessPerm.syncAutochessSkins(userData);
+            if (acs > 0) {
+                LOGGER.info("[newUser] 卫戍协议主题自愈 {} 项", acs);
+            }
+        } catch (Exception e) {
+            LOGGER.warn("[newUser] 卫戍协议主题自愈失败: {}", e.toString());
+        }
         return userData;
     }
 

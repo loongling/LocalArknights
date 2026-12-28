@@ -493,19 +493,27 @@ public final class AutoChessPositions {
      * 把 327 的 PosUnit 列表做<strong>基础结构校验</strong>（instId 唯一、棋盘目标格不重复、手牌槽 0..14、方向 0..3）。
      * 归属/地块合法性/部署上限/槽位占用由 {@code AutoChessRules.movePositions} 校验（越界行/列会得到 BAD_TILE；
      * 手牌槽的“同容器冲突”也由那里按棋子/装备分别判定——规程 equipHand 时干员手牌与装备行是两套槽，可同序号）。
+     *
+     * <p>2026-12-22 真机：部分干员带召唤物（TOKEN，chessType=3）时，客户端 327 会在同一 instId 上同时报
+     * CHAR(0)（干员新站位）与 TOKEN(3)（召唤物位置，常见 pos=0/h0）；旧实现把 instId 当全局唯一 →
+     * `duplicate instId 24` 直接拒绝 → 表现为「有些干员放不上去」。本引擎不建模 TOKEN，这里忽略 TOKEN 条目；
+     * 其余条目按 (instId, chessType) 去重（同一实体类型重复仍报错），CHAR+EQUIP 同 instId 由 movePositions 选匹配项。
      * 返回错误文本或 null。
      */
     public static String validatePosUnits(List<PosUnit> units) {
         if (units == null) {
             return "null units";
         }
-        Set<Integer> seenInst = new HashSet<>();
+        Set<String> seenInst = new HashSet<>();
         Set<String> seenTiles = new HashSet<>();
         for (PosUnit u : units) {
             if (u == null) {
                 return "null unit";
             }
-            if (!seenInst.add(u.instId)) {
+            if (u.chessType == 3) {
+                continue;                       // TOKEN（召唤物）：不建模、不占格、不参与唯一性校验
+            }
+            if (!seenInst.add(u.instId + ":" + u.chessType)) {
                 return "duplicate instId " + u.instId;
             }
             if (u.direction < 0 || u.direction > 3) {

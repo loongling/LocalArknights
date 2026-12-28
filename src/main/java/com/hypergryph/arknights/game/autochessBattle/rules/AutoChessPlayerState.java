@@ -62,8 +62,16 @@ public final class AutoChessPlayerState {
     public Map<String, Integer> layers = new LinkedHashMap<>();
     /** 临时层数（bondId → stackTmpCnt；2026-12-20：客户端 339 SelfBattleAddBondUp isTemp=1 上报；下个休整期清空）。 */
     public Map<String, Integer> tmpLayers = new LinkedHashMap<>();
+    /** 层数里程碑已触发进度（key = bondId#index → every 已触发次数 / reach|first 的 0/1）。 */
+    public Map<String, Integer> layerMilestoneDone = new LinkedHashMap<>();
+    /** 干员特质触发计数（key = 特质 id/实例 → 已触发次数；用于 SERVER_ADD_BOND_UPGRADE_LAYER 等递增型公式）。 */
+    public Map<String, Integer> garrisonCounters = new LinkedHashMap<>();
+    /** 本次 recompute 触发的层数里程碑明细（瞬态，不进 toJson；上层 syncCtx 打日志后清空）。 */
+    public JSONArray lastLayerMilestones = new JSONArray();
     /** 效果给的额外计数（P1）。 */
     public Map<String, Integer> bondCountBonus = new LinkedHashMap<>();
+    /** 2026-12-22：房间服 831 自选编队（DIY）选中的 chessId 列表；规则商店每轮优先上架这些棋子。 */
+    public List<String> diyChess = new ArrayList<>();
 
     // ── 战斗结果 / 连胜 ──────────────────────────────────────────────────────
     public BattleInfo battle = new BattleInfo();
@@ -78,6 +86,8 @@ public final class AutoChessPlayerState {
     /** 上一场漏怪部分扣的 LP（不含加时）。 */
     public int lastLeakLoss = 0;
     public int lastHpLoss = 0;
+    /** 最近一场战斗结束时存活的我方干员数（由 371 SelfBattleInfoUp 的 hpRatio>0 统计；-1=未知/回落场上干员数）。瞬态，不进 toJson。 */
+    public int battleAliveCount = -1;
 
     // ── 部署 / 统计 ──────────────────────────────────────────────────────────
     public int deployCapBonus = 0;
@@ -495,8 +505,13 @@ public final class AutoChessPlayerState {
             bs.add(b.toJson());
         }
         o.put("bonds", bs);
+        JSONArray dcs = new JSONArray();
+        dcs.addAll(diyChess);
+        o.put("diyChess", dcs);
         o.put("layers", new JSONObject(new LinkedHashMap<>(layers)));
         o.put("tmpLayers", new JSONObject(new LinkedHashMap<>(tmpLayers)));
+        o.put("layerMilestoneDone", new JSONObject(new LinkedHashMap<>(layerMilestoneDone)));
+        o.put("garrisonCounters", new JSONObject(new LinkedHashMap<>(garrisonCounters)));
         o.put("bondCountBonus", new JSONObject(new LinkedHashMap<>(bondCountBonus)));
         o.put("battle", battle.toJson());
         o.put("winStreak", winStreak);
@@ -590,8 +605,20 @@ public final class AutoChessPlayerState {
                 p.bonds.add(BondView.fromJson(bs.getJSONObject(i)));
             }
         }
+        p.diyChess = new ArrayList<>();
+        JSONArray dcs = o.getJSONArray("diyChess");
+        if (dcs != null) {
+            for (int i = 0; i < dcs.size(); i++) {
+                String v = dcs.getString(i);
+                if (v != null && !v.isEmpty()) {
+                    p.diyChess.add(v);
+                }
+            }
+        }
         p.layers = intMap(o.getJSONObject("layers"));
         p.tmpLayers = intMap(o.getJSONObject("tmpLayers"));
+        p.layerMilestoneDone = intMap(o.getJSONObject("layerMilestoneDone"));
+        p.garrisonCounters = intMap(o.getJSONObject("garrisonCounters"));
         p.bondCountBonus = intMap(o.getJSONObject("bondCountBonus"));
         p.battle = BattleInfo.fromJson(o.getJSONObject("battle"));
         p.winStreak = o.getIntValue("winStreak");
@@ -1010,6 +1037,8 @@ public final class AutoChessPlayerState {
         public int bossDamage = 0;
         public boolean bossDefeated = false;
         public boolean perfect = true;
+        /** 本回合自己有漏怪（即使被联防救回、counted=0/hpCost=0）→ 完美连胜必须清零。 */
+        public boolean leaked = false;
         /** 上报来源："311"（自战）| "313"（协防）| "manual" 等。 */
         public String source = "";
 
@@ -1029,6 +1058,7 @@ public final class AutoChessPlayerState {
             o.put("bossDamage", bossDamage);
             o.put("bossDefeated", bossDefeated);
             o.put("perfect", perfect);
+            o.put("leaked", leaked);
             o.put("source", source);
             return o;
         }
@@ -1052,6 +1082,7 @@ public final class AutoChessPlayerState {
             b.bossDamage = o.getIntValue("bossDamage");
             b.bossDefeated = o.getBooleanValue("bossDefeated");
             b.perfect = !o.containsKey("perfect") || o.getBooleanValue("perfect");
+            b.leaked = o.getBooleanValue("leaked");
             b.source = o.getString("source") == null ? "" : o.getString("source");
             return b;
         }

@@ -281,6 +281,13 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * 服务端收到该 313 即可定案（不等 helper 的 313，helper 可能也在另一连接发）。
      */
     public String rejoinUid = null;
+        /**
+         * 2026-12-22：准备阶段重连的 uid/round —— 重连时 300/310/306 立即发，但客户端还在 loading，
+         * 往往要等它发 303 LoadingReadyUp（加载完成）后才处理；此前没有回 302 → 客户端卡 loading 反复发 303
+         * （表现为「准备阶段重连不显示任何东西」）。收到 303 后按此标记给该玩家补发 302(kind3)+310+306。
+         */
+        public String rejoinPrepUid = null;
+        public int rejoinPrepRound = -1;
         /** 311 清单条数（= pendingEscapedList.size()；日志/兼容） */
         public int pendingEscapedCount;
         /** SETTLED 阶段是哪一种：5=HELP_BATTLE（等 313 → 下一回合，带 hpCost）/ 7=SETTLE（Boss，等兜底推进）；-1=无 */
@@ -377,6 +384,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
     }
     /** 最近一次 371（round / char 状态 / atk 校验元数据；观战/校验备用） */
     public volatile JSONObject lastSelfBattleInfo;
+    /** 2026-12-22：按 uidIndex 分开存最近一次 371 SelfBattleInfoUp（多玩家时不能共用一个字段，否则互相覆盖）。 */
+    public final JSONObject[] lastSelfBattleInfos = new JSONObject[5];
     /**
      * 2026-12-20 Boss 战场配对（f8 groupInfos / f11 playerGroup）：每局抽一次并保留到隐秘核心 R15；
      * 每组 2 人（奇数人数时最后 1 人单组），组内第 1 人=左半场、第 2 人=右半场。
@@ -735,8 +744,10 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         p.writeByte((hp >> 8) & 0xFF);                               // r4 hp 高字节
         p.writeByte(hp & 0xFF);                                      // r5 hp 低字节（u16）
         p.writeByte(finished ? 5 : state);                           // r6 state
-        p.writeByte(0);                                              // r7 streak1
-        p.writeByte(0);                                              // r8 streak2
+        // r7 = streak1 完美连胜、r8 = streak2 已完成回合数（官方 046 4P 抓包：r7 每回合完美 +1/非完美清零；
+        // r8 全房间同值 1,2,3… = round-1。客户端「完美连胜{0}」左侧提示读的就是这里）
+        p.writeByte(Math.min(255, Math.max(0, pl == null ? 0 : pl.perfectStreak)));  // r7 streak1
+        p.writeByte(Math.min(255, Math.max(0, pl == null ? 0 : pl.roundsDone)));     // r8 streak2
         p.writeByte(0);                                              // r9 bool9
         p.writeByte(0);                                              // r10
         p.writeByte(0);                                              // r11
@@ -2552,6 +2563,11 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
      * 官方开局是「每个玩家一帧」（4 人 = 4 帧），不是一帧里塞 N 个块。
      */
     static ByteBuf build310One(int uidIndex, int hp, int state) {
+        return build310One(uidIndex, hp, state, 0, 0);
+    }
+
+    /** 带完美连胜/已完成回合数（16B 帧位置 9/10 = 玩家块 r7/r8）的 310 单玩家帧。 */
+    static ByteBuf build310One(int uidIndex, int hp, int state, int streak1, int streak2) {
         ByteBuf p = Unpooled.buffer(16);
         p.writeByte(0);            // 0
         p.writeByte(1);            // 1
@@ -2563,7 +2579,9 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
         p.writeByte(1);            // 5
         p.writeShort(hp);          // 6..7 hp
         p.writeByte(state);        // 8 state
-        for (int i = 9; i < 16; i++) {
+        p.writeByte(Math.min(255, Math.max(0, streak1)));  // 9 r7 streak1 完美连胜
+        p.writeByte(Math.min(255, Math.max(0, streak2)));  // 10 r8 streak2 已完成回合数
+        for (int i = 11; i < 16; i++) {
             p.writeByte(0);
         }
         return p;
@@ -2652,7 +2670,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             for (int i = 0; i < n; i++) {
                 AutoChessBattleContext.Player pl = ps.get(i);
                 int hp = pl == null ? 0 : Math.max(0, pl.hp);
-                broadcast(teamId, ctx, AutoChessProtocol.BOARD_STATUS, build310One(i + 1, hp, states[i + 1]));
+                broadcast(teamId, ctx, AutoChessProtocol.BOARD_STATUS, build310One(i + 1, hp, states[i + 1],
+                        pl == null ? 0 : pl.perfectStreak, pl == null ? 0 : pl.roundsDone));
             }
             // ② 全房间快照：2 人房 30B / 4 人房 58B（u16 n + n×14B）
             if (n >= 2) {
@@ -2687,7 +2706,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             AutoChessBattleContext.Player pl = bc.players.get(i);
             if (pl != null && uid.equals(pl.uidStr)) {
                 int hp = Math.max(0, pl.hp);
-                broadcast(teamId, ctx, AutoChessProtocol.BOARD_STATUS, build310One(i + 1, hp, state));
+                broadcast(teamId, ctx, AutoChessProtocol.BOARD_STATUS, build310One(i + 1, hp, state,
+                        pl.perfectStreak, pl.roundsDone));
                 ArknightsApplication.LOGGER.info("[autochess][battle] 推 310 就绪增量 uidIndex={} state={}（16B 单帧）",
                         i + 1, state);
                 return;
@@ -2739,7 +2759,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             AutoChessBattleContext.Player pl = idx >= 1 && idx <= bc.players.size() ? bc.players.get(idx - 1) : null;
             int state = runtimeState(st, pl, kind);
             int hp = pl == null ? 0 : Math.max(0, pl.hp);
-            broadcast(teamId, ctx, AutoChessProtocol.BOARD_STATUS, build310One(idx, hp, state));
+            broadcast(teamId, ctx, AutoChessProtocol.BOARD_STATUS, build310One(idx, hp, state,
+                    pl == null ? 0 : pl.perfectStreak, pl == null ? 0 : pl.roundsDone));
             ArknightsApplication.LOGGER.info("[autochess][battle] 推 310 单帧(actor) uid={} uidIndex={} state={} kind={}（不广播全房间快照）team={}",
                     uid, idx, state, kind, teamId);
         } catch (Exception e) {
@@ -4700,13 +4721,67 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 st.readyUids.remove(uid == null ? "" : uid);
                 st.phase = PHASE_IDLE;
                 st.phaseRound = round;
+                // 等客户端 303 LoadingReadyUp 后补发 302(kind3)+310+306（见 after303Reconnect）
+                st.rejoinPrepUid = uid;
+                st.rejoinPrepRound = round;
             }
-            ArknightsApplication.LOGGER.info("[autochess][battle] 重连回放 uid={}：准备阶段 round={}（官方 300+310+306，不重发 302 kind3）team={}",
+            ArknightsApplication.LOGGER.info("[autochess][battle] 重连回放 uid={}：准备阶段 round={}（先发 300+310+306；等 303 加载完成后补发 302 kind3 进准备界面）team={}",
                     uid, round, teamId);
             armPrepWait(ctx, teamId, uid, bc, round);
             pushBoardStatus(ctx, teamId, bc, 3);
             sendSelfPrep306(teamId, uid, bc, round);
         }
+    }
+
+    /** 取出准备阶段重连待补发标记（同 uid 一次；返回 round，否则 -1）。 */
+    static int claimRejoinPrep(String teamId, String uid) {
+        if (teamId == null || uid == null) {
+            return -1;
+        }
+        KindState st = kindState(teamId);
+        synchronized (st) {
+            if (uid.equals(st.rejoinPrepUid)) {
+                int r = st.rejoinPrepRound;
+                st.rejoinPrepUid = null;
+                st.rejoinPrepRound = -1;
+                return r;
+            }
+            return -1;
+        }
+    }
+
+    /**
+     * 2026-12-22 准备阶段重连：客户端在 loading 时我们提前发的 306/310 常被丢弃，之后它发 303 LoadingReadyUp
+     * 却收不到任何回包 → 画面空白、每 ~3s 重发 303。收到 303 时若该玩家正是准备重连者，立即补发当前准备态：
+     * 302(kind3，只发该玩家；forceEndTs 沿用原回合 deadline) → 310 → 306(本人)，与正常 kind3 顺序一致。
+     * 若 loading 期间已经进入战斗，则改走战斗重连回放（302 kind4/6 + 310）。
+     */
+    static void after303Reconnect(ChannelHandlerContext ctx, String teamId, String uid) {
+        if (teamId == null || uid == null) {
+            return;
+        }
+        AutoChessBattleContext.Ctx bc = AutoChessBattleContext.byTeam(teamId);
+        AutoChessRules r = AutoChessServerRules.get(teamId);
+        if (bc == null || r == null || r.state() == null || r.state().round <= 0 || r.state().ended) {
+            return;
+        }
+        int round = claimRejoinPrep(teamId, uid);
+        if (round <= 0) {
+            return;
+        }
+        KindState st = kindState(teamId);
+        boolean battle = st.phase == PHASE_BATTLE || AutoChessMatchState.PHASE_BATTLE.equals(r.state().phase);
+        if (battle || r.state().round != round) {
+            ArknightsApplication.LOGGER.info("[autochess][battle] 303 到达时已进入战斗/下一回合：改走重连回放 uid={} round={} stateRound={} team={}",
+                    uid, round, r.state().round, teamId);
+            replayOnReconnect(ctx, teamId, uid, bc);
+            return;
+        }
+        // 302（仅重连者）→ 310 → 306（仅重连者）
+        pushStep(ctx, teamId, uid, bc, round, 3, false, uid);
+        sendSelfPrep306(teamId, uid, bc, round);
+        ArknightsApplication.LOGGER.info("[autochess][battle] 303 后补发准备态 uid={} round={}：302 kind3 + 310 + 306（解决准备阶段重连空白/反复 303）team={}",
+                uid, round, teamId);
     }
 
     /** 只启动一次首回合（per-team guard：ROUNDS.putIfAbsent 返回 null 才推） */
@@ -4901,6 +4976,21 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                     ArknightsApplication.LOGGER.info("[autochess][battle] prep_end 道具叠层 round={} n={} rows={} team={}",
                             round, peLayers.size(), peLayers.toJSONString(), teamId);
                 }
+                // 2026-12-22 真机（盟约层数永远 0 / 不涨）：策略被动 prep_finish_char_bond_add_layer（华法琳等）
+                // + 盟约效果 bond_activated_add_layer（助力：休整期结束所有已激活盟约 +2/+4）也在休整期结束结算
+                JSONArray peAuto = rPrep.applyPrepEndLayerEffects();
+                if (peAuto != null && !peAuto.isEmpty()) {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] prep_end 自动叠层(策略/盟约) round={} n={} rows={} team={}",
+                            round, peAuto.size(), peAuto.toJSONString(), teamId);
+                }
+                // 2026-12-22：干员特质「休整期结束时」(SERVER_PREP_FIN) 加层
+                JSONArray gPrep = rPrep.applyGarrisonEvent("SERVER_PREP_FIN");
+                if (gPrep != null && !gPrep.isEmpty()) {
+                    ArknightsApplication.LOGGER.info("[autochess][battle] prep_end 特质叠层(SERVER_PREP_FIN) round={} n={} rows={} team={}",
+                            round, gPrep.size(), gPrep.toJSONString(), teamId);
+                }
+                // 叠层后刷新上下文（hp/连胜/完美连胜等）并把里程碑触发日志打出来
+                AutoChessServerRules.syncCtx(bc, rPrep);
             }
         } catch (Exception e) {
             ArknightsApplication.LOGGER.warn("[autochess][battle] prep_end 道具叠层异常 round={}: {}", round, e.toString());
@@ -5355,9 +5445,14 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                 Res311 rp = st.reports311 == null ? null : st.reports311.get(pl.uidStr);
                 boolean has311 = rp != null;
                 int leaks311 = has311 ? (rp.escapedIds.length + rp.tokenIds.length) : -1;
+                boolean leakedFlag = (has311 && leaks311 > 0)
+                        || (st.inferredSelfEscaped != null && i < st.inferredSelfEscaped.length
+                            && st.inferredSelfEscaped[i] > 0);
                 com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport rep =
                         new com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport();
                 rep.round = round;
+                // 2026-12-22：自己战斗有漏怪（即使联防救回来 counted=0）→ 规则侧完美连胜清零
+                rep.leaked = leakedFlag;
                 if (wasBoss) {
                     // Boss 轮：把 341 op3 维护的共享血池/击败状态带进规则（超时路径这里 hp>0、未击败 → boss_not_defeated）
                     rep.bossHp = ms.roundBossHpRemaining;
@@ -5432,6 +5527,40 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
             ArknightsApplication.LOGGER.info("[autochess][rules] finishRound round={} team={} ok={} code={} msg={} → 规则回合={} ended={} phase={}",
                     round, teamId, fr.ok, fr.code, fr.message, ms.round, ms.ended, ms.phase);
             AutoChessServerRules.syncCtx(bc, r);
+            // 2026-12-22：干员特质「战斗结束时」(SERVER_BATTLE_FIN) 加层
+            try {
+                // 「每有一名存活的我方干员」：用各玩家最近一次 371 SelfBattleInfoUp 的 hpRatio>0 计数
+                // （371 约每 0.5s 一次，最后一条即战斗结束时的状态；无 371 的回落场上干员数）
+                int nPl371 = bc.players == null ? 0 : Math.min(4, bc.players.size());
+                for (int i = 1; i <= nPl371; i++) {
+                    com.hypergryph.arknights.game.autochessBattle.rules.AutoChessPlayerState ps371 = ms.playerByIndex(i);
+                    if (ps371 == null) {
+                        continue;
+                    }
+                    JSONObject info371 = st.lastSelfBattleInfos != null && i < st.lastSelfBattleInfos.length
+                            ? st.lastSelfBattleInfos[i] : null;
+                    JSONArray stArr371 = info371 == null ? null : info371.getJSONArray("charBattleStatus");
+                    if (stArr371 == null) {
+                        continue;
+                    }
+                    int alive371 = 0;
+                    for (int k = 0; k < stArr371.size(); k++) {
+                        JSONObject o371 = stArr371.getJSONObject(k);
+                        if (o371 != null && o371.getIntValue("hpRatio") > 0) {
+                            alive371++;
+                        }
+                    }
+                    ps371.battleAliveCount = alive371;
+                }
+                JSONArray gFin = r.applyGarrisonEvent("SERVER_BATTLE_FIN");
+                if (gFin != null && !gFin.isEmpty()) {
+                    ArknightsApplication.LOGGER.info("[autochess][rules] battle_fin 特质叠层 n={} rows={} team={}",
+                            gFin.size(), gFin.toJSONString(), teamId);
+                    AutoChessServerRules.syncCtx(bc, r);
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autochess][rules] battle_fin 特质叠层异常 team={}: {}", teamId, e.toString());
+            }
             if (!wasBoss) {
                 int[] hp = new int[5];
                 for (int i = 1; i <= Math.min(4, bc.players.size()); i++) {
@@ -6717,6 +6846,8 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                                     startFirstRound(ctx, teamId, uid, bc303, "303 整局刷怪表就绪（全员已 AUTH）");
                                 }
                             }
+                            // 2026-12-22：准备阶段重连 → 收到 303 后补发 302(kind3)+310+306（否则客户端 loading 空白、反复 303）
+                            after303Reconnect(ctx, teamId, uid);
                         }
                     }
                     case 321 -> {                                // 321：c2s ShopUpgradeUp（0B；升级商店）
@@ -6888,6 +7019,7 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                         synchronized (stI) {
                             cntI = ++stI.infoUps[idxI];
                             stI.lastSelfBattleInfo = infoI;
+                            stI.lastSelfBattleInfos[idxI] = infoI;
                         }
                         if (cntI <= 2 || cntI % 20 == 0) {
                             ArknightsApplication.LOGGER.info("[autochess][battle] 371 SelfBattleInfoUp uid={} idx={} round={} chars={} meta={}（累计 {} 次；已存 lastSelfBattleInfo）team={}",
@@ -7044,12 +7176,34 @@ public class AutoChessBattleServer implements InitializingBean, DisposableBean {
                                                 uid, slot331, optsG[slot331], gr.ok, gr.message, teamId);
                                     }
                                 }
+                                // 2026-12-22：战术决策 buff_select_*（allybuff_select_2_x = 指定盟约 +15 层，全队共享）
+                                if (spIdG != null && spIdG.startsWith("buff_select")) {
+                                    String[] optsB = spOptionsOf(spIdG, modeG, roundC);
+                                    if (slot331 >= 0 && slot331 < optsB.length && optsB[slot331] != null
+                                            && optsB[slot331].startsWith("allybuff_select_")) {
+                                        AutoChessResult br = rC.applySpecialChoiceBuff(uid, optsB[slot331]);
+                                        if (br.ok) {
+                                            msgC = msgC + "；" + br.message;
+                                            if ("SP_BUFF_APPLIED".equals(br.code)) {
+                                                grantedC = true;        // 会触发全队 Prep 重推
+                                                ArknightsApplication.LOGGER.info("[autochess][battle] 331 SP 全局增益 uid={} slot={} effect={} msg={} team={}",
+                                                        uid, slot331, optsB[slot331], br.message, teamId);
+                                            }
+                                        } else {
+                                            msgC = msgC + "；增益失败: " + br.message;
+                                        }
+                                    }
+                                }
                             }
                             AutoChessServerRules.syncCtx(bcC, rC);
                         }
                         if (grantedC) {
                             // 选到的道具要立刻进 Prep（装备行/暂存）并广播 306，否则客户端看不到/不能装备
                             pushSelfPrepOne(ctx, teamId, uid, bcC, roundC);
+                            // 全队共享的机变增益（盟约加层）落到所有存活玩家 → 逐人各推一份自己的 306
+                            if (bcC != null && bcC.players != null && bcC.players.size() > 1) {
+                                pushSelfPreps(ctx, teamId, bcC, roundC, AutoChessBattleContext.normMode(bcC.modeId));
+                            }
                         }
                         if (!aliveC) {
                             ArknightsApplication.LOGGER.info("[autochess][battle] 331 来自已淘汰/观战玩家 uid={} slotId={} → 忽略（不计入 SP 选人，不发 332/道具）team={}",

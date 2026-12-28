@@ -37,6 +37,165 @@ public class autoChessPerm {
     }
 
 
+    // ── 2026-12-22 卫戍协议终端主题（autochess skin：ac_n_initial / ac_n_iron / ac_s_closur）────────────
+    private static volatile JSONObject AC_SKIN_DATA_DICT = null;
+    private static volatile long AC_SKIN_DATA_TS = Long.MIN_VALUE;
+
+    /** 读 activity_table.autoChessData.skinDataDict（按 lastReloadTs 缓存）；读不到时兜底内置两个常驻主题。 */
+    static JSONObject autochessSkinDict() {
+        long ts = Long.MIN_VALUE;
+        try {
+            ts = ArknightsApplication.lastReloadTs;
+        } catch (Exception ignore) {
+        }
+        JSONObject c = AC_SKIN_DATA_DICT;
+        if (c != null && AC_SKIN_DATA_TS == ts) {
+            return c;
+        }
+        synchronized (autoChessPerm.class) {
+            c = AC_SKIN_DATA_DICT;
+            if (c != null && AC_SKIN_DATA_TS == ts) {
+                return c;
+            }
+            JSONObject dict = null;
+            try {
+                String text = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                        System.getProperty("user.dir"), "data", "excel", "activity_table.json")),
+                        java.nio.charset.StandardCharsets.UTF_8);
+                JSONObject table = JSONObject.parseObject(text);
+                JSONObject acd = table == null ? null : table.getJSONObject("autoChessData");
+                dict = acd == null ? null : acd.getJSONObject("skinDataDict");
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] 读 autoChessData.skinDataDict 失败: {}", e.toString());
+            }
+            if (dict == null || dict.isEmpty()) {
+                dict = new JSONObject(true);
+                JSONObject i0 = new JSONObject(true);
+                i0.put("id", "ac_n_initial");
+                i0.put("isTimeLimit", false);
+                dict.put("ac_n_initial", i0);
+                JSONObject i1 = new JSONObject(true);
+                i1.put("id", "ac_n_iron");
+                i1.put("isTimeLimit", false);
+                dict.put("ac_n_iron", i1);
+            }
+            AC_SKIN_DATA_DICT = dict;
+            AC_SKIN_DATA_TS = ts;
+            return dict;
+        }
+    }
+
+    /** 默认卫戍协议主题（skinConsts.defaultAutoChessSkinId；缺省 ac_n_initial）。 */
+    public static String defaultAutochessSkinId() {
+        return "ac_n_initial";
+    }
+
+    /** 该 skinId 是否是已知的卫戍协议终端主题。 */
+    public static boolean isKnownAutochessSkin(String skinId) {
+        return skinId != null && !skinId.isEmpty() && autochessSkinDict().containsKey(skinId);
+    }
+
+    /** inventory 里是否持有该主题道具（数量 > 0；兼容整数 / {count} 对象）。 */
+    static boolean inventoryHasSkin(JSONObject userData, String skinId) {
+        if (userData == null || skinId == null || skinId.isEmpty()) {
+            return false;
+        }
+        JSONObject inv = userData.getJSONObject("inventory");
+        if (inv == null || !inv.containsKey(skinId)) {
+            return false;
+        }
+        Object v = inv.get(skinId);
+        if (v instanceof Number) {
+            return ((Number) v).intValue() > 0;
+        }
+        if (v instanceof JSONObject) {
+            JSONObject o = (JSONObject) v;
+            if (o.get("count") instanceof Number) {
+                return o.getIntValue("count") > 0;
+            }
+            return !o.isEmpty();
+        }
+        if (v instanceof Boolean) {
+            return (Boolean) v;
+        }
+        return v != null;
+    }
+
+    /**
+     * 卫戍协议主题自愈（syncData/syncStatus/新号 + chooseSkin 前）——<b>不再按表白送，只按 inventory 补发</b>：
+     * <ul>
+     *   <li>默认主题 {@code ac_n_initial} 永远补进 {@code autochessPerm.skins}（unlockTs=0）；</li>
+     *   <li><b>不再按表自动补齐 ac_n_iron / 任何非限时主题</b>：只有 {@code user.inventory[skinId]}
+     *       存在且数量 &gt; 0 且 skins 还没有时才“补发”进 {@code skins}（{unlockTs=now, voiceLan:"NONE"}）；</li>
+     *   <li>已有 skins 条目一律保留（不因 inventory 没有就删——官方/历史已拥有的主题如 ac_n_iron 继续有效）；</li>
+     *   <li>{@code skinSelect} 为空/不在已拥有主题里 → 归一到默认主题。</li>
+     * </ul>
+     * 幂等；{@code defaultSyncData} 只预置 ac_n_initial（不含 ac_n_iron）。
+     * @return 改动数（0=无需改动）
+     */
+    public static int syncAutochessSkins(JSONObject userData) {
+        if (userData == null) {
+            return 0;
+        }
+        int changed = 0;
+        try {
+            JSONObject acp = userData.getJSONObject("autochessPerm");
+            if (acp == null) {
+                acp = new JSONObject(true);
+                userData.put("autochessPerm", acp);
+                changed++;
+            }
+            JSONObject skins = acp.getJSONObject("skins");
+            if (skins == null) {
+                skins = new JSONObject(true);
+                acp.put("skins", skins);
+                changed++;
+            }
+            JSONObject dict = autochessSkinDict();
+            long now = ArknightsApplication.getTimestamp();
+            String def = defaultAutochessSkinId();
+            java.util.List<String> granted = new java.util.ArrayList<>();
+            // 默认主题永远可用
+            if (skins.getJSONObject(def) == null) {
+                JSONObject e = new JSONObject(true);
+                e.put("unlockTs", 0L);
+                e.put("voiceLan", "NONE");
+                skins.put(def, e);
+                changed++;
+                granted.add(def);
+            }
+            // 只按 inventory 补发（ac_n_iron 不再白送）；已有主题不删
+            for (String sid : dict.keySet()) {
+                if (sid == null || sid.isEmpty() || def.equals(sid)) {
+                    continue;
+                }
+                if (skins.getJSONObject(sid) != null) {
+                    continue;
+                }
+                if (inventoryHasSkin(userData, sid)) {
+                    JSONObject e = new JSONObject(true);
+                    e.put("unlockTs", now);
+                    e.put("voiceLan", "NONE");
+                    skins.put(sid, e);
+                    changed++;
+                    granted.add(sid);
+                }
+            }
+            String sel = acp.getString("skinSelect");
+            if (sel == null || sel.isEmpty() || skins.getJSONObject(sel) == null) {
+                acp.put("skinSelect", def);
+                changed++;
+            }
+            if (!granted.isEmpty()) {
+                ArknightsApplication.LOGGER.info("[autoChessPerm] 卫戍协议主题自愈：inventory 补发 {}（当前 skinSelect={}）",
+                        granted, acp.getString("skinSelect"));
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autoChessPerm] syncAutochessSkins 失败: {}", e.toString());
+        }
+        return changed;
+    }
+
     /** 单人对局已走 quitGame 的 uid（settleGame 据此按「主动退出」结算：gameFinished=true / 无奖励） */
     private static final java.util.Set<Long> QUIT_UIDS = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
@@ -567,6 +726,37 @@ public class autoChessPerm {
                     ? new com.alibaba.fastjson.JSONArray() : battleReport.getJSONArray("onStageBond"));
             g.put("teamInfo", battleReport.getJSONArray("teamInfo") == null
                     ? new com.alibaba.fastjson.JSONArray() : battleReport.getJSONArray("teamInfo"));
+            // 2026-12-22：真实名片（nicknameNumber/level/avatar/nameCard/secretary/trophyNum…；旧实现硬编码 0000/120/DEFAULT）
+            // + 每名玩家只看自己的 onStageChars/onStageBond/bandId（旧实现只给 p1，所有队友共用 p1 的上阵图/盟约）。
+            try {
+                g.put("teamInfo", com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules
+                        .enrichSettleTeamInfo(g.getJSONArray("teamInfo")));
+            } catch (Exception eTi) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] settleGame 重建 teamInfo 失败: {}", eTi.toString());
+            }
+            try {
+                String sceneForStage = row.get("sceneId") == null ? null : String.valueOf(row.get("sceneId"));
+                com.alibaba.fastjson.JSONObject mine =
+                        com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules
+                                .onStageForCaller(sceneForStage, String.valueOf(uid), battleReport);
+                if (mine != null) {
+                    if (mine.getJSONArray("onStageChars") != null) {
+                        g.put("onStageChars", mine.getJSONArray("onStageChars"));
+                    }
+                    if (mine.getJSONArray("onStageBond") != null) {
+                        g.put("onStageBond", mine.getJSONArray("onStageBond"));
+                    }
+                    String mb = mine.getString("bandId");
+                    if (mb != null && !mb.isEmpty()) {
+                        g.put("bandId", mb);
+                    }
+                } else {
+                    g.put("onStageChars", com.hypergryph.arknights.game.autochessBattle.AutoChessServerRules
+                            .enrichOnStageChars(String.valueOf(uid), g.getJSONArray("onStageChars")));
+                }
+            } catch (Exception eSt) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] settleGame 取本玩家 onStage 失败: {}", eSt.toString());
+            }
             ArknightsApplication.LOGGER.info("[autoChessPerm] settleGame 用真实战报 scene={} kill={} win={}",
                     row.get("sceneId"), killCnt, teamWin);
         } else {
@@ -1257,9 +1447,103 @@ public class autoChessPerm {
     }
 
     /**
-     * 从棋池移除一个棋子。
-     * <pre>POST {"actId":"act3autochess","chessId":"chess_char_3_02_a"}</pre>
-     * 响应只带 team 与 chessSquad（与官服一致）。
+     * 2026-12-22 官服抓包 2612221833：卫戍协议换终端主题（皮肤）。
+     * <pre>
+     * POST /autoChessPerm/chooseSkin {"skinId":"ac_n_iron"}
+     * → {"playerDataDelta":{"modified":{"autochessPerm":{"skinSelect":"ac_n_iron"}},"deleted":{}}}
+     * </pre>
+     * 写 {@code autochessPerm.skinSelect}；可选主题来自 {@code activity_table.autoChessData.skinDataDict}，
+     * 必须已拥有（{@code autochessPerm.skins[skinId]}）。{@link #syncAutochessSkins} 只按 inventory 补发主题
+     * （inv 里有 ac_n_iron 才会进 skins；不再自动送）；没有 inv/未拥有（如 ac_s_closur）选它会返回失败。
+     * 成功后立即失效 Op300 账号缓存，下一场对局 profile.autoChessSkin 即用新主题。
+     */
+    @PostMapping(value = {"/chooseSkin"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject chooseSkin(@RequestHeader(value = "secret", required = false) String secret,
+                                 @RequestBody(required = false) JSONObject jsonBody,
+                                 HttpServletRequest request, HttpServletResponse response) {
+        String skinId = jsonBody == null ? null : jsonBody.getString("skinId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /autoChessPerm/chooseSkin skinId=" + skinId);
+        if (skinId == null || skinId.trim().isEmpty()) {
+            return acpFail(0L, secret, response, "skinId 不能为空");
+        }
+        skinId = skinId.trim();
+        if (!ArknightsApplication.enableServer) {
+            return acpFail(0L, secret, response, "服务器维护中");
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return acpFail(0L, secret, response, "账户验证失败");
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(500);
+            return createErrorResponse(403, "账号已被封禁");
+        }
+        final long uid = account.getUid();
+        final String target = skinId;
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                return acpFail(0L, secret, response, "账户验证失败");
+            }
+            JSONObject userData;
+            try {
+                userData = JSONObject.parseObject(fresh.get(0).getUser());
+                if (userData == null) {
+                    return acpFail(0L, secret, response, "用户数据损坏");
+                }
+            } catch (Exception e) {
+                return acpFail(0L, secret, response, "用户数据损坏");
+            }
+            // 先归一 skins / skinSelect（老存档补非限时主题）
+            syncAutochessSkins(userData);
+            JSONObject acp = ensurePath(userData, "autochessPerm");
+            JSONObject skins = acp.getJSONObject("skins");
+            JSONObject dict = autochessSkinDict();
+            if (dict.getJSONObject(target) == null) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] chooseSkin 未知主题 uid={} skinId={}", uid, target);
+                return acpFail(0L, secret, response, "未知的卫戍协议主题: " + target);
+            }
+            if (skins == null || skins.getJSONObject(target) == null) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] chooseSkin 主题未解锁 uid={} skinId={} owned={}",
+                        uid, target, skins == null ? "[]" : skins.keySet());
+                return acpFail(0L, secret, response, "该卫戍协议主题尚未解锁: " + target);
+            }
+            acp.put("skinSelect", target);
+            userDao.setUserData(uid, userData);
+            // 让下一场 Op300 profile 立即用新主题（账号缓存 TTL 120s，这里主动失效）
+            try {
+                com.hypergryph.arknights.game.autochessBattle.Op300.invalidateAccount(uid);
+            } catch (Exception ignore) {
+            }
+            JSONObject acpDelta = new JSONObject(true);
+            acpDelta.put("skinSelect", target);
+            JSONObject modified = new JSONObject(true);
+            modified.put("autochessPerm", acpDelta);
+            JSONObject pdd = new JSONObject(true);
+            pdd.put("modified", modified);
+            pdd.put("deleted", new JSONObject(true));
+            JSONObject out = new JSONObject(true);
+            out.put("playerDataDelta", pdd);
+            ArknightsApplication.LOGGER.info("[autoChessPerm] chooseSkin 成功 uid={} skinSelect={}（已失效 Op300 账号缓存）",
+                    uid, target);
+            return out;
+        }
+    }
+
+    /**
+     * 2026-12-22 官服抓包 2612221856：卫戍协议编队——把棋池里的槽位恢复为玩家自己的棋子
+     * （移除助战/DIY 覆盖）。注意官服语义不是删 key，而是把该 chessId 恢复成 backup 版本：
+     * <pre>
+     * POST {"actId":"act3autochess","chessId":"chess_char_3_11_a"}
+     * → {"playerDataDelta":{"modified":{"autochessPerm":{"seasons":{"act3autochess":{"chessSquad":{
+     *      "chess_char_3_11_a":{"chessId":"chess_char_3_11_a","charId":"char_609_acguad","type":1,
+     *        "potentialRank":0,"cultivateEffect":null,"skillIndex":2,"currentEquip":"uniequip_002_acguad",
+     *        "skin":"char_609_acguad#1","assistInfo":null}}}}}},"deleted":{}}}
+     * </pre>
+     * 恢复值来自 charShopChessDatas[chessId] 的 backup* 字段
+     * （backupCharId / backupCharSkillIndex / backupCharUniEquipId / backupCharPotRank），skin = backupCharId + "#1"。
      */
     @PostMapping(value = {"/removeChessPoolChar"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject removeChessPoolChar(@RequestHeader(value = "secret", required = false) String secret,
@@ -1284,36 +1568,68 @@ public class autoChessPerm {
             response.setStatus(500);
             return createErrorResponse(403, "账号已被封禁");
         }
-        JSONObject userSyncData = JSONObject.parseObject(account.getUser());
-        JSONObject season = acpSeason(userSyncData, actId);
-        JSONObject squad = chessSquadOf(season);
-        JSONObject removed = squad.getJSONObject(chessId);
-        squad.remove(chessId);
-        userDao.setUserData(account.getUid(), userSyncData);
-
-        // 官服语义：modified.chessSquad 只放「本次被移除的那一条」，客户端按端点语义删除
-        JSONObject removedOnly = new JSONObject(true);
-        if (removed != null) {
-            removedOnly.put(chessId, removed);
+        final long uid = account.getUid();
+        JSONObject shopEntry = com.hypergryph.arknights.game.autochessBattle.Op300.autoChessShopEntry(chessId);
+        String backupCharId = shopEntry == null ? null : shopEntry.getString("backupCharId");
+        JSONObject entryOut = null;
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                return acpFail(0L, secret, response, "账户验证失败");
+            }
+            JSONObject userSyncData = JSONObject.parseObject(fresh.get(0).getUser());
+            if (userSyncData == null) {
+                return acpFail(0L, secret, response, "用户数据损坏");
+            }
+            JSONObject season = acpSeason(userSyncData, actId);
+            JSONObject squad = chessSquadOf(season);
+            JSONObject old = squad.getJSONObject(chessId);
+            if (backupCharId != null && !backupCharId.isEmpty()) {
+                JSONObject own = new JSONObject(true);
+                own.put("chessId", chessId);
+                own.put("charId", backupCharId);
+                own.put("type", 1);                      // 1 = 玩家自己的棋子
+                own.put("potentialRank", shopEntry.getIntValue("backupCharPotRank"));
+                own.put("cultivateEffect", null);
+                own.put("skillIndex", shopEntry.getIntValue("backupCharSkillIndex"));
+                String equip = shopEntry.getString("backupCharUniEquipId");
+                own.put("currentEquip", equip == null || equip.isEmpty() ? null : equip);
+                own.put("skin", backupCharId + "#1");
+                own.put("assistInfo", null);
+                squad.put(chessId, own);
+                entryOut = own;
+            } else {
+                // 表里没有 backup（DIY 槽位 / 未知棋子）：沿用旧语义删掉这一条
+                squad.remove(chessId);
+                entryOut = old;
+            }
+            userDao.setUserData(uid, userSyncData);
+        }
+        // 官服响应：modified.chessSquad 只放「本次变化的这一条」，deleted 为空
+        JSONObject changed = new JSONObject(true);
+        if (entryOut != null) {
+            changed.put(chessId, entryOut);
         }
         JSONObject delta = new JSONObject(true);
-        if (season.getJSONObject("team") != null) {
-            delta.put("team", season.getJSONObject("team"));
-        }
-        delta.put("chessSquad", removedOnly);
+        delta.put("chessSquad", changed);
         JSONObject result = acpDelta(actId, delta);
-        result.put("result", 0);
-        ArknightsApplication.LOGGER.info("[autoChessPerm] 移除棋池 {}（原 charId={}），现 {} 个",
-                chessId, removed == null ? "-" : removed.getString("charId"), squad.size());
+        ArknightsApplication.LOGGER.info("[autoChessPerm] removeChessPoolChar {} → 恢复 charId={}（type={}）",
+                chessId, entryOut == null ? "-" : entryOut.getString("charId"),
+                entryOut == null ? "-" : entryOut.getIntValue("type"));
         return result;
     }
 
     /**
-     * 设置 DIY 棋子池。
-     * <pre>POST {"actId":"act3autochess","diyChessPool":{
+     * 2026-12-22 官服抓包 2612221856：卫戍协议编队——设置 DIY 棋子池。
+     * <pre>
+     * POST {"actId":"act3autochess","diyChessPool":{
      *   "chess_char_6_diy1_a":{"skillIndex":0,"currentEquip":"uniequip_001_cerber",
-     *                          "diyChar":"char_2013_cerber","origChessId":null}}}</pre>
-     * 写入 chessSquad，type=3 表示 DIY 槽位。
+     *                          "diyChar":"char_2013_cerber","origChessId":null}}}
+     * → {"playerDataDelta":{"modified":{"autochessPerm":{"seasons":{"act3autochess":{"chessSquad":{
+     *       "chess_char_6_diy1_a":{…,"type":3,"cultivateEffect":"aceffect_char_1","skin":"char_2013_cerber#2",
+     *                              "diyBackupChessId":null}}}}},"deleted":{}}}}
+     * </pre>
+     * modified.chessSquad 只回本次提交的条目；不在本次提交里的旧 type=3 DIY 槽位删掉，走 deleted。
      */
     @PostMapping(value = {"/setChessPoolDiyChar"}, produces = {"application/json;charset=UTF-8"})
     public JSONObject setChessPoolDiyChar(@RequestHeader(value = "secret", required = false) String secret,
@@ -1339,51 +1655,60 @@ public class autoChessPerm {
             response.setStatus(500);
             return createErrorResponse(403, "账号已被封禁");
         }
-        JSONObject userSyncData = JSONObject.parseObject(account.getUser());
-        JSONObject season = acpSeason(userSyncData, actId);
-        JSONObject squad = chessSquadOf(season);
-        for (String chessId : diy.keySet()) {
-            JSONObject src = diy.getJSONObject(chessId);
-            if (src == null) {
-                continue;
-            }
-            String diyChar = src.getString("diyChar");
-            if (diyChar == null || diyChar.isEmpty()) {
-                continue;
-            }
-            JSONObject item = new JSONObject(true);
-            item.put("chessId", chessId);
-            item.put("charId", diyChar);
-            item.put("type", 3);                     // 3 = DIY 槽位
-            item.put("potentialRank", 0);
-            // 官服 DIY 棋子固定带 aceffect_char_1
-            item.put("cultivateEffect", "aceffect_char_1");
-            item.put("skillIndex", src.getIntValue("skillIndex"));
-            item.put("currentEquip", src.getString("currentEquip"));
-            item.put("skin", diyChar + "#2");
-            item.put("diyBackupChessId", src.get("origChessId"));
-            squad.put(chessId, item);
-            ArknightsApplication.LOGGER.info("[autoChessPerm] DIY 棋子 {} → {}（{}）",
-                    chessId, diyChar, src.getString("currentEquip"));
-        }
-        userDao.setUserData(account.getUid(), userSyncData);
-
-        // 旧版本遗留的 DIY 槽位（type=3 且不在本次提交里）要删掉，并通过 deleted 告知客户端
+        final long uid = account.getUid();
+        JSONObject built = new JSONObject(true);
         JSONArray staleDiy = new JSONArray();
-        for (String oldChessId : new java.util.ArrayList<>(squad.keySet())) {
-            if (diy.containsKey(oldChessId)) {
-                continue;
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                return acpFail(0L, secret, response, "账户验证失败");
             }
-            JSONObject old = squad.getJSONObject(oldChessId);
-            if (old != null && old.getIntValue("type") == 3) {
-                squad.remove(oldChessId);
-                staleDiy.add(oldChessId);
+            JSONObject userSyncData = JSONObject.parseObject(fresh.get(0).getUser());
+            if (userSyncData == null) {
+                return acpFail(0L, secret, response, "用户数据损坏");
             }
+            JSONObject season = acpSeason(userSyncData, actId);
+            JSONObject squad = chessSquadOf(season);
+            for (String chessId : diy.keySet()) {
+                JSONObject src = diy.getJSONObject(chessId);
+                if (src == null) {
+                    continue;
+                }
+                String diyChar = src.getString("diyChar");
+                if (diyChar == null || diyChar.isEmpty()) {
+                    continue;
+                }
+                JSONObject item = new JSONObject(true);
+                item.put("chessId", chessId);
+                item.put("charId", diyChar);
+                item.put("type", 3);                     // 3 = DIY 槽位
+                item.put("potentialRank", 0);
+                // 官服 DIY 棋子固定带 aceffect_char_1
+                item.put("cultivateEffect", "aceffect_char_1");
+                item.put("skillIndex", src.getIntValue("skillIndex"));
+                item.put("currentEquip", src.getString("currentEquip"));
+                item.put("skin", diyChar + "#2");
+                item.put("diyBackupChessId", src.get("origChessId"));
+                squad.put(chessId, item);
+                built.put(chessId, item);
+                ArknightsApplication.LOGGER.info("[autoChessPerm] DIY 棋子 {} → {}（{}）",
+                        chessId, diyChar, src.getString("currentEquip"));
+            }
+            // 不在本次提交里的旧 DIY 槽位（type=3）删掉，并通过 deleted 告知客户端
+            for (String oldChessId : new java.util.ArrayList<>(squad.keySet())) {
+                if (diy.containsKey(oldChessId)) {
+                    continue;
+                }
+                JSONObject old = squad.getJSONObject(oldChessId);
+                if (old != null && old.getIntValue("type") == 3) {
+                    squad.remove(oldChessId);
+                    staleDiy.add(oldChessId);
+                }
+            }
+            userDao.setUserData(uid, userSyncData);
         }
-        userDao.setUserData(account.getUid(), userSyncData);
-
         JSONObject delta = new JSONObject(true);
-        delta.put("chessSquad", squad);
+        delta.put("chessSquad", built);
         JSONObject result = acpDelta(actId, delta);
         // 官方响应带 deleted.autochessPerm.seasons[actId].chessSquad = [旧 chessId]
         if (!staleDiy.isEmpty()) {
@@ -1399,8 +1724,276 @@ public class autoChessPerm {
             ArknightsApplication.LOGGER.info("[autoChessPerm] 清理旧 DIY 槽位 {} 个: {}",
                     staleDiy.size(), staleDiy.toJSONString());
         }
-        result.put("result", 0);
         return result;
+    }
+
+    /**
+     * 2026-12-22 官服抓包 2612221856：卫戍协议编队——给棋子槽设置好友的助战棋。
+     * <pre>
+     * POST {"actId":"act3autochess","assistChessId":"chess_char_3_11_a","assistUid":"43083173"}
+     * → {"playerDataDelta":{"modified":{"autochessPerm":{"seasons":{"act3autochess":{"chessSquad":{
+     *      "chess_char_3_11_a":{"chessId":"chess_char_3_11_a","charId":"char_263_skadi","tmplId":null,"type":2,
+     *        "potentialRank":0,"cultivateEffect":null,"skillIndex":1,"currentEquip":"uniequip_002_skadi",
+     *        "skin":"char_263_skadi#2",
+     *        "assistInfo":{"uid":"43083173","nickName":"ヽ备注的情","nickNumber":"1023","alias":""}}}}}}},"deleted":{}}}
+     * </pre>
+     * 字段来源：charShopChessDatas[assistChessId] 的 charId / defaultSkillIndex / defaultUniEquipId；
+     * assistInfo 取好友存档 status（nickName/nickNumber），alias 取我的好友备注（没有则 ""）。
+     */
+    @PostMapping(value = {"/setChessPoolAssist"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject setChessPoolAssist(@RequestHeader(value = "secret", required = false) String secret,
+                                         @RequestBody(required = false) JSONObject jsonBody,
+                                         HttpServletRequest request, HttpServletResponse response) {
+        String actId = jsonBody == null ? null : jsonBody.getString("actId");
+        String assistChessId = jsonBody == null ? null : jsonBody.getString("assistChessId");
+        long assistUid = 0L;
+        try {
+            assistUid = jsonBody == null ? 0L : jsonBody.getLongValue("assistUid");
+        } catch (Exception ignore) {
+        }
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /autoChessPerm/setChessPoolAssist actId=" + actId
+                + " assistChessId=" + assistChessId + " assistUid=" + assistUid);
+        if (actId == null || assistChessId == null || assistUid <= 0L) {
+            return acpFail(0L, secret, response, "actId / assistChessId / assistUid 不能为空");
+        }
+        if (!ArknightsApplication.enableServer) {
+            return acpFail(0L, secret, response, "服务器维护中");
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return acpFail(0L, secret, response, "账户验证失败");
+        }
+        Account account = accounts.get(0);
+        if (account.getBan() == 1L) {
+            response.setStatus(500);
+            return createErrorResponse(403, "账号已被封禁");
+        }
+        final long uid = account.getUid();
+        JSONObject shopEntry = com.hypergryph.arknights.game.autochessBattle.Op300.autoChessShopEntry(assistChessId);
+        String charId = shopEntry == null ? null : shopEntry.getString("charId");
+        if (charId == null || charId.isEmpty()) {
+            return acpFail(0L, secret, response, "未知的棋子: " + assistChessId);
+        }
+        // 助战提供者存檔
+        List<Account> fAcc = userDao.queryAccountByUid(assistUid);
+        if (fAcc == null || fAcc.isEmpty()) {
+            return acpFail(0L, secret, response, "未找到助战玩家: " + assistUid);
+        }
+        String nickName = "";
+        String nickNumber = "";
+        try {
+            JSONObject fUser = JSONObject.parseObject(fAcc.get(0).getUser());
+            JSONObject fStatus = fUser == null ? null : fUser.getJSONObject("status");
+            if (fStatus != null) {
+                nickName = fStatus.getString("nickName") == null ? "" : fStatus.getString("nickName");
+                nickNumber = fStatus.getString("nickNumber") == null ? "" : fStatus.getString("nickNumber");
+            }
+        } catch (Exception ignore) {
+        }
+        // 我的好友备注 alias
+        String alias = "";
+        try {
+            JSONObject myFriend = account.getFriend() == null ? null : JSONObject.parseObject(account.getFriend());
+            JSONArray fl = myFriend == null ? null : myFriend.getJSONArray("list");
+            for (int i = 0; fl != null && i < fl.size(); i++) {
+                Object el = fl.get(i);
+                long fu = 0L;
+                String al = "";
+                if (el instanceof JSONObject) {
+                    fu = ((JSONObject) el).getLongValue("uid");
+                    String a = ((JSONObject) el).getString("alias");
+                    if (a != null) {
+                        al = a;
+                    }
+                } else if (el != null) {
+                    try {
+                        fu = Long.parseLong(String.valueOf(el).trim());
+                    } catch (Exception ignore) {
+                    }
+                }
+                if (fu == assistUid) {
+                    alias = al;
+                    break;
+                }
+            }
+        } catch (Exception ignore) {
+        }
+        int skillIndex = shopEntry.getIntValue("defaultSkillIndex");
+        String equip = shopEntry.getString("defaultUniEquipId");
+        JSONObject entry = new JSONObject(true);
+        entry.put("chessId", assistChessId);
+        entry.put("charId", charId);
+        entry.put("tmplId", null);
+        entry.put("type", 2);                            // 2 = 好友助战
+        entry.put("potentialRank", 0);
+        entry.put("cultivateEffect", null);
+        entry.put("skillIndex", skillIndex);
+        entry.put("currentEquip", equip == null || equip.isEmpty() ? null : equip);
+        entry.put("skin", charId + "#2");
+        JSONObject assistInfo = new JSONObject(true);
+        assistInfo.put("uid", String.valueOf(assistUid));
+        assistInfo.put("nickName", nickName);
+        assistInfo.put("nickNumber", nickNumber);
+        assistInfo.put("alias", alias);
+        entry.put("assistInfo", assistInfo);
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            if (fresh.size() != 1) {
+                return acpFail(0L, secret, response, "账户验证失败");
+            }
+            JSONObject userSyncData = JSONObject.parseObject(fresh.get(0).getUser());
+            if (userSyncData == null) {
+                return acpFail(0L, secret, response, "用户数据损坏");
+            }
+            JSONObject season = acpSeason(userSyncData, actId);
+            JSONObject squad = chessSquadOf(season);
+            squad.put(assistChessId, entry);
+            userDao.setUserData(uid, userSyncData);
+        }
+        JSONObject changed = new JSONObject(true);
+        changed.put(assistChessId, entry);
+        JSONObject delta = new JSONObject(true);
+        delta.put("chessSquad", changed);
+        JSONObject result = acpDelta(actId, delta);
+        ArknightsApplication.LOGGER.info("[autoChessPerm] setChessPoolAssist {} → 助战 {}（uid={} {}）",
+                assistChessId, charId, assistUid, nickName);
+        return result;
+    }
+
+    /**
+     * 2026-12-22 官服抓包 2612221856：卫戍协议编队——按干员查好友/路人助战列表。
+     * <pre>
+     * POST {"actId":"act3autochess","charId":"char_263_skadi"}
+     * → {"assistList":[{"uid":"43083173","aliasName":"","nickName":"ヽ备注的情","nickNumber":"1023",
+     *      "level":22,"avatarId":"0","avatar":{…},"lastOnlineTime":1797449325,"assistCharList":[…],
+     *      "powerScore":85.71875,"isFriend":false,"canRequestFriend":true,"assistSlotIndex":1,
+     *      "secretary":"char_209_ardign","secretarySkinId":"char_209_ardign#1","secretarySkinSp":false}],
+     *    "playerDataDelta":{"modified":{},"deleted":{}}}
+     * </pre>
+     * 先列好友，再按干员职业从 account.assistCharList 列里捞路人（SearchAssistCharList），按 charId 过滤。
+     */
+    @PostMapping(value = {"/getFriendCharAssistList"}, produces = {"application/json;charset=UTF-8"})
+    public JSONObject getFriendCharAssistList(@RequestHeader(value = "secret", required = false) String secret,
+                                              @RequestBody(required = false) JSONObject jsonBody,
+                                              HttpServletRequest request, HttpServletResponse response) {
+        String actId = jsonBody == null ? null : jsonBody.getString("actId");
+        String charId = jsonBody == null ? null : jsonBody.getString("charId");
+        ArknightsApplication.LOGGER.info("[" + "/" + ArknightsApplication.getIpAddr(request)
+                + "] /autoChessPerm/getFriendCharAssistList actId=" + actId + " charId=" + charId);
+        if (actId == null || charId == null || charId.isEmpty()) {
+            return acpFail(0L, secret, response, "actId / charId 不能为空");
+        }
+        if (!ArknightsApplication.enableServer) {
+            return acpFail(0L, secret, response, "服务器维护中");
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts.size() != 1) {
+            return acpFail(0L, secret, response, "账户验证失败");
+        }
+        Account me = accounts.get(0);
+        if (me.getBan() == 1L) {
+            response.setStatus(500);
+            return createErrorResponse(403, "账号已被封禁");
+        }
+        final long myUid = me.getUid();
+        JSONArray assistList = new JSONArray();
+        java.util.Set<Long> seen = new java.util.HashSet<>();
+        java.util.Set<Long> friendUids = new java.util.HashSet<>();
+        // ① 好友
+        try {
+            JSONObject myFriend = me.getFriend() == null ? null : JSONObject.parseObject(me.getFriend());
+            JSONArray list = myFriend == null ? null : myFriend.getJSONArray("list");
+            for (int i = 0; list != null && i < list.size(); i++) {
+                Object el = list.get(i);
+                long fu = 0L;
+                String alias = "";
+                if (el instanceof JSONObject) {
+                    fu = ((JSONObject) el).getLongValue("uid");
+                    String a = ((JSONObject) el).getString("alias");
+                    if (a != null) {
+                        alias = a;
+                    }
+                } else if (el != null) {
+                    try {
+                        fu = Long.parseLong(String.valueOf(el).trim());
+                    } catch (Exception ignore) {
+                    }
+                }
+                if (fu <= 0 || fu == myUid) {
+                    continue;
+                }
+                friendUids.add(fu);
+                if (!seen.add(fu)) {
+                    continue;
+                }
+                JSONObject entry = assistEntryFor(fu, alias, charId, true);
+                if (entry != null) {
+                    assistList.add(entry);
+                }
+            }
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autoChessPerm] getFriendCharAssistList 好友分支失败: {}", e.toString());
+        }
+        // ② 路人：按干员职业从 account.assistCharList 列捞，再按 charId 过滤
+        String profession = null;
+        try {
+            JSONObject cfg = ArknightsApplication.characterJson.getJSONObject(charId);
+            profession = cfg == null ? null : cfg.getString("profession");
+        } catch (Exception ignore) {
+        }
+        if (profession != null) {
+            try {
+                List<com.hypergryph.arknights.core.pojo.SearchAssistCharList> cand =
+                        userDao.SearchAssistCharList("$." + profession);
+                if (cand != null) {
+                    for (com.hypergryph.arknights.core.pojo.SearchAssistCharList s : cand) {
+                        long u;
+                        try {
+                            u = s.getUid();
+                        } catch (Exception e) {
+                            continue;
+                        }
+                        if (u <= 0 || u == myUid || !seen.add(u)) {
+                            continue;
+                        }
+                        JSONObject entry = assistEntryFor(u, "", charId, friendUids.contains(u));
+                        if (entry != null) {
+                            assistList.add(entry);
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                ArknightsApplication.LOGGER.warn("[autoChessPerm] getFriendCharAssistList 路人检索失败: {}", e.toString());
+            }
+        }
+        JSONObject out = new JSONObject(true);
+        out.put("assistList", assistList);
+        JSONObject pdd = new JSONObject(true);
+        pdd.put("modified", new JSONObject(true));
+        pdd.put("deleted", new JSONObject(true));
+        out.put("playerDataDelta", pdd);
+        ArknightsApplication.LOGGER.info("[autoChessPerm] getFriendCharAssistList charId={} → {} 条", charId, assistList.size());
+        return out;
+    }
+
+    /** 取某 uid 的助战条目（按 charId 匹配）；没有该干员/账号不存在返回 null。 */
+    private static JSONObject assistEntryFor(long uid, String alias, String charId, boolean isFriend) {
+        try {
+            List<com.hypergryph.arknights.core.pojo.UserInfo> infos = userDao.queryUserInfo(uid);
+            if (infos == null || infos.isEmpty()) {
+                return null;
+            }
+            com.hypergryph.arknights.core.pojo.UserInfo info = infos.get(0);
+            JSONObject status = info.getStatus() == null ? null : JSONObject.parseObject(info.getStatus());
+            JSONObject chars = info.getChars() == null ? null : JSONObject.parseObject(info.getChars());
+            JSONArray slots = info.getSocialAssistCharList() == null ? null
+                    : JSONArray.parseArray(info.getSocialAssistCharList());
+            return quest.buildAssistEntryForChar(String.valueOf(uid), alias, status, chars, slots, charId, isFriend);
+        } catch (Exception e) {
+            ArknightsApplication.LOGGER.warn("[autoChessPerm] 助战条目 {} 组装失败: {}", uid, e.toString());
+            return null;
+        }
     }
 
     /**

@@ -169,6 +169,133 @@ public class activity {
         return new JSONObject();
     }
 
+    /**
+     * 开关型活动（SWITCH_ONLY，全平台 PV 里程碑奖励）领取。
+     *
+     * <p>请求：{@code {"activityId":"act10switch","reward":"act10switch_reward_200W"}}。
+     * 用户存档 {@code activity.SWITCH_ONLY.<activityId>.rewards[rewardId]} 语义（2026-12-28 用户确认）：
+     * <ul>
+     *   <li>{@code 0} = 不可领取（未达成，或未解锁）→ 拒绝；</li>
+     *   <li>{@code 1} = 可领取未领取 → 发奖并把状态置 {@code 2}；</li>
+     *   <li>{@code 2} = 已领取 → 拒绝（防重复发奖）。</li>
+     * </ul>
+     * 奖励配置：{@code activity_table.activity.SWITCH_ONLY.<activityId>.rewards[rewardId]}（itemBundle 列表），
+     * 统一走 {@link #grantList}（GOLD/CARD_EXP/ITEM_PACK/VOUCHER_MGACHA/FURN 等）并入 playerDataDelta。
+     */
+    @PostMapping(
+            value = {"/getSwitchOnlyReward"},
+            produces = {"application/json;charset=UTF-8"}
+    )
+    public JSONObject getSwitchOnlyReward(@RequestHeader(value = "secret", required = false) String secret,
+                                           @RequestBody JSONObject JsonBody,
+                                           HttpServletResponse response, HttpServletRequest request) {
+        String clientIp = ArknightsApplication.getIpAddr(request);
+        String activityId = JsonBody == null ? null : JsonBody.getString("activityId");
+        String rewardId = JsonBody == null ? null : JsonBody.getString("reward");
+        LOGGER.info("[/" + clientIp + "] /activity/getSwitchOnlyReward activityId={} reward={}", activityId, rewardId);
+        if (!checkAccount(secret)) {
+            return createError(secret, response);
+        }
+        List<Account> accounts = userDao.queryAccountBySecret(secret);
+        if (accounts == null || accounts.isEmpty()) {
+            return createError(secret, response);
+        }
+        Account account = accounts.get(0);
+        Long uid = account.getUid();
+        // 账号级并发锁 + 锁内重读最新存档，避免并发请求各自整份回写互相覆盖/重复领奖
+        synchronized (ArknightsApplication.userLock(uid)) {
+            List<Account> fresh = userDao.queryAccountBySecret(secret);
+            Account latest = (fresh != null && fresh.size() == 1) ? fresh.get(0) : account;
+            JSONObject userData = JSON.parseObject(latest.getUser());
+            JSONObject result = applySwitchOnlyReward(userData, activityId, rewardId, uid);
+            if (result.containsKey("playerDataDelta")) {
+                // 仅成功领取（含发奖/状态变更的 delta）才落库
+                userDao.setUserData(uid, userData);
+                LOGGER.info("[/" + clientIp + "] /activity/getSwitchOnlyReward 领取成功 uid={} activityId={} reward={} → 2（已领取），items={}",
+                        uid, activityId, rewardId, result.getJSONArray("items"));
+            } else {
+                LOGGER.info("[/" + clientIp + "] /activity/getSwitchOnlyReward 未领取 uid={} activityId={} reward={} result={} error={}",
+                        uid, activityId, rewardId, result.getIntValue("result"), result.getString("error"));
+            }
+            return result;
+        }
+    }
+
+    /**
+     * SWITCH_ONLY 领奖核心（无 DB/锁依赖，便于离线测试）：校验 → 发奖 → 状态置 2 → 返回带 playerDataDelta 的结果。
+     * 失败返回 {@code {result:1, error:...}} 且不改 userData。
+     */
+    static JSONObject applySwitchOnlyReward(JSONObject userData, String activityId, String rewardId, long uid) {
+        JSONObject bad = new JSONObject(true);
+        if (userData == null) {
+            bad.put("result", 1);
+            bad.put("error", "用户数据为空");
+            return bad;
+        }
+        if (activityId == null || activityId.isEmpty()) {
+            bad.put("result", 1);
+            bad.put("error", "activityId 缺失");
+            return bad;
+        }
+        if (rewardId == null || rewardId.isEmpty()) {
+            bad.put("result", 1);
+            bad.put("error", "reward 缺失");
+            return bad;
+        }
+        JSONObject cfg = actConfig("SWITCH_ONLY", activityId);
+        JSONObject rewardsCfg = cfg == null ? null : cfg.getJSONObject("rewards");
+        JSONArray items = rewardsCfg == null ? null : rewardsCfg.getJSONArray(rewardId);
+        if (items == null) {
+            bad.put("result", 1);
+            bad.put("error", "没有这个奖励: " + activityId + "/" + rewardId);
+            return bad;
+        }
+        JSONObject st = actState(userData, "SWITCH_ONLY", activityId);
+        JSONObject rewards = st.getJSONObject("rewards");
+        if (rewards == null) {
+            rewards = new JSONObject(true);
+            st.put("rewards", rewards);
+        }
+        int state = rewards.getIntValue(rewardId);   // 缺省 0 = 不可领取
+        if (state == 0) {
+            bad.put("result", 1);
+            bad.put("error", "该奖励暂不可领取");
+            return bad;
+        }
+        if (state == 2) {
+            bad.put("result", 1);
+            bad.put("error", "该奖励已领取");
+            return bad;
+        }
+        if (state != 1) {
+            bad.put("result", 1);
+            bad.put("error", "该奖励状态异常: " + state);
+            return bad;
+        }
+        JSONObject snap = snapshot(userData);
+        JSONArray got = grantList(userData, items, uid);
+        rewards.put(rewardId, 2);                    // 1（可领取未领取）→ 2（已领取）
+        st.put("rewards", rewards);
+        JSONObject patch = new JSONObject(true);
+        JSONObject patchGroup = new JSONObject(true);
+        patchGroup.put(activityId, st);
+        patch.put("SWITCH_ONLY", patchGroup);
+        JSONObject modified = buildDelta(userData, snap, patch);
+        JSONArray pm = com.hypergryph.arknights.core.function.MedalHelper
+                .syncAndPutDelta(userData, modified, null);
+        JSONObject result = new JSONObject(true);
+        result.put("result", 0);
+        result.put("activityId", activityId);
+        result.put("rewardId", rewardId);
+        result.put("items", got);
+        result.put("reward", got);                   // 兼容部分客户端/脚本读 reward 字段
+        result.put("playerDataDelta", wrapDelta(modified));
+        if (pm != null && !pm.isEmpty()) {
+            result.put("pushMessage", pm);
+        }
+        return result;
+    }
+
 
     private static int resolveTKT(String TKT){
         return switch (TKT) {
@@ -425,6 +552,10 @@ public class activity {
         JSONObject building = userData.getJSONObject("building");
         JSONObject bChars = building == null ? null : building.getJSONObject("chars");
         snap.put("buildingChars", bChars == null ? new JSONObject(true) : JSONObject.parseObject(bChars.toJSONString()));
+        // 2026-12-28：家具奖励（FURN，如 act10switch 200W 的兔兔投影灯）→ building.furniture；
+        // 纳入快照/delta，否则客户端领奖后家具不会即时刷新。
+        JSONObject furniture = building == null ? null : building.getJSONObject("furniture");
+        snap.put("furniture", furniture == null ? new JSONObject(true) : JSONObject.parseObject(furniture.toJSONString()));
         JSONObject troop = userData.getJSONObject("troop");
         JSONObject tChars = troop == null ? null : troop.getJSONObject("chars");
         snap.put("troopChars", tChars == null ? new JSONObject(true) : JSONObject.parseObject(tChars.toJSONString()));
@@ -560,9 +691,12 @@ public class activity {
         JSONObject building = userData.getJSONObject("building");
         JSONObject bChars = objectDelta(snap.getJSONObject("buildingChars"),
                 building == null ? null : building.getJSONObject("chars"));
-        if (!bChars.isEmpty()) {
+        JSONObject bFurn = objectDelta(snap.getJSONObject("furniture"),
+                building == null ? null : building.getJSONObject("furniture"));
+        if (!bChars.isEmpty() || !bFurn.isEmpty()) {
             JSONObject b = new JSONObject(true);
-            b.put("chars", bChars);
+            if (!bChars.isEmpty()) b.put("chars", bChars);
+            if (!bFurn.isEmpty()) b.put("furniture", bFurn);
             modified.put("building", b);
         }
 

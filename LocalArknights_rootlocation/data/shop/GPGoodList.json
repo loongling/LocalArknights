@@ -1104,6 +1104,37 @@
       "tab": [
         "Tab_limitTime_86"
       ]
+    },
+    {
+      "goodId": "GP_Once_526",
+      "giftPackageId": "Once_526",
+      "priority": 497,
+      "displayName": "新年寻访组合包·中坚",
+      "currencyUnit": "CASH",
+      "currencyAvailableList": [
+        "CASH",
+        "TICKET"
+      ],
+      "price": 68,
+      "originPrice": 68,
+      "discount": 0,
+      "availCount": 2,
+      "startDateTime": 1798056000,
+      "endDateTime": 1799265599,
+      "items": [
+        {
+          "id": "classic_gacha_10",
+          "count": 1,
+          "type": "CLASSIC_TKT_GACHA_10"
+        }
+      ],
+      "specialItemInfos": {},
+      "gpTicketIdList": [
+        "giftPackageTicket_2_3"
+      ],
+      "tab": [
+        "Tab_limitTime_84"
+      ]
     }
   ],
   "chooseGroup": [],

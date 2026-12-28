@@ -3,6 +3,7 @@ package com.hypergryph.arknights.game.autochessBattle;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import com.hypergryph.arknights.ArknightsApplication;
+import com.hypergryph.arknights.core.dao.userDao;
 import com.hypergryph.arknights.game.autochessBattle.rules.AutoChessBattleReport;
 import com.hypergryph.arknights.game.autochessBattle.rules.AutoChessData;
 import com.hypergryph.arknights.game.autochessBattle.rules.AutoChessMatchState;
@@ -124,8 +125,13 @@ public final class AutoChessServerRules {
                         continue;
                     }
                     i++;
-                    cfg.players.add(new AutoChessRules.InitPlayer(pl.uidStr, i, pl.nick,
-                            pl.bandId == null ? "" : pl.bandId, pl.hp));
+                    AutoChessRules.InitPlayer ip = new AutoChessRules.InitPlayer(pl.uidStr, i, pl.nick,
+                            pl.bandId == null ? "" : pl.bandId, pl.hp);
+                    // 房间 831 选中的自定义队伍（DIY）→ 规则商店
+                    if (pl.diyChessIds != null && !pl.diyChessIds.isEmpty()) {
+                        ip.diyChess = new ArrayList<>(pl.diyChessIds);
+                    }
+                    cfg.players.add(ip);
                 }
                 AutoChessResult res = r.init(cfg);
                 ArknightsApplication.LOGGER.info("[autochess][rules] init team={} ok={} code={} msg={} | {}",
@@ -215,6 +221,14 @@ public final class AutoChessServerRules {
                 pl.bandId = ps.bandId;
             }
             pl.dead = !ps.alive;
+            // 完美连胜 / 已完成回合数（喂给 310/302 玩家块 r7/r8 → 客户端左侧「完美连胜{0}」提示）
+            pl.perfectStreak = Math.max(0, ps.perfectStreak);
+            pl.roundsDone = Math.max(0, st.round - 1);
+            if (ps.lastLayerMilestones != null && !ps.lastLayerMilestones.isEmpty()) {
+                ArknightsApplication.LOGGER.info("[autochess][rules] 层数里程碑触发 team={} uid={} round={} rows={}",
+                        bc.teamId, pl.uidStr, st.round, ps.lastLayerMilestones.toJSONString());
+                ps.lastLayerMilestones.clear();
+            }
         }
         // 2026-12-21：规则状态变更后做防抖落库（快照包含棋盘/商店/资金/HP/盟约层数/boss HP 等，重连恢复用）
         if (st.round > 0 && !st.ended) {
@@ -443,6 +457,390 @@ public final class AutoChessServerRules {
         }
     }
 
+    /** 结算用：按 uid 读账号 user JSON（失败返回 null，不抛）。 */
+    private static JSONObject settleUser(String uid) {
+        try {
+            if (uid == null || uid.isEmpty()) {
+                return null;
+            }
+            String s = userDao.queryUserJsonByUid(Long.parseLong(uid));
+            return s == null || s.isEmpty() ? null : JSONObject.parseObject(s);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 结算名片（2026-12-22）：官方 teamInfo[].card 用真实账号数据（旧实现全硬编码 0000/120/DEFAULT → 全员一张空卡）。 */
+    public static JSONObject buildSettleCard(String uid, String fallbackNick) {
+        JSONObject u = settleUser(uid);
+        JSONObject st = u == null ? null : u.getJSONObject("status");
+        JSONObject card = new JSONObject(true);
+        // 官方 card 字段顺序：titleList, level, nickname, nicknameNumber, avatarType, avatarId, nameCardSkinId,
+        //                     secretary, secretarySkinId, [secretarySkinSp=true 才出现], trophyNum
+        JSONArray titles = new JSONArray();
+        try {
+            JSONArray t = st == null ? null : st.getJSONArray("titleList");
+            if (t == null && u != null) {
+                JSONObject ncs = u.getJSONObject("nameCardStyle");
+                if (ncs != null) {
+                    t = ncs.getJSONArray("titleList");
+                    if (t == null) {
+                        t = ncs.getJSONArray("titles");
+                    }
+                }
+            }
+            if (t != null) {
+                titles.addAll(t);
+            }
+        } catch (Exception ignore) {
+        }
+        card.put("titleList", titles);
+        int level = st == null ? 1 : st.getIntValue("level");
+        if (level <= 0) {
+            level = 1;
+        }
+        card.put("level", level);
+        String nick = st == null ? null : st.getString("nickName");
+        if (nick == null || nick.isEmpty()) {
+            nick = fallbackNick == null ? "" : fallbackNick;
+        }
+        card.put("nickname", nick);
+        String num = st == null ? null : st.getString("nickNumber");
+        card.put("nicknameNumber", num == null ? "" : num);
+        JSONObject av = st == null ? null : st.getJSONObject("avatar");
+        String avType = "";
+        String avId = "";
+        if (av != null) {
+            avType = av.getString("type") == null ? "" : av.getString("type");
+            avId = av.getString("id") == null ? "" : av.getString("id");
+        }
+        card.put("avatarType", avType);
+        card.put("avatarId", avId);
+        String nc = "nc_rhodes_default";
+        try {
+            JSONObject ncs = u == null ? null : u.getJSONObject("nameCardStyle");
+            JSONObject skin = ncs == null ? null : ncs.getJSONObject("skin");
+            String sel = skin == null ? null : skin.getString("selected");
+            if (sel != null && !sel.isEmpty()) {
+                nc = sel;
+            }
+        } catch (Exception ignore) {
+        }
+        card.put("nameCardSkinId", nc);
+        String sec = st == null ? null : st.getString("secretary");
+        if (sec == null || sec.isEmpty()) {
+            sec = "char_002_amiya";
+        }
+        String secSkin = st == null ? null : st.getString("secretarySkinId");
+        if (secSkin == null || secSkin.isEmpty()) {
+            secSkin = sec + "#1";
+        }
+        boolean sp = st != null && st.getBooleanValue("secretarySkinSp");
+        if (!sp && secSkin != null && sec != null) {
+            String base = secSkin;
+            int cut = base.length();
+            int h = base.indexOf('#');
+            int a = base.indexOf('@');
+            if (h >= 0) {
+                cut = Math.min(cut, h);
+            }
+            if (a >= 0) {
+                cut = Math.min(cut, a);
+            }
+            base = base.substring(0, cut);
+            if (!base.isEmpty() && !base.equals(sec)) {
+                sp = true;
+            }
+        }
+        card.put("secretary", sec);
+        card.put("secretarySkinId", secSkin);
+        if (sp) {
+            // 官方仅当非默认皮肤时带 secretarySkinSp=true；默认时不带该键
+            card.put("secretarySkinSp", true);
+        }
+        int trophy = 0;
+        try {
+            JSONObject acp = u == null ? null : u.getJSONObject("autochessPerm");
+            JSONObject seasons = acp == null ? null : acp.getJSONObject("seasons");
+            JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
+            if (season != null) {
+                trophy = season.getIntValue("trophyNum");
+            } else if (acp != null) {
+                trophy = acp.getIntValue("trophyNum");
+            }
+        } catch (Exception ignore) {
+        }
+        card.put("trophyNum", Math.max(0, trophy));
+        return card;
+    }
+
+    /**
+     * 结算 onStageChars（2026-12-22）：按该玩家自己的棋盘生成，带官方字段 charId/tmplId/skin/type/equipId。
+     * 旧实现只给 p1 且缺 charId/skin → 所有队友共用 p1 的、客户端显示空白。
+     */
+    public static JSONArray buildOnStageCharsFor(String teamId, AutoChessPlayerState ps) {
+        JSONArray out = new JSONArray();
+        if (ps == null || ps.board == null || ps.uid == null) {
+            return out;
+        }
+        JSONObject u = settleUser(ps.uid);
+        JSONObject squad = null;
+        try {
+            JSONObject acp = u == null ? null : u.getJSONObject("autochessPerm");
+            JSONObject seasons = acp == null ? null : acp.getJSONObject("seasons");
+            JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
+            squad = season == null ? null : season.getJSONObject("chessSquad");
+        } catch (Exception ignore) {
+        }
+        AutoChessRules r = get(teamId);
+        AutoChessData gd = r == null ? null : r.data();
+        try {
+            for (AutoChessPlayerState.Piece pc : ps.board.values()) {
+                if (pc == null || !"chess".equals(pc.kind)) {
+                    continue;
+                }
+                String cid = pc.id;
+                String base = cid;
+                if (gd != null) {
+                    base = gd.baseIdOf(cid);
+                } else if (cid != null && cid.endsWith("_b")) {
+                    base = cid.substring(0, cid.length() - 2) + "_a";
+                }
+                JSONObject sq = null;
+                if (squad != null) {
+                    sq = squad.getJSONObject(cid);
+                    if (sq == null && base != null) {
+                        sq = squad.getJSONObject(base);
+                    }
+                }
+                boolean diy = sq != null && sq.getIntValue("type") == 3;
+                String charId = null;
+                String skin = null;
+                if (sq != null) {
+                    charId = sq.getString("charId");
+                    skin = sq.getString("skin");
+                }
+                if (!diy) {
+                    if (charId == null || charId.isEmpty()) {
+                        JSONObject shop = Op300.autoChessShopEntry(base);
+                        if (shop == null) {
+                            shop = Op300.autoChessShopEntry(cid);
+                        }
+                        if (shop != null) {
+                            charId = shop.getString("charId");
+                        }
+                    }
+                    if (charId == null || charId.isEmpty()) {
+                        JSONObject c = gd == null ? null : gd.chess(cid);
+                        if (c != null) {
+                            charId = c.getString("charId");
+                        }
+                    }
+                }
+                if (charId == null) {
+                    charId = "";
+                }
+                if (skin == null || skin.isEmpty()) {
+                    skin = charId.isEmpty() ? "" : charId + "#1";
+                }
+                JSONObject oc = new JSONObject(true);
+                oc.put("chessId", cid);
+                JSONArray eq = new JSONArray();
+                if (pc.items != null) {
+                    for (AutoChessPlayerState.Piece it : pc.items) {
+                        if (it != null && it.id != null) {
+                            eq.add(it.id);
+                        }
+                    }
+                }
+                oc.put("equipId", eq);
+                oc.put("type", sq == null ? 0 : sq.getIntValue("type"));
+                oc.put("charId", charId);
+                oc.put("tmplId", null);
+                oc.put("skin", skin);
+                out.add(oc);
+            }
+        } catch (Exception ignore) {
+        }
+        return out;
+    }
+
+    /** 结算 onStageBond：该玩家当前激活盟约（bondId + layer=stackPersistCnt），与官方 onStageBond 同形。 */
+    public static JSONArray buildOnStageBondFor(AutoChessPlayerState ps) {
+        JSONArray out = new JSONArray();
+        if (ps == null || ps.bonds == null) {
+            return out;
+        }
+        try {
+            for (AutoChessPlayerState.BondView bv : ps.bonds) {
+                if (bv != null && bv.isActive) {
+                    JSONObject ob = new JSONObject(true);
+                    ob.put("bondId", bv.bondId);
+                    ob.put("layer", Math.max(0, bv.stackPersistCnt));
+                    out.add(ob);
+                }
+            }
+        } catch (Exception ignore) {
+        }
+        return out;
+    }
+
+    /**
+     * 2026-12-22：结算时按调用者 uid 取“他自己”的 onStageChars/onStageBond/bandId。
+     * 优先用内存规则状态（刚打完仍在）→ 其次 DB 战报的 onStageByUid → 无则 null（调用方回退旧字段）。
+     */
+    public static JSONObject onStageForCaller(String teamId, String uid, JSONObject storedResult) {
+        if (uid == null || uid.isEmpty()) {
+            return null;
+        }
+        AutoChessMatchState st = state(teamId);
+        if (st != null && st.players != null) {
+            for (AutoChessPlayerState ps : st.players) {
+                if (ps != null && uid.equals(ps.uid)) {
+                    JSONObject one = new JSONObject(true);
+                    one.put("onStageChars", buildOnStageCharsFor(teamId, ps));
+                    one.put("onStageBond", buildOnStageBondFor(ps));
+                    one.put("bandId", ps.bandId == null ? "" : ps.bandId);
+                    return one;
+                }
+            }
+        }
+        if (storedResult != null) {
+            JSONObject by = storedResult.getJSONObject("onStageByUid");
+            if (by != null) {
+                JSONObject one = by.getJSONObject(uid);
+                if (one != null) {
+                    return one;
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * 2026-12-22：teamInfo 真实名片重建（旧战报/旧行自愈）：每名玩家从 account.user 读
+     * nicknameNumber/level/avatar/nameCard/secretary/trophyNum/titleList；channel 缺省 2；
+     * gameCode 旧字符串 PASS/DEAD → 官方整型 2/1/0。
+     */
+    public static JSONArray enrichSettleTeamInfo(JSONArray old) {
+        JSONArray out = new JSONArray();
+        if (old == null) {
+            return out;
+        }
+        for (int i = 0; i < old.size(); i++) {
+            JSONObject pi = old.getJSONObject(i);
+            if (pi == null) {
+                continue;
+            }
+            JSONObject n = new JSONObject(true);
+            String uid = pi.getString("uid");
+            n.put("uid", uid);
+            n.put("uidIndex", pi.getIntValue("uidIndex"));
+            int ch = pi.getIntValue("channel");
+            n.put("channel", ch == 0 ? 2 : ch);
+            int pr = pi.getIntValue("passRound");
+            n.put("passRound", pr);
+            Object gc = pi.get("gameCode");
+            int code;
+            if (gc instanceof Number) {
+                code = ((Number) gc).intValue();
+            } else {
+                String s = String.valueOf(gc);
+                if ("PASS".equals(s)) {
+                    code = 2;
+                } else if ("DEAD".equals(s)) {
+                    code = pr > 0 ? 1 : 0;
+                } else {
+                    try {
+                        code = Integer.parseInt(s);
+                    } catch (Exception e) {
+                        code = pr > 0 ? 1 : 0;
+                    }
+                }
+            }
+            n.put("gameCode", code);
+            JSONObject oldCard = pi.getJSONObject("card");
+            String nick = oldCard == null ? null : oldCard.getString("nickname");
+            n.put("card", buildSettleCard(uid, nick));
+            out.add(n);
+        }
+        return out;
+    }
+
+    /** 2026-12-22：旧战报 onStageChars 缺 charId/skin/tmplId/type 时，按 uid 的 chessSquad + 商店表补齐。 */
+    public static JSONArray enrichOnStageChars(String uid, JSONArray old) {
+        JSONArray out = new JSONArray();
+        if (old == null) {
+            return out;
+        }
+        JSONObject u = settleUser(uid);
+        JSONObject squad = null;
+        try {
+            JSONObject acp = u == null ? null : u.getJSONObject("autochessPerm");
+            JSONObject seasons = acp == null ? null : acp.getJSONObject("seasons");
+            JSONObject season = seasons == null ? null : seasons.getJSONObject("act3autochess");
+            squad = season == null ? null : season.getJSONObject("chessSquad");
+        } catch (Exception ignore) {
+        }
+        for (int i = 0; i < old.size(); i++) {
+            JSONObject oc = old.getJSONObject(i);
+            if (oc == null) {
+                continue;
+            }
+            String cid = oc.getString("chessId");
+            String base = cid;
+            if (cid != null && cid.endsWith("_b")) {
+                base = cid.substring(0, cid.length() - 2) + "_a";
+            }
+            JSONObject sq = null;
+            if (squad != null) {
+                sq = squad.getJSONObject(cid);
+                if (sq == null && base != null) {
+                    sq = squad.getJSONObject(base);
+                }
+            }
+            JSONObject shop = Op300.autoChessShopEntry(base);
+            if (shop == null) {
+                shop = Op300.autoChessShopEntry(cid);
+            }
+            String charId = oc.getString("charId");
+            if (charId == null || charId.isEmpty()) {
+                if (sq != null) {
+                    charId = sq.getString("charId");
+                }
+                if ((charId == null || charId.isEmpty()) && shop != null) {
+                    charId = shop.getString("charId");
+                }
+            }
+            if (charId == null) {
+                charId = "";
+            }
+            String skin = oc.getString("skin");
+            if (skin == null || skin.isEmpty()) {
+                if (sq != null && sq.getString("skin") != null && !sq.getString("skin").isEmpty()) {
+                    skin = sq.getString("skin");
+                } else {
+                    skin = charId.isEmpty() ? "" : charId + "#1";
+                }
+            }
+            JSONObject n = new JSONObject(true);
+            n.put("chessId", cid);
+            JSONArray eq = oc.getJSONArray("equipId");
+            n.put("equipId", eq == null ? new JSONArray() : eq);
+            int type = oc.getIntValue("type");
+            if (type == 0 && sq != null) {
+                // 旧实现 onStageChars 恒写 type=0；能从 chessSquad 补真实类型（4=PRESET/3=DIY/…）
+                type = sq.getIntValue("type");
+            }
+            n.put("type", type);
+            n.put("charId", charId);
+            n.put("tmplId", oc.get("tmplId"));
+            n.put("skin", skin);
+            out.add(n);
+        }
+        return out;
+    }
+
     /**
      * 构造结算战报（settleGame 读 autochessBattle.result）：在规则 result 基础上补
      * {@code teamWin/killCnt/completeState/modeId/bandId/bossRecord/onStageChars/onStageBond/teamInfo/beginTs/endTs/gameFinished/isViolation}；
@@ -494,6 +892,9 @@ public final class AutoChessServerRules {
         JSONArray onStageChars = new JSONArray();
         JSONArray onStageBond = new JSONArray();
         JSONArray teamInfo = new JSONArray();
+        JSONObject onStageByUid = new JSONObject(true);
+        boolean effectiveWin = win || (base != null && base.getBooleanValue("teamWin"));
+        boolean topOnStageSet = false;
         if (st.players != null) {
             for (AutoChessPlayerState ps : st.players) {
                 killSum += Math.max(0, ps.kills);
@@ -503,56 +904,35 @@ public final class AutoChessServerRules {
                 if (bandId.isEmpty() && ps.bandId != null) {
                     bandId = ps.bandId;
                 }
-                // onStageChars：上阵干员（board） + 其已穿装备
+                // 2026-12-22：每名玩家自己的 onStageChars/onStageBond（旧实现只给 p1 → 所有队友共用 p1 的）
+                JSONArray pChars = buildOnStageCharsFor(teamId, ps);
+                JSONArray pBonds = buildOnStageBondFor(ps);
+                int passRound = effectiveWin ? roundsPassed
+                        : (ps.alive ? roundsPassed : Math.max(0, ps.eliminatedRound > 0 ? ps.eliminatedRound - 1 : 0));
+                int gameCode = effectiveWin ? 2 : (passRound > 0 ? 1 : 0);
                 JSONObject pi = new JSONObject(true);
                 pi.put("uid", ps.uid);
                 pi.put("uidIndex", ps.index);
-                pi.put("passRound", roundsPassed);
-                pi.put("gameCode", win ? "PASS" : (ps.alive ? "DEAD" : "DEAD"));
-                pi.put("channel", 0);
-                JSONObject card = new JSONObject(true);
-                card.put("nickname", ps.nickname);
-                card.put("nicknameNumber", "0000");
-                card.put("level", 120);
-                card.put("trophyNum", 0);
-                card.put("avatarType", "DEFAULT");
-                card.put("avatarId", "0");
-                card.put("nameCardSkinId", "");
-                card.put("nameCardSkinTmpl", 0);
-                card.put("secretary", "char_002_amiya");
-                card.put("secretarySkinId", "char_002_amiya#1");
-                card.put("secretarySkinSp", false);
-                card.put("titleList", new JSONArray());
-                pi.put("card", card);
+                pi.put("channel", 2);
+                pi.put("passRound", passRound);
+                pi.put("gameCode", gameCode);
+                // 2026-12-22：真实名片（nicknameNumber/level/avatar/nameCard/secretary/trophyNum…）；
+                // 旧实现除 nickname 外全是硬编码 0000/120/DEFAULT → 结算里“名字对、其它空白、所有队友一张卡”。
+                pi.put("card", buildSettleCard(ps.uid, ps.nickname));
                 teamInfo.add(pi);
-                if (ps.index == 1) {
-                    try {
-                        for (AutoChessPlayerState.Piece pc : ps.board.values()) {
-                            if (pc == null || !"chess".equals(pc.kind)) {
-                                continue;
-                            }
-                            JSONObject oc = new JSONObject(true);
-                            oc.put("chessId", pc.id);
-                            JSONArray eq = new JSONArray();
-                            for (AutoChessPlayerState.Piece it : pc.items) {
-                                eq.add(it.id);
-                            }
-                            oc.put("equipId", eq);
-                            oc.put("type", 0);
-                            onStageChars.add(oc);
-                        }
-                        if (ps.bonds != null) {
-                            for (AutoChessPlayerState.BondView bv : ps.bonds) {
-                                if (bv.isActive) {
-                                    JSONObject ob = new JSONObject(true);
-                                    ob.put("bondId", bv.bondId);
-                                    ob.put("layer", Math.max(0, bv.stackPersistCnt));
-                                    onStageBond.add(ob);
-                                }
-                            }
-                        }
-                    } catch (Exception ignore) {
-                    }
+                if (ps.uid != null) {
+                    JSONObject one = new JSONObject(true);
+                    one.put("onStageChars", pChars);
+                    one.put("onStageBond", pBonds);
+                    one.put("bandId", ps.bandId == null ? "" : ps.bandId);
+                    one.put("passRound", passRound);
+                    one.put("gameCode", gameCode);
+                    onStageByUid.put(ps.uid, one);
+                }
+                if (!topOnStageSet || ps.index == 1) {
+                    onStageChars = pChars;
+                    onStageBond = pBonds;
+                    topOnStageSet = true;
                 }
             }
         }
@@ -570,6 +950,9 @@ public final class AutoChessServerRules {
         out.put("onStageChars", onStageChars);
         out.put("onStageBond", onStageBond);
         out.put("teamInfo", teamInfo);
+        // 每名玩家自己的 onStageChars/onStageBond/bandId（settleGame 按调用者 uid 覆盖，实现“各看各的”）；
+        // 存 DB 的 result 里保留，服重启后也能按 uid 取回。
+        out.put("onStageByUid", onStageByUid);
         out.put("roundsPassed", roundsPassed);
         if (!out.containsKey("beginTs")) {
             out.put("beginTs", out.containsKey("endTs") ? out.getLongValue("endTs") - 60 : now - 60);

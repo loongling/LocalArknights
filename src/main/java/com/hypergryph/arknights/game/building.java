@@ -683,6 +683,8 @@ public class building {
     }
 
     private static final int CHAR_AP_MAX = 8640000;
+    /** 理智→无人机比例（building_data.json apToLaborRatio = 2：1 理智 = 2 无人机） */
+    private static final int AP_TO_LABOR_RATIO = 2;
     private static final double CHAR_AP_PER_SECOND = 360000.0 / 3600.0;
     /** 访问好友：每位 30 信用点，每日最多 10 位不同好友（官服 30×10=300） */
     private static final int VISIT_CREDIT_PER_FRIEND = 30;
@@ -4030,7 +4032,8 @@ public class building {
             int newAp = ap - costAp;
             status.put("ap", newAp);
             status.put("lastApAddTime", now);
-            int newLabor = Math.min(maxLabor, curLabor + costAp);
+            // 官方 building_data.json: apToLaborRatio = 2 → 1 理智 = 2 无人机
+            int newLabor = Math.min(maxLabor, curLabor + costAp * AP_TO_LABOR_RATIO);
             labor.put("value", newLabor);
             labor.put("lastUpdateTime", now);
             userDao.setUserData(account.getUid(), userData);
@@ -7902,11 +7905,51 @@ public class building {
                         userData, "WorkshopExBonus", null, null, additional.size());
             }
 
+            // ===== 加工站：扣驻派干员 AP（心情） =====
+            // 官方 building_data.json workshopFormulas[formulaId].apCost 是每加工一次的 AP 消耗
+            // （公式 2/4 = 720000 = 2 点；抓包 2612201656 036-09：formula 4 ×3 → 6点→0 点 ✓）
+            // AP 不够时照样能加工，钳到 0（官方 036-10/11 在 ap=0 时仍成功）。
+            int apCostUnit = formula.getIntValue("apCost");
+            if (apCostUnit > 0 && workshopSlot != null && bSlots != null) {
+                JSONObject ws = bSlots.getJSONObject(workshopSlot);
+                JSONArray wsIds = ws == null ? null : ws.getJSONArray("charInstIds");
+                JSONObject bchars = buildingNode == null ? null : buildingNode.getJSONObject("chars");
+                if (wsIds != null && bchars != null) {
+                    long nowAp = ArknightsApplication.getTimestamp();
+                    long apCostTotal = (long) apCostUnit * times;
+                    for (int i = 0; i < wsIds.size(); i++) {
+                        int instId = wsIds.getIntValue(i);
+                        if (instId <= 0) {
+                            continue;
+                        }
+                        JSONObject bc = bchars.getJSONObject(String.valueOf(instId));
+                        if (bc == null) {
+                            continue;
+                        }
+                        int beforeAp = bc.containsKey("ap") ? bc.getIntValue("ap") : CHAR_AP_MAX;
+                        int afterAp = (int) Math.max(0L, beforeAp - apCostTotal);
+                        bc.put("ap", afterAp);
+                        bc.put("lastApAddTime", nowAp);
+                        ArknightsApplication.LOGGER.info("[building] 加工站干员 {} AP {}→{}（-{} 单位，times={}）",
+                                instId, beforeAp, afterAp, apCostTotal, times);
+                        break;
+                    }
+                }
+            }
+
             JSONObject modified = new JSONObject(true);
             modified.put("inventory", inventoryDelta);
             JSONObject statusDelta = new JSONObject(true);
             statusDelta.put("gold", goldLeft);
             modified.put("status", statusDelta);
+            // 官服响应里 modified.building 带 roomSlots/rooms/chars/status（含干员 AP 变化）+ event.building
+            if (buildingNode != null) {
+                modified.put("building", buildingForDelta(buildingNode));
+                JSONObject ev2 = userData.getJSONObject("event");
+                JSONObject evDelta = new JSONObject(true);
+                evDelta.put("building", ev2 == null ? 0L : ev2.getLongValue("building"));
+                modified.put("event", evDelta);
+            }
 
             JSONObject playerDataDelta = new JSONObject(true);
             // 实时重算任务并把 mission/openServerV3 增量带给客户端

@@ -78,6 +78,18 @@ public final class AutoChessPool {
         return pool;
     }
 
+    /**
+     * 2026-12-22：把房间 831 选中的自定义队伍（DIY）加入共享棋池（character 池）。
+     * 与普通棋完全同规则：按 tier 受商店等级限制、按份数 copy-weighted 随机出店、可被购买/合成/售出归还；
+     * 不强制上架、不轮换。已存在 / cap≤0 忽略。
+     */
+    public void addEntry(String baseId, int cap, int tier) {
+        if (baseId == null || baseId.isEmpty() || cap <= 0 || entries.containsKey(baseId)) {
+            return;
+        }
+        entries.put(baseId, new Entry(baseId, cap, cap, tier));
+    }
+
     public boolean has(String baseId) {
         return entries.containsKey(baseId);
     }
