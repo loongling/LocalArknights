@@ -26,7 +26,7 @@ public class u8 {
     )
     public Map<String, Object> getToken(@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
         String clientIp = ArknightsApplication.getIpAddr(request);
-        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /user/v1/getToken");
+        ArknightsApplication.LOGGER.info("[/" + clientIp + "] /u8/user/v1/getToken");
         ArknightsApplication.LOGGER.info("Received JSON: " + JsonBody.toJSONString());
 
         JSONObject ext = JsonBody.getJSONObject("extension");
@@ -34,7 +34,7 @@ public class u8 {
             return Map.of("result", 2, "error", "Missing Token");
         }
 
-        String token = ext.containsKey("code") ? ext.getString("code") : ext.getString("token");
+        String token = ext.containsKey("code") ? ext.getString("code") : (ext.containsKey("token") ? ext.getString("token") : ext.getString("access_key"));
         if (token == null || token.isEmpty()) {
             ArknightsApplication.LOGGER.warn("请求体 extension 里既没有 code 也没有 token: {}", JsonBody);
             return Map.of("result", 2, "error", "Missing Token");

@@ -12,7 +12,9 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 |   设备  | 是否支持  |
 |:-------:|:---:|
 |  CN Windows | Support 支持|
+|  CN Windows bilibili | Support 支持|
 |    CN Android   | Support 支持|
+|    CN Android bilibili  | Not Support 暂不支持|
 |    CN IOS   | Not Planned 未计划|
 |    Global Android   | Support 支持|
 |    Global Windows   | Not Support 暂不支持|
