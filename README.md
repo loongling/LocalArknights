@@ -37,6 +37,9 @@ Discord服务器:https://discord.gg/9MCwVqfJuH
 ## 如何部署本服务端?
 请阅读[操作指南](./HowToSetUp.md)
 
+## B 服 Windows 登录适配
+请阅读[B 服 Windows 登录适配指南](./Bilibili-Windows-登录适配指南.md)
+
 ## 配置文件
 ### 可更改
 ```
