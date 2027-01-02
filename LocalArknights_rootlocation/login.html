@@ -294,6 +294,24 @@
 						localStorage.setItem("code", grantResult.data.code);
 						localStorage.setItem("uid", grantResult.data.uid);
 						localStorage.setItem("phone", phone);
+						try {
+							const localAccountResponse = await fetch("http://127.0.0.1:10029/user/auth/v1/bilibili_local/authorize", {
+								method: "POST",
+								headers: { "Content-Type": "application/json" },
+								body: JSON.stringify({ localToken: token })
+							});
+							const localAccountResult = await localAccountResponse.json();
+							if (localAccountResult.status === 0) {
+								localStorage.setItem("bilibiliLocalUid", String(localAccountResult.uid));
+								localStorage.setItem("bilibiliLocalExpiresAt", localAccountResult.expiresAt);
+							} else {
+								localStorage.removeItem("bilibiliLocalUid");
+								localStorage.removeItem("bilibiliLocalExpiresAt");
+							}
+						} catch (err) {
+							localStorage.removeItem("bilibiliLocalUid");
+							localStorage.removeItem("bilibiliLocalExpiresAt");
+						}
 						window.location.href = "user-center.html";
 					} else {
 						showError(grantResult.msg || "授权失败，请稍后重试");

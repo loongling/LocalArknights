@@ -8,6 +8,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.beans.factory.annotation.Autowired;
 import javax.servlet.http.HttpServletRequest;
 import javax.servlet.http.HttpServletResponse;
 import java.util.LinkedHashMap;
@@ -17,7 +18,11 @@ import java.util.Map;
 @RestController
 @RequestMapping({"/u8"})
 public class u8 {
-    public u8() {
+    private final BilibiliLocalAuth bilibiliLocalAuth;
+
+    @Autowired
+    public u8(BilibiliLocalAuth bilibiliLocalAuth) {
+        this.bilibiliLocalAuth = bilibiliLocalAuth;
     }
 
     @PostMapping(
@@ -27,7 +32,10 @@ public class u8 {
     public Map<String, Object> getToken(@RequestBody JSONObject JsonBody, HttpServletResponse response, HttpServletRequest request) {
         String clientIp = ArknightsApplication.getIpAddr(request);
         ArknightsApplication.LOGGER.info("[/" + clientIp + "] /user/v1/getToken");
-        ArknightsApplication.LOGGER.info("Received JSON: " + JsonBody.toJSONString());
+
+        if (bilibiliLocalAuth.isBilibiliWindowsRequest(JsonBody)) {
+            return getBilibiliLocalToken(JsonBody);
+        }
 
         JSONObject ext = JsonBody.getJSONObject("extension");
         if (ext == null) {
@@ -36,11 +44,58 @@ public class u8 {
 
         String token = ext.containsKey("code") ? ext.getString("code") : ext.getString("token");
         if (token == null || token.isEmpty()) {
-            ArknightsApplication.LOGGER.warn("请求体 extension 里既没有 code 也没有 token: {}", JsonBody);
+            if (ext.containsKey("access_key") && ext.containsKey("uid")) {
+                // 渠道凭据需要服务端验票，不能用作本地账号的 secret。
+                return Map.of("result", 2, "error", "当前服务端尚不支持此渠道的登录凭据");
+            }
             return Map.of("result", 2, "error", "Missing Token");
         }
 
+        return exchangeLocalToken(token);
+    }
 
+    private Map<String, Object> getBilibiliLocalToken(JSONObject requestBody) {
+        if (!(requestBody.get("platform") instanceof Integer platform) || platform != 2) {
+            return Map.of("result", 2, "error", "B 服 Windows platform 格式不匹配");
+        }
+        Object extensionValue = requestBody.get("extension");
+        if (!(extensionValue instanceof String extensionJson)) {
+            return Map.of("result", 2, "error", "B 服 U8 extension 格式不匹配");
+        }
+
+        JSONObject extension;
+        try {
+            extension = JSONObject.parseObject(extensionJson);
+        } catch (RuntimeException ignored) {
+            return Map.of("result", 2, "error", "B 服 U8 extension JSON 无效");
+        }
+        if (extension == null
+                || !(extension.get("type") instanceof Number)
+                || !(extension.get("isSuc") instanceof Boolean)
+                || !(extension.get("uid") instanceof String)
+                || !(extension.get("access_key") instanceof String)) {
+            return Map.of("result", 2, "error", "B 服 U8 extension 字段格式不匹配");
+        }
+
+        BilibiliLocalAuth.LocalAccountCredential credential = bilibiliLocalAuth.resolveLocalAccount();
+        if (credential == null) {
+            ArknightsApplication.LOGGER.info("BILI_LOCAL_AUTH 拒绝：没有有效的本地账号");
+            return Map.of("result", 2, "error", "请先登录本地账号，再通过 B 服进入游戏");
+        }
+
+        Map<String, Object> result = exchangeLocalToken(credential.secret());
+        if (!Integer.valueOf(0).equals(result.get("result"))
+                || !Long.valueOf(credential.uid()).equals(result.get("uid"))) {
+            ArknightsApplication.LOGGER.warn("BILI_LOCAL_AUTH 换票失败：本地 UID {}", credential.uid());
+            return Map.of("result", 2, "error", "无法建立目标本地账号会话");
+        }
+        // Preserve the channel identifier for the client response only. It does not select the local account.
+        result.put("channelUid", extension.getString("uid"));
+        ArknightsApplication.LOGGER.info("BILI_LOCAL_AUTH 成功：使用本地 UID {}", credential.uid());
+        return result;
+    }
+
+    private Map<String, Object> exchangeLocalToken(String token) {
         // 检查服务器是否启用
         if (!ArknightsApplication.enableServer) {
             ArknightsApplication.LOGGER.warn("服务器已关闭");
@@ -53,7 +108,7 @@ public class u8 {
         // 通过 token 查询数据库获取用户信息
         List<Account> accounts = userDao.queryAccountBySecret(token);
         if (accounts.size() != 1) {
-            ArknightsApplication.LOGGER.warn("无效的 token: " + token);
+            ArknightsApplication.LOGGER.warn("U8 换票失败：本地凭据无效");
             return Map.of("result", 2, "error", "无法查询到此账户");
         }
 

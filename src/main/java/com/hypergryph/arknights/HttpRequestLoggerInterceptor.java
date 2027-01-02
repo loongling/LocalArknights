@@ -26,6 +26,21 @@ public class HttpRequestLoggerInterceptor implements HandlerInterceptor {
     private static final Set<String> IGNORED_PATHS = new HashSet<>(Arrays.asList(
             "/syncPushMessage", "/pb/async", "/event", "/batch_event", "/error", "/beat"
     ));
+    private static final Set<String> SENSITIVE_PATHS = new HashSet<>(Arrays.asList(
+            "/user/auth/v1/token_by_phone_password",
+            "/user/auth/v2/token_by_phone_code",
+            "/user/auth/v1/update_agreement",
+            "/user/info/v2/update_agreement",
+            "/user/oauth2/v2/grant",
+            "/user/info/v1/basic",
+            "/user/forget_password",
+            "/user/register",
+            "/u8/user/v1/getToken",
+            "/u8/user/verifyAccount",
+            "/user/auth/v1/bilibili_local/authorize",
+            "/user/auth/v1/bilibili_local/revoke",
+            "/account/login"
+    ));
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -35,6 +50,10 @@ public class HttpRequestLoggerInterceptor implements HandlerInterceptor {
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
         String requestURI = request.getRequestURI();
+        if (SENSITIVE_PATHS.contains(requestURI) || request.getHeader("secret") != null) {
+            LOGGER.info("HTTP {} {} status={}", request.getMethod(), requestURI, response.getStatus());
+            return;
+        }
         if (IGNORED_PATHS.stream().anyMatch(requestURI::startsWith)) {
             return;
         }

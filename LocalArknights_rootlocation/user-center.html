@@ -208,6 +208,13 @@
 			<div class="menu-item danger" onclick="alert('不支持，喵~')"><span>注销账号</span><span class="arrow">›</span></div>
 		</section>
 
+		<section class="card wide">
+			<h2>B 服 Windows 登录</h2>
+			<p>登录本地账号后，B 服 Windows 客户端会使用该 UID 的游戏存档。此功能不会验证 B 站账号。存档选择有效 15 分钟，可在此重新选择。</p>
+			<button type="button" class="submit-btn" id="bilibiliLocalButton" onclick="selectBilibiliLocalAccount()">重新选择本地存档</button>
+			<div id="bilibiliLocalStatus" role="status" aria-live="polite"></div>
+		</section>
+
 	</main>
 
 	<script>
@@ -225,15 +232,65 @@
 			document.getElementById("info-phone").textContent = localStorage.getItem("phone") || "-";
 		}
 
-		function logout() {
+		async function revokeBilibiliLocalAccount() {
+			const localToken = localStorage.getItem("token");
+			if (!localToken) return;
+			try {
+				await fetch("http://127.0.0.1:10029/user/auth/v1/bilibili_local/revoke", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ localToken })
+				});
+			} catch (err) {
+				// The selection also expires automatically.
+			}
+		}
+
+		async function logout() {
 			if (confirm("确定退出登录吗？")) {
+				await revokeBilibiliLocalAccount();
 				localStorage.removeItem("token");
 				localStorage.removeItem("code");
 				localStorage.removeItem("uid");
 				localStorage.removeItem("phone");
+				localStorage.removeItem("bilibiliLocalUid");
+				localStorage.removeItem("bilibiliLocalExpiresAt");
 				window.location.href = "login.html";
 			}
 		}
+
+		async function selectBilibiliLocalAccount() {
+			const status = document.getElementById("bilibiliLocalStatus");
+			const button = document.getElementById("bilibiliLocalButton");
+			if (!localStorage.getItem("uid")) {
+				status.textContent = "请先登录本地账号。";
+				return;
+			}
+			button.disabled = true;
+			status.textContent = "正在选择当前本地账号…";
+			try {
+				const response = await fetch("http://127.0.0.1:10029/user/auth/v1/bilibili_local/authorize", {
+					method: "POST",
+					headers: { "Content-Type": "application/json" },
+					body: JSON.stringify({ localToken: localStorage.getItem("token") })
+				});
+				const result = await response.json();
+				status.textContent = result.status === 0
+					? result.msg + " UID " + result.uid + "；15 分钟后失效。"
+					: (result.msg || "本地测试授权失败");
+			} catch (err) {
+				status.textContent = "无法连接本地服务。请确认本地后端已启动。";
+			} finally {
+				button.disabled = false;
+			}
+		}
+
+		const bilibiliLocalUid = localStorage.getItem("bilibiliLocalUid");
+		const bilibiliLocalExpiresAt = Date.parse(localStorage.getItem("bilibiliLocalExpiresAt") || "");
+		document.getElementById("bilibiliLocalStatus").textContent = bilibiliLocalUid === localStorage.getItem("uid")
+			&& Number.isFinite(bilibiliLocalExpiresAt) && bilibiliLocalExpiresAt > Date.now()
+			? "当前存档为本地 UID " + bilibiliLocalUid + "，失效时间 " + new Date(bilibiliLocalExpiresAt).toLocaleString()
+			: "本地存档选择已失效，请重新选择。";
 
 		const CHANGE_PWD_URL = "http://127.0.0.1:10029/user/forget_password";
 
